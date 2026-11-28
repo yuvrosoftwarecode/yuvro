@@ -16,6 +16,7 @@ import { Route as VitarkaIdeRouteImport } from './routes/vitarka-ide'
 import { Route as VitarkaAiRouteImport } from './routes/vitarka-ai'
 import { Route as SystemDesignStudioRouteImport } from './routes/system-design-studio'
 import { Route as StudentRouteImport } from './routes/student'
+import { Route as StoreRouteImport } from './routes/store'
 import { Route as ResearchRouteImport } from './routes/research'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as RecruiterSignupRouteImport } from './routes/recruiter-signup'
@@ -39,6 +40,7 @@ import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as UUsernameRouteImport } from './routes/u.$username'
 import { Route as StudentWeeklyTaskRouteImport } from './routes/student.weekly-task'
 import { Route as StudentVitarkaIdeRouteImport } from './routes/student.vitarka-ide'
+import { Route as StudentStoreRouteImport } from './routes/student.store'
 import { Route as StudentResearchRouteImport } from './routes/student.research'
 import { Route as StudentReferralsRouteImport } from './routes/student.referrals'
 import { Route as StudentProfileRouteImport } from './routes/student.profile'
@@ -141,6 +143,11 @@ const SystemDesignStudioRoute = SystemDesignStudioRouteImport.update({
 const StudentRoute = StudentRouteImport.update({
   id: '/student',
   path: '/student',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StoreRoute = StoreRouteImport.update({
+  id: '/store',
+  path: '/store',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResearchRoute = ResearchRouteImport.update({
@@ -256,6 +263,11 @@ const StudentWeeklyTaskRoute = StudentWeeklyTaskRouteImport.update({
 const StudentVitarkaIdeRoute = StudentVitarkaIdeRouteImport.update({
   id: '/vitarka-ide',
   path: '/vitarka-ide',
+  getParentRoute: () => StudentRoute,
+} as any)
+const StudentStoreRoute = StudentStoreRouteImport.update({
+  id: '/store',
+  path: '/store',
   getParentRoute: () => StudentRoute,
 } as any)
 const StudentResearchRoute = StudentResearchRouteImport.update({
@@ -638,6 +650,7 @@ export interface FileRoutesByFullPath {
   '/recruiter-signup': typeof RecruiterSignupRoute
   '/register': typeof RegisterRoute
   '/research': typeof ResearchRoute
+  '/store': typeof StoreRoute
   '/student': typeof StudentRouteWithChildren
   '/system-design-studio': typeof SystemDesignStudioRoute
   '/vitarka-ai': typeof VitarkaAiRoute
@@ -677,6 +690,7 @@ export interface FileRoutesByFullPath {
   '/student/profile': typeof StudentProfileRouteWithChildren
   '/student/referrals': typeof StudentReferralsRoute
   '/student/research': typeof StudentResearchRoute
+  '/student/store': typeof StudentStoreRoute
   '/student/vitarka-ide': typeof StudentVitarkaIdeRoute
   '/student/weekly-task': typeof StudentWeeklyTaskRoute
   '/u/$username': typeof UUsernameRoute
@@ -735,6 +749,7 @@ export interface FileRoutesByTo {
   '/recruiter-signup': typeof RecruiterSignupRoute
   '/register': typeof RegisterRoute
   '/research': typeof ResearchRoute
+  '/store': typeof StoreRoute
   '/student': typeof StudentRouteWithChildren
   '/system-design-studio': typeof SystemDesignStudioRoute
   '/vitarka-ai': typeof VitarkaAiRoute
@@ -771,6 +786,7 @@ export interface FileRoutesByTo {
   '/student/profile': typeof StudentProfileRouteWithChildren
   '/student/referrals': typeof StudentReferralsRoute
   '/student/research': typeof StudentResearchRoute
+  '/student/store': typeof StudentStoreRoute
   '/student/vitarka-ide': typeof StudentVitarkaIdeRoute
   '/student/weekly-task': typeof StudentWeeklyTaskRoute
   '/u/$username': typeof UUsernameRoute
@@ -833,6 +849,7 @@ export interface FileRoutesById {
   '/recruiter-signup': typeof RecruiterSignupRoute
   '/register': typeof RegisterRoute
   '/research': typeof ResearchRoute
+  '/store': typeof StoreRoute
   '/student': typeof StudentRouteWithChildren
   '/system-design-studio': typeof SystemDesignStudioRoute
   '/vitarka-ai': typeof VitarkaAiRoute
@@ -872,6 +889,7 @@ export interface FileRoutesById {
   '/student/profile': typeof StudentProfileRouteWithChildren
   '/student/referrals': typeof StudentReferralsRoute
   '/student/research': typeof StudentResearchRoute
+  '/student/store': typeof StudentStoreRoute
   '/student/vitarka-ide': typeof StudentVitarkaIdeRoute
   '/student/weekly-task': typeof StudentWeeklyTaskRoute
   '/u/$username': typeof UUsernameRoute
@@ -935,6 +953,7 @@ export interface FileRouteTypes {
     | '/recruiter-signup'
     | '/register'
     | '/research'
+    | '/store'
     | '/student'
     | '/system-design-studio'
     | '/vitarka-ai'
@@ -974,6 +993,7 @@ export interface FileRouteTypes {
     | '/student/profile'
     | '/student/referrals'
     | '/student/research'
+    | '/student/store'
     | '/student/vitarka-ide'
     | '/student/weekly-task'
     | '/u/$username'
@@ -1032,6 +1052,7 @@ export interface FileRouteTypes {
     | '/recruiter-signup'
     | '/register'
     | '/research'
+    | '/store'
     | '/student'
     | '/system-design-studio'
     | '/vitarka-ai'
@@ -1068,6 +1089,7 @@ export interface FileRouteTypes {
     | '/student/profile'
     | '/student/referrals'
     | '/student/research'
+    | '/student/store'
     | '/student/vitarka-ide'
     | '/student/weekly-task'
     | '/u/$username'
@@ -1129,6 +1151,7 @@ export interface FileRouteTypes {
     | '/recruiter-signup'
     | '/register'
     | '/research'
+    | '/store'
     | '/student'
     | '/system-design-studio'
     | '/vitarka-ai'
@@ -1168,6 +1191,7 @@ export interface FileRouteTypes {
     | '/student/profile'
     | '/student/referrals'
     | '/student/research'
+    | '/student/store'
     | '/student/vitarka-ide'
     | '/student/weekly-task'
     | '/u/$username'
@@ -1230,6 +1254,7 @@ export interface RootRouteChildren {
   RecruiterSignupRoute: typeof RecruiterSignupRoute
   RegisterRoute: typeof RegisterRoute
   ResearchRoute: typeof ResearchRoute
+  StoreRoute: typeof StoreRoute
   StudentRoute: typeof StudentRouteWithChildren
   SystemDesignStudioRoute: typeof SystemDesignStudioRoute
   VitarkaAiRoute: typeof VitarkaAiRoute
@@ -1296,6 +1321,13 @@ declare module '@tanstack/react-router' {
       path: '/student'
       fullPath: '/student'
       preLoaderRoute: typeof StudentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/store': {
+      id: '/store'
+      path: '/store'
+      fullPath: '/store'
+      preLoaderRoute: typeof StoreRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/research': {
@@ -1457,6 +1489,13 @@ declare module '@tanstack/react-router' {
       path: '/vitarka-ide'
       fullPath: '/student/vitarka-ide'
       preLoaderRoute: typeof StudentVitarkaIdeRouteImport
+      parentRoute: typeof StudentRoute
+    }
+    '/student/store': {
+      id: '/student/store'
+      path: '/store'
+      fullPath: '/student/store'
+      preLoaderRoute: typeof StudentStoreRouteImport
       parentRoute: typeof StudentRoute
     }
     '/student/research': {
@@ -2207,6 +2246,7 @@ interface StudentRouteChildren {
   StudentProfileRoute: typeof StudentProfileRouteWithChildren
   StudentReferralsRoute: typeof StudentReferralsRoute
   StudentResearchRoute: typeof StudentResearchRoute
+  StudentStoreRoute: typeof StudentStoreRoute
   StudentVitarkaIdeRoute: typeof StudentVitarkaIdeRoute
   StudentWeeklyTaskRoute: typeof StudentWeeklyTaskRoute
   StudentLabSlugRoute: typeof StudentLabSlugRouteWithChildren
@@ -2222,6 +2262,7 @@ const StudentRouteChildren: StudentRouteChildren = {
   StudentProfileRoute: StudentProfileRouteWithChildren,
   StudentReferralsRoute: StudentReferralsRoute,
   StudentResearchRoute: StudentResearchRoute,
+  StudentStoreRoute: StudentStoreRoute,
   StudentVitarkaIdeRoute: StudentVitarkaIdeRoute,
   StudentWeeklyTaskRoute: StudentWeeklyTaskRoute,
   StudentLabSlugRoute: StudentLabSlugRouteWithChildren,
@@ -2250,6 +2291,7 @@ const rootRouteChildren: RootRouteChildren = {
   RecruiterSignupRoute: RecruiterSignupRoute,
   RegisterRoute: RegisterRoute,
   ResearchRoute: ResearchRoute,
+  StoreRoute: StoreRoute,
   StudentRoute: StudentRouteWithChildren,
   SystemDesignStudioRoute: SystemDesignStudioRoute,
   VitarkaAiRoute: VitarkaAiRoute,
