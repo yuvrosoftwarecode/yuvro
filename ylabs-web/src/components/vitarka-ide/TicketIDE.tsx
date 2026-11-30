@@ -1274,7 +1274,23 @@ export function TicketIDE({
     if (onCodeChangeRef.current) {
       onCodeChangeRef.current(files);
     }
-  }, [files]);
+    // Auto-save uncommitted/unpushed files to localStorage
+    if (typeof window !== "undefined") {
+      try {
+        const unpushedKey = `yuvro_unpushed_code_${ticket.id || slug || "workspace"}`;
+        localStorage.setItem(
+          unpushedKey,
+          JSON.stringify({
+            files,
+            dirty,
+            savedAt: new Date().toISOString(),
+          })
+        );
+      } catch (e) {
+        console.warn("Could not cache unpushed code to localStorage", e);
+      }
+    }
+  }, [files, dirty, ticket.id, slug]);
 
   // Keyboard: VS Code shortcuts
   useEffect(() => {
@@ -2602,6 +2618,12 @@ export function TicketIDE({
           });
           if (commitRes && (commitRes.status === "success" || commitRes.message)) {
             showToast(commitRes.message || "Changes committed and pushed successfully");
+            // Clear unpushed code cache on successful push
+            if (typeof window !== "undefined") {
+              try {
+                localStorage.removeItem(`yuvro_unpushed_code_${ticket.id || slug || "workspace"}`);
+              } catch {}
+            }
             setIsCommitDialogOpen(false);
             setCommitMessage("");
             return;
@@ -2625,6 +2647,12 @@ export function TicketIDE({
       const res = await runCommand(effectiveUserId, labId, sprintId, cmd, evaluationId);
       if (res.exit_code === 0) {
         showToast("Changes committed and pushed successfully");
+        // Clear unpushed code cache on successful push
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.removeItem(`yuvro_unpushed_code_${ticket.id || slug || "workspace"}`);
+          } catch {}
+        }
         setIsCommitDialogOpen(false);
         setCommitMessage("");
       } else {
@@ -3235,16 +3263,6 @@ export function TicketIDE({
                     <span>Explorer</span>
                     <div className="flex items-center gap-1 normal-case">
                       <button
-                        title="New File"
-                        onClick={() => {
-                          setInlineAction({ type: "new-file", folderPath: "" });
-                          setOpenFolders(o => ({ ...o, [""]: true, ["__root__"]: true }));
-                        }}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground"
-                      >
-                        <FilePlus className="h-3.5 w-3.5" />
-                      </button>
-                      <button
                         title="New Folder"
                         onClick={() => {
                           setInlineAction({ type: "new-folder", folderPath: "" });
@@ -3284,7 +3302,7 @@ export function TicketIDE({
                   </div>
                   <div className="flex-1 overflow-auto px-1 pb-2 min-h-0">
                     <FileTree
-                      rootLabel={isVitarka ? (ticket.title || "Project") : isAlgo ? (ticket.title || kit.rootLabel || "Project") : (kit.rootLabel || "todo-app")}
+                      rootLabel={isVitarka ? (ticket.title || "Project") : isAlgo ? (ticket.title || "Project") : (kit.rootLabel || "Project")}
                       paths={fileList}
                       activeFile={activeFile}
                       dirty={dirty}
@@ -3636,11 +3654,18 @@ export function TicketIDE({
                   <div className="p-3 border-b border-border/40 space-y-2">
                     <button
                       onClick={() => setIsCommitDialogOpen(true)}
-                      className="w-full flex items-center justify-center gap-1.5 rounded-md bg-primary py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+                      className="w-full flex items-center justify-center gap-1.5 rounded-md bg-primary py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
                     >
                       <GitBranch className="h-3.5 w-3.5" />
                       <span>Commit Changes</span>
                     </button>
+                    <div className="flex items-center justify-between text-[10px] text-muted-foreground px-1">
+                      <span className="inline-flex items-center gap-1 text-emerald-500 font-medium">
+                        <Check className="h-3 w-3" />
+                        Saved in Local Storage
+                      </span>
+                      <span>Unpushed</span>
+                    </div>
                   </div>
                   <div className="flex-1 overflow-auto p-2 space-y-1 min-h-0">
                     <div className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider px-2 py-1 flex items-center justify-between">
@@ -4058,8 +4083,8 @@ export function TicketIDE({
                   {bottomTab === "plan" && (() => {
                     const codePlanPath = Object.keys(files).find(
                       (p) => p.startsWith(".yuvro-developer/plan/") || (p.endsWith(".md") && p.includes("plan"))
-                    ) || ".yuvro-developer/plan/code/plan-code.md";
-                    const codePlanContent = files[codePlanPath] || "# Code Implementation Plan\n- [ ] 1.1 Analyze ticket requirements\n- [ ] 1.2 Implement core functionality";
+                    ) || ".yuvro-developer/plan/code/1_plan_initial.md";
+                    const codePlanContent = files[codePlanPath] ?? "";
 
                     return (
                       <div className="flex-1 min-h-0 h-full flex flex-col overflow-hidden bg-card -m-3">
@@ -6997,29 +7022,45 @@ function TreeFolderNode({
       ) : (
         <ContextMenu>
           <ContextMenuTrigger asChild>
-            <button
-              onClick={() => toggleFolder(key)}
+            <div
               style={pad}
-              className="group flex w-full items-center gap-1 rounded py-0.5 pr-1 text-left hover:bg-accent/60"
+              className="group flex w-full items-center justify-between rounded py-0.5 pr-1 text-left hover:bg-accent/60"
             >
-              {open ? (
-                <ChevronDown className="h-3 w-3 shrink-0" />
-              ) : (
-                <ChevronRight className="h-3 w-3 shrink-0" />
+              <button
+                onClick={() => toggleFolder(key)}
+                className="flex items-center gap-1 min-w-0 flex-1 text-left cursor-pointer"
+              >
+                {open ? (
+                  <ChevronDown className="h-3 w-3 shrink-0" />
+                ) : (
+                  <ChevronRight className="h-3 w-3 shrink-0" />
+                )}
+                {open ? (
+                  <FolderOpen className="h-3 w-3 shrink-0 text-info" />
+                ) : (
+                  <Folder className="h-3 w-3 shrink-0 text-info" />
+                )}
+                <span className="truncate">{node.name}</span>
+              </button>
+
+              {!isRoot && (
+                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button
+                    type="button"
+                    title="Delete Folder"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteFolder(node.path);
+                    }}
+                    className="w-4 h-4 rounded flex items-center justify-center hover:bg-red-500/10 text-muted-foreground hover:text-red-500 cursor-pointer"
+                  >
+                    <Trash2 className="h-2.5 w-2.5" />
+                  </button>
+                </div>
               )}
-              {open ? (
-                <FolderOpen className="h-3 w-3 shrink-0 text-info" />
-              ) : (
-                <Folder className="h-3 w-3 shrink-0 text-info" />
-              )}
-              <span className="truncate">{node.name}</span>
-            </button>
+            </div>
           </ContextMenuTrigger>
           <ContextMenuContent className="w-44">
-            <ContextMenuItem onSelect={handleNewFile}>
-              <FilePlus className="mr-2 h-3.5 w-3.5" />
-              New File
-            </ContextMenuItem>
             <ContextMenuItem onSelect={handleNewFolder}>
               <FolderPlus className="mr-2 h-3.5 w-3.5" />
               New Folder

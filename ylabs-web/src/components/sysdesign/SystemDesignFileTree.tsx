@@ -232,29 +232,45 @@ function TreeFolderNode({
       ) : (
         <ContextMenu>
           <ContextMenuTrigger asChild>
-            <button
-              onClick={() => toggleFolder(key)}
+            <div
               style={pad}
-              className="group flex w-full items-center gap-1 rounded py-0.5 pr-1 text-left hover:bg-accent/60 cursor-pointer"
+              className="group flex w-full items-center justify-between rounded py-0.5 pr-1 text-left hover:bg-accent/60"
             >
-              {open ? (
-                <ChevronDown className="h-3 w-3 shrink-0" />
-              ) : (
-                <ChevronRight className="h-3 w-3 shrink-0" />
+              <button
+                onClick={() => toggleFolder(key)}
+                className="flex items-center gap-1 min-w-0 flex-1 text-left cursor-pointer"
+              >
+                {open ? (
+                  <ChevronDown className="h-3 w-3 shrink-0" />
+                ) : (
+                  <ChevronRight className="h-3 w-3 shrink-0" />
+                )}
+                {open ? (
+                  <FolderOpen className="h-3 w-3 shrink-0 text-[#f7931e]" />
+                ) : (
+                  <Folder className="h-3 w-3 shrink-0 text-[#f7931e]" />
+                )}
+                <span className="truncate">{node.name}</span>
+              </button>
+
+              {!isRoot && (
+                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button
+                    type="button"
+                    title="Delete Folder"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteFolder(node.path);
+                    }}
+                    className="w-4 h-4 rounded flex items-center justify-center hover:bg-red-500/10 text-muted-foreground hover:text-red-500 cursor-pointer"
+                  >
+                    <Trash2 className="h-2.5 w-2.5" />
+                  </button>
+                </div>
               )}
-              {open ? (
-                <FolderOpen className="h-3 w-3 shrink-0 text-[#f7931e]" />
-              ) : (
-                <Folder className="h-3 w-3 shrink-0 text-[#f7931e]" />
-              )}
-              <span className="truncate">{node.name}</span>
-            </button>
+            </div>
           </ContextMenuTrigger>
           <ContextMenuContent className="w-44">
-            <ContextMenuItem onSelect={handleNewFile}>
-              <FilePlus className="mr-2 h-3.5 w-3.5 text-[#f7931e]" />
-              New File
-            </ContextMenuItem>
             <ContextMenuItem onSelect={handleNewFolder}>
               <FolderPlus className="mr-2 h-3.5 w-3.5 text-[#f7931e]" />
               New Folder

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { yhubApiAuthUtil } from "@/utils/RestApiAuthUtil";
 import { creditEvents } from "@/context/creditEvents";
 
@@ -36,6 +36,8 @@ const useAIChat = (config?: {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [suggestedPrompts, setSuggestedPrompts] = useState<string[]>([]);
   const [activeStream, setActiveStream] = useState<{ id: string; content: string } | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const lastPromptRef = useRef<{ content: string; extraContext?: string } | null>(null);
 
   const getContext = config?.getContext;
   const persistenceKey = config?.persistenceKey;
@@ -215,6 +217,10 @@ const useAIChat = (config?: {
         let typingTimer: ReturnType<typeof setTimeout> | null = null;
         let finalData: Record<string, unknown> | null = null;
 
+        const abortController = new AbortController();
+        abortControllerRef.current = abortController;
+        lastPromptRef.current = { content, extraContext };
+
         // Get the token using yhubApiAuthUtil which handles token refresh
         let token = yhubApiAuthUtil.getAuthToken();
         if (!token) {
@@ -238,6 +244,7 @@ const useAIChat = (config?: {
             Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify(payload),
+          signal: abortController.signal,
         });
 
         // Handle 401 with token refresh retry
@@ -256,6 +263,7 @@ const useAIChat = (config?: {
                     Authorization: `Bearer ${newToken}`,
                   },
                   body: JSON.stringify(payload),
+                  signal: abortController.signal,
                 });
               }
             }
@@ -456,6 +464,10 @@ const useAIChat = (config?: {
           setActiveStream(null);
         }
       } catch (error: any) {
+        if (error?.name === "AbortError") {
+          console.log("AI chat stream aborted by user.");
+          return;
+        }
         const errorText = error?.message || "I hit an error while processing your request. Please try again.";
         const assistantMessage: ChatMessage = {
           id: `assistant-${uuidv4()}`,
@@ -466,11 +478,34 @@ const useAIChat = (config?: {
         setMessages((prev) => [...prev, assistantMessage]);
         console.error("AI chat failed", error);
       } finally {
+        abortControllerRef.current = null;
         setIsLoading(false);
       }
     },
     [ensureSession, getContext, agents, selectedAgentId],
   );
+
+  const stopGeneration = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setActiveStream(null);
+    setIsLoading(false);
+  }, []);
+
+  const retryLastPrompt = useCallback(() => {
+    if (!lastPromptRef.current || isLoading) return;
+    const { content, extraContext } = lastPromptRef.current;
+    // Remove the last assistant message (or error) if it's there
+    setMessages((prev) => {
+      if (prev.length > 0 && prev[prev.length - 1].message_type === "assistant") {
+        return prev.slice(0, -1);
+      }
+      return prev;
+    });
+    sendMessage(content, extraContext);
+  }, [isLoading, sendMessage]);
 
   const startNewChat = useCallback(() => {
     const storageKey = getScopedStorageKey();
@@ -521,6 +556,9 @@ const useAIChat = (config?: {
     setMessages,
     sendMessage,
     isLoading,
+    stopGeneration,
+    retryLastPrompt,
+    canRetry: Boolean(lastPromptRef.current),
     suggestedPrompts,
     activeStream,
     setActiveStream,

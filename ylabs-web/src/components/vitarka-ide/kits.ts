@@ -873,7 +873,7 @@ export function getKit(slug: string, tag: string, isAlgo?: boolean): Kit {
   if (t === "java") {
     return {
       name: "java",
-      rootLabel: "java-101",
+      rootLabel: "project",
       primary: "Main.java",
       runtime: "Java 17",
       fileList: ["Main.java", "README.md"],

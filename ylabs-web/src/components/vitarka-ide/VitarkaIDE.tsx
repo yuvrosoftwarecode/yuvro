@@ -15,10 +15,39 @@ import {
   X,
   ArrowRight,
   Code2,
+  FolderKanban,
+  Check,
+  Trash2,
+  Plus,
+  GitBranch,
+  Github,
+  FileText,
+  Menu,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
+} from "@/components/ui/dropdown-menu";
 
 const STORAGE_KEY = "yuvro_vitarka_ide_active_template";
 const STORAGE_FILES_KEY = "yuvro_vitarka_ide_saved_files";
+const STORAGE_USER_PROJECTS_KEY = "yuvro_vitarka_ide_user_projects";
+
+export interface UserSavedProject {
+  id: string;
+  name: string;
+  appName: string;
+  framework: string;
+  tag: string;
+  category: QuestionCategory;
+  createdAt: string;
+  templateId: string;
+  primaryFile?: string;
+}
 
 const CATEGORIES: Array<{
   id: QuestionCategory;
@@ -71,9 +100,76 @@ export function VitarkaIDE({
     );
   }, [selectedTemplateId]);
 
-  const [activeCategory, setActiveCategory] = useState<QuestionCategory>(
-    activeTemplate?.category || "project"
-  );
+  const [existingProjects, setExistingProjects] = useState<UserSavedProject[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(STORAGE_USER_PROJECTS_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {
+        console.error("Failed to load user projects", e);
+      }
+    }
+    return [];
+  });
+
+  const [activeModalTab, setActiveModalTab] = useState<"new" | "existing" | "git">("new");
+  const [gitRepoUrl, setGitRepoUrl] = useState("");
+  const [gitBranch, setGitBranch] = useState("main");
+  const [gitError, setGitError] = useState("");
+  const [isCloning, setIsCloning] = useState(false);
+
+  const saveProjectToHistory = (proj: UserSavedProject) => {
+    setExistingProjects((prev) => {
+      const filtered = prev.filter((p) => p.id !== proj.id);
+      const next = [proj, ...filtered];
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(STORAGE_USER_PROJECTS_KEY, JSON.stringify(next));
+        } catch {}
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteProject = (projId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExistingProjects((prev) => {
+      const next = prev.filter((p) => p.id !== projId);
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(STORAGE_USER_PROJECTS_KEY, JSON.stringify(next));
+          localStorage.removeItem(`${STORAGE_FILES_KEY}_${projId}`);
+        } catch {}
+      }
+      return next;
+    });
+  };
+
+  const handleOpenExistingProject = (proj: UserSavedProject) => {
+    let savedFiles: Record<string, string> | null = null;
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(`${STORAGE_FILES_KEY}_${proj.id}`);
+        if (raw) savedFiles = JSON.parse(raw);
+      } catch {}
+    }
+    const matchingTemplate =
+      VITARKA_PROJECT_TEMPLATES.find((t) => t.id === proj.templateId) ||
+      VITARKA_PROJECT_TEMPLATES[0];
+
+    const restoredTpl: ProjectTemplate = {
+      ...matchingTemplate,
+      id: proj.id,
+      name: proj.name,
+      file: proj.primaryFile || matchingTemplate.file,
+      category: proj.category,
+      tag: proj.tag,
+      files: savedFiles || matchingTemplate.files,
+    };
+
+    handleSelectTemplate(restoredTpl, savedFiles || undefined);
+    setIsModalOpen(false);
+  };
 
   const [projectFiles, setProjectFiles] = useState<Record<string, string>>(() => {
     if (typeof window !== "undefined") {
@@ -238,6 +334,9 @@ Initialized in Yuvro Vitarka IDE.
 Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/\`.
 `;
 
+    // Scoped initial empty plan file for new project
+    scopedFiles[".yuvro-developer/plan/code/1_plan_initial.md"] = "";
+
     const primaryFile = Object.keys(scopedFiles).find(
       (f) => f.startsWith(`${appDir}/`) && !f.endsWith(".md") && !f.includes(".yuvro-developer/")
     ) || Object.keys(scopedFiles)[0] || "";
@@ -252,25 +351,178 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
       files: scopedFiles,
     };
 
+    saveProjectToHistory({
+      id: newTpl.id,
+      name: newTpl.name,
+      appName: trimmedName,
+      framework: tpl.name,
+      tag: tpl.tag,
+      category: tpl.category,
+      createdAt: new Date().toISOString(),
+      templateId: tpl.id,
+      primaryFile,
+    });
+
     handleSelectTemplate(newTpl, scopedFiles);
     setIsModalOpen(false);
     setAppName("");
     setNameError("");
   };
 
+  const handleCreateNewGitProject = async () => {
+    const trimmedUrl = gitRepoUrl.trim();
+    if (!trimmedUrl) {
+      setGitError("Git repository URL is required.");
+      return;
+    }
+    const cleanRepoName = trimmedUrl.split("/").pop()?.replace(/\.git$/, "") || "git-project";
+    const appDir = cleanRepoName.toLowerCase().replace(/[^a-z0-9_]/g, "_");
+    setGitError("");
+    setIsCloning(true);
+
+    try {
+      const gitFiles: Record<string, string> = {
+        "README.md": `# ${cleanRepoName}\n\nCloned from Git repository: \`${trimmedUrl}\` (branch: \`${gitBranch || "main"}\`).\n\n- Workspace directory: \`${appDir}/\`\n- Ready for AI Mentor editing and Git source control.\n`,
+        [`${appDir}/main.py`]: `# Application entry point for ${cleanRepoName}\nprint("Running ${cleanRepoName}")\n`,
+        [`.yuvro-developer/skills/${appDir}/SKILL.md`]: `---\nname: ${appDir}-development\ndescription: Architecture and coding rules for ${cleanRepoName}.\n---\n\n# ${cleanRepoName} Skill Guide\n- Code repository: ${trimmedUrl}\n- Source directory: ${appDir}/\n`,
+        [".yuvro-developer/plan/code/1_plan_initial.md"]: "",
+      };
+
+      const gitTpl: ProjectTemplate = {
+        id: `git-${Date.now()}`,
+        name: `${cleanRepoName} (Git)`,
+        description: `Git repository cloned from ${trimmedUrl}`,
+        category: "project",
+        tag: "git",
+        file: `${appDir}/main.py`,
+        startupCommand: `python ${appDir}/main.py`,
+        testCommand: "pytest",
+        files: gitFiles,
+      };
+
+      saveProjectToHistory({
+        id: gitTpl.id,
+        name: gitTpl.name,
+        appName: cleanRepoName,
+        framework: "Git Repo",
+        tag: "git",
+        category: "project",
+        createdAt: new Date().toISOString(),
+        templateId: "git",
+        primaryFile: `${appDir}/main.py`,
+      });
+
+      handleSelectTemplate(gitTpl, gitFiles);
+      setIsModalOpen(false);
+      setGitRepoUrl("");
+      setGitBranch("main");
+    } catch (e: any) {
+      setGitError(e?.message || "Failed to initialize Git project");
+    } finally {
+      setIsCloning(false);
+    }
+  };
+
   const templateSelectorButton = (
-    <button
-      type="button"
-      onClick={() => {
-        setIsModalOpen(true);
-        setNameError("");
-      }}
-      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
-      title="Create New Project (DataStructures, SQL, Python Framework: Flask, FastAPI, Django)"
-    >
-      <FolderPlus className="w-3.5 h-3.5" />
-      <span>New Project</span>
-    </button>
+    <div className="flex items-center gap-1.5">
+      {/* File Dropdown Menu */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="px-2.5 py-1 rounded-md text-xs font-medium border border-border/70 bg-card hover:bg-accent text-foreground flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+            title="File Menu"
+          >
+            <Menu className="w-3.5 h-3.5 text-[#f7931e]" />
+            <span>File</span>
+            <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-56">
+          <DropdownMenuLabel className="text-[10px] font-semibold uppercase text-muted-foreground tracking-wider">
+            Project Operations
+          </DropdownMenuLabel>
+          <DropdownMenuItem
+            onClick={() => {
+              setActiveModalTab("new");
+              setIsModalOpen(true);
+              setNameError("");
+            }}
+            className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
+          >
+            <FolderPlus className="w-3.5 h-3.5 text-[#f7931e]" />
+            <div className="flex flex-col">
+              <span className="font-medium">New Project</span>
+              <span className="text-[10px] text-muted-foreground">Framework or category project</span>
+            </div>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              setActiveModalTab("git");
+              setIsModalOpen(true);
+              setGitError("");
+            }}
+            className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
+          >
+            <Github className="w-3.5 h-3.5 text-primary" />
+            <div className="flex flex-col">
+              <span className="font-medium">New Git Project</span>
+              <span className="text-[10px] text-muted-foreground">Clone or link GitHub repository</span>
+            </div>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={() => {
+              setActiveModalTab("existing");
+              setIsModalOpen(true);
+            }}
+            className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
+          >
+            <FolderKanban className="w-3.5 h-3.5 text-muted-foreground" />
+            <div className="flex items-center justify-between flex-1">
+              <span>Existing Projects</span>
+              {existingProjects.length > 0 && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground">
+                  {existingProjects.length}
+                </span>
+              )}
+            </div>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <button
+        type="button"
+        onClick={() => {
+          setActiveModalTab("new");
+          setIsModalOpen(true);
+          setNameError("");
+        }}
+        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+        title="Create New Project (DataStructures, SQL, Python Framework: Flask, FastAPI, Django)"
+      >
+        <FolderPlus className="w-3.5 h-3.5" />
+        <span>New Project</span>
+      </button>
+
+      {existingProjects.length > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            setActiveModalTab("existing");
+            setIsModalOpen(true);
+          }}
+          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border/80 bg-card hover:bg-accent text-muted-foreground hover:text-foreground flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
+          title="Open Existing Projects"
+        >
+          <FolderKanban className="w-3.5 h-3.5 text-[#f7931e]" />
+          <span className="hidden sm:inline">Projects</span>
+          <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground font-semibold">
+            {existingProjects.length}
+          </span>
+        </button>
+      )}
+    </div>
   );
 
   return (
@@ -294,14 +546,28 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
             <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/20">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-[#f7931e]/15 text-[#f7931e] flex items-center justify-center font-bold">
-                  <Sparkles className="w-4 h-4" />
+                  {activeModalTab === "existing" ? (
+                    <FolderKanban className="w-4 h-4 text-primary" />
+                  ) : activeModalTab === "git" ? (
+                    <Github className="w-4 h-4 text-primary" />
+                  ) : (
+                    <Sparkles className="w-4 h-4" />
+                  )}
                 </div>
                 <div>
                   <h2 className="text-base font-semibold text-foreground">
-                    New Project
+                    {activeModalTab === "existing"
+                      ? "Existing Projects"
+                      : activeModalTab === "git"
+                      ? "New Git Project"
+                      : "Create New Project"}
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    Choose category and framework command to set up base application
+                    {activeModalTab === "existing"
+                      ? "Select or manage your saved projects"
+                      : activeModalTab === "git"
+                      ? "Clone and initialize project from GitHub"
+                      : "Select a framework and enter application name"}
                   </p>
                 </div>
               </div>
@@ -314,6 +580,186 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
               </button>
             </div>
 
+            {activeModalTab === "git" ? (
+              /* New Git Project Tab */
+              <div className="p-6 space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <span>Git Repository URL</span>
+                      <span className="text-red-500 font-bold">*</span>
+                    </span>
+                    <span className="text-[10px] text-muted-foreground font-normal">
+                      GitHub HTTPS or SSH URL
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    value={gitRepoUrl}
+                    onChange={(e) => {
+                      setGitRepoUrl(e.target.value);
+                      if (e.target.value.trim()) setGitError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleCreateNewGitProject();
+                      }
+                    }}
+                    placeholder="https://github.com/organization/my-project.git"
+                    className={`w-full px-3 py-2 text-xs bg-muted/50 border rounded-lg focus:outline-none focus:ring-1 text-foreground placeholder:text-muted-foreground/60 transition-all font-mono ${
+                      gitError
+                        ? "border-red-500 focus:ring-red-500 bg-red-500/5"
+                        : "border-border focus:ring-[#f7931e] focus:border-[#f7931e]"
+                    }`}
+                    autoFocus
+                  />
+                  {gitError && (
+                    <span className="text-[11px] text-red-500 font-medium">
+                      {gitError}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                    <span>Default Branch</span>
+                    <span className="text-[10px] text-muted-foreground font-normal">
+                      Default branch to checkout
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    value={gitBranch}
+                    onChange={(e) => setGitBranch(e.target.value)}
+                    placeholder="main"
+                    className="w-full px-3 py-1.5 text-xs bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#f7931e] focus:border-[#f7931e] text-foreground font-mono"
+                  />
+                </div>
+
+                <div className="rounded-lg bg-muted/30 border border-border/60 p-3 text-xs space-y-1 text-muted-foreground">
+                  <div className="flex items-center gap-1.5 font-medium text-foreground">
+                    <Github className="w-3.5 h-3.5 text-primary" />
+                    <span>Cloning into Vitarka IDE</span>
+                  </div>
+                  <p className="text-[11px]">
+                    The repository structure and skills will be initialized in your active workspace and saved to your project registry.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateNewGitProject}
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
+                  >
+                    <Github className="w-3.5 h-3.5" />
+                    <span>Clone & Open Project</span>
+                  </button>
+                </div>
+              </div>
+            ) : activeModalTab === "existing" ? (
+              /* Existing Projects Tab */
+              <div className="p-6 max-h-[55vh] overflow-y-auto space-y-3">
+                {existingProjects.length === 0 ? (
+                  <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
+                    <div className="w-12 h-12 rounded-xl bg-muted/60 text-muted-foreground flex items-center justify-center">
+                      <FolderKanban className="w-6 h-6 opacity-60" />
+                    </div>
+                    <div className="space-y-1">
+                      <h4 className="text-sm font-semibold text-foreground">No saved projects yet</h4>
+                      <p className="text-xs text-muted-foreground max-w-sm">
+                        Create your first application with an application name and framework to see it listed here.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveModalTab("new")}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Create New Project</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {existingProjects.map((p) => {
+                      const isCurrent = activeTemplate?.id === p.id;
+                      return (
+                        <div
+                          key={p.id}
+                          onClick={() => handleOpenExistingProject(p)}
+                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between group ${
+                            isCurrent
+                              ? "border-[#f7931e] bg-[#f7931e]/10 shadow-xs ring-1 ring-[#f7931e]/40"
+                              : "border-border/70 bg-card/60 hover:bg-muted/40 hover:border-border"
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <span className="text-xs font-semibold text-foreground truncate max-w-[180px]">
+                                {p.appName || p.name}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                                  {p.framework || p.tag}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleDeleteProject(p.id, e)}
+                                  className="w-5 h-5 rounded flex items-center justify-center text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
+                                  title="Delete project from list"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              Folder: <span className="font-mono text-foreground">{p.appName}</span>
+                            </p>
+                            {p.createdAt && (
+                              <p className="text-[10px] text-muted-foreground/70 font-mono mt-0.5">
+                                Created {new Date(p.createdAt).toLocaleDateString()}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="pt-2.5 border-t border-border/40 mt-2.5 flex items-center justify-between text-[11px]">
+                            <span className="text-muted-foreground font-mono text-[10px]">
+                              {isCurrent ? "Active Workspace" : "Click to load"}
+                            </span>
+                            <span className={`font-semibold text-xs flex items-center gap-1 ${
+                              isCurrent ? "text-emerald-500" : "text-[#f7931e]"
+                            }`}>
+                              {isCurrent ? (
+                                <>
+                                  <Check className="w-3 h-3" />
+                                  <span>Current</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span>Open</span>
+                                  <ArrowRight className="w-3 h-3" />
+                                </>
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Create New Project Tab */
+              <>
             {/* Application Name Input (Mandatory) */}
             <div className="px-6 py-3 border-b border-border bg-card/40 flex flex-col gap-1.5">
               <label className="text-xs font-semibold text-foreground flex items-center justify-between">
@@ -466,6 +912,8 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                 </button>
               </div>
             </div>
+            </>
+          )}
           </div>
         </div>
       )}

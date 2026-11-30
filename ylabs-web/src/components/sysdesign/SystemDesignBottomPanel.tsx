@@ -12,6 +12,9 @@ import {
   Sparkles,
   Code2,
   ListTodo,
+  RotateCcw,
+  Clock,
+  AlertCircle,
 } from "lucide-react";
 import { MarkdownPreview } from "./MarkdownNotes";
 import { parsePlanStructure, type PlanTask } from "@/components/common/ai-buddy/AIMentor";
@@ -25,7 +28,7 @@ export interface SystemDesignBottomPanelProps {
   planContent?: string;
   onPlanContentChange?: (content: string) => void;
   onStartPlanTask?: (task: PlanTask, subtask?: any) => void;
-  taskStatuses?: Record<string, { status: "idle" | "running" | "completed" | "error"; sessionId?: string }>;
+  taskStatuses?: Record<string, { status: "idle" | "running" | "completed" | "error"; sessionId?: string; durationMs?: number; message?: string }>;
   onTogglePlanCheckbox?: (taskNum: string, subNum?: string) => void;
   onRequestGeneratePlan?: () => void;
   planFiles?: Record<string, string>;
@@ -33,6 +36,7 @@ export interface SystemDesignBottomPanelProps {
   onSelectPlanFile?: (path: string) => void;
   defaultSubTab?: "plan" | "notes";
   showTabsInPlanOrder?: boolean;
+  onViewSession?: (sessionId: string | null, title?: string) => void;
 }
 
 export function SystemDesignBottomPanel({
@@ -50,8 +54,9 @@ export function SystemDesignBottomPanel({
   planFiles,
   activePlanFile,
   onSelectPlanFile,
-  defaultSubTab = "notes",
-  showTabsInPlanOrder = false,
+  defaultSubTab = "plan",
+  showTabsInPlanOrder = true,
+  onViewSession,
 }: SystemDesignBottomPanelProps) {
   const [activeSubTab, setActiveSubTab] = useState<"notes" | "plan">(defaultSubTab);
   const [notesMode, setNotesMode] = useState<"write" | "preview">("write");
@@ -78,12 +83,35 @@ export function SystemDesignBottomPanel({
     window.addEventListener("mouseup", onUp);
   };
 
+  const formatDuration = (ms?: number) => {
+    if (!ms) return null;
+    const sec = Math.round(ms / 1000);
+    if (sec < 60) return `${sec}s`;
+    const min = Math.floor(sec / 60);
+    const remSec = sec % 60;
+    return `${min}m ${remSec}s`;
+  };
   const currentNote = notes[activeTab] ?? "";
   const allParsedPlanTasks = useMemo(() => parsePlanStructure(planContent), [planContent]);
 
   // Filter tasks based on activeTab
   const filteredTasks = useMemo(() => {
     if (!allParsedPlanTasks.length) return [];
+    // If the active plan file is already scoped to a specific section (e.g. .yuvro-developer/plan/hld/...)
+    // or if the plan content was generated specifically for the active section, show all tasks in this plan file.
+    const isPlanScopedToActiveTab =
+      Boolean(activePlanFile && (
+        (activeTab === "hld" && (activePlanFile.includes("/high-level-design/") || activePlanFile.includes("/hld/"))) ||
+        (activeTab === "sequence" && activePlanFile.includes("/sequence")) ||
+        (activeTab === "schema" && (activePlanFile.includes("/db-schema/") || activePlanFile.includes("/schema/"))) ||
+        (activeTab === "api" && activePlanFile.includes("/rest-api/")) ||
+        activeTab === "code"
+      ));
+
+    if (isPlanScopedToActiveTab) {
+      return allParsedPlanTasks;
+    }
+
     const tabKeywords: Record<string, string[]> = {
       hld: ["hld", "architecture", "high level", "component", "diagram"],
       sequence: ["sequence", "flow", "mermaid", "redirect", "request"],
@@ -105,7 +133,7 @@ export function SystemDesignBottomPanel({
         keywords.some((k) => t.title.toLowerCase().includes(k))
     );
     return matched.length > 0 ? matched : allParsedPlanTasks;
-  }, [allParsedPlanTasks, activeTab]);
+  }, [allParsedPlanTasks, activeTab, activePlanFile]);
 
   const insertSolutionTemplate = () => {
     const template = `## Approach
@@ -237,18 +265,8 @@ export function SystemDesignBottomPanel({
             <div className="flex items-center gap-2">
               
 
-              {/* Mode switch: Tasks UI vs Markdown Source */}
+              {/* Mode switch: Markdown Source vs Tasks UI (swapped position) */}
               <div className="inline-flex rounded-md border p-0.5 bg-background">
-                <button
-                  onClick={() => setPlanViewMode("ui")}
-                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
-                    planViewMode === "ui" ? "bg-[#f7931e] text-white font-medium" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                  title="Tasks Checklist UI"
-                >
-                  <ListTodo className="h-3 w-3" />
-                  Tasks
-                </button>
                 <button
                   onClick={() => setPlanViewMode("markdown")}
                   className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
@@ -258,6 +276,16 @@ export function SystemDesignBottomPanel({
                 >
                   <Code2 className="h-3 w-3" />
                   Markdown
+                </button>
+                <button
+                  onClick={() => setPlanViewMode("ui")}
+                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
+                    planViewMode === "ui" ? "bg-[#f7931e] text-white font-medium" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                  title="Tasks Checklist UI"
+                >
+                  <ListTodo className="h-3 w-3" />
+                  Tasks
                 </button>
               </div>
             </div>
@@ -370,9 +398,16 @@ export function SystemDesignBottomPanel({
                 </div>
               ) : (
                 filteredTasks.map((task) => {
-                  const taskStatus = taskStatuses[task.id]?.status || (task.done ? "completed" : "idle");
+                  const taskInfo =
+                    taskStatuses[task.id] ||
+                    taskStatuses[`task-${task.number}`] ||
+                    taskStatuses[task.number];
+                  const taskStatus = taskInfo?.status || (task.done ? "completed" : "idle");
                   const isTaskRunning = taskStatus === "running";
                   const isTaskDone = task.done || taskStatus === "completed";
+                  const isTaskFailed = taskStatus === "error";
+                  const taskSessionId = taskInfo?.sessionId || task.sessionId;
+                  const taskDuration = formatDuration(taskInfo?.durationMs || task.durationMs);
 
                   return (
                     <div
@@ -387,53 +422,96 @@ export function SystemDesignBottomPanel({
                           <div className="text-primary mt-0.5">
                             {isTaskDone ? (
                               <CheckCircle2 className="h-4 w-4 text-emerald-500 fill-emerald-500/20" />
+                            ) : isTaskFailed ? (
+                              <AlertCircle className="h-4 w-4 text-red-500" />
                             ) : (
                               <div className="h-3.5 w-3.5 rounded border border-muted-foreground/40 hover:border-primary transition-colors" />
                             )}
                           </div>
-                          <span
-                            className={`text-[12px] font-medium leading-tight ${
-                              isTaskDone ? "line-through text-muted-foreground" : "text-foreground"
-                            }`}
-                          >
-                            Task {task.number}: {task.title}
-                          </span>
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <span
+                              className={`text-[12px] font-medium leading-tight truncate ${
+                                isTaskDone ? "line-through text-muted-foreground" : isTaskFailed ? "text-red-500 font-semibold" : "text-foreground"
+                              }`}
+                            >
+                              Task {task.number}: {task.title}
+                            </span>
+                            {taskDuration && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground px-1.5 py-0.2 rounded bg-muted/60 font-mono">
+                                <Clock className="h-2.5 w-2.5" />
+                                {taskDuration}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
-                        {onStartPlanTask && (
-                          <button
-                            onClick={() => onStartPlanTask(task)}
-                            disabled={isTaskRunning}
-                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                              isTaskDone
-                                ? "bg-muted text-muted-foreground hover:bg-muted/80"
-                                : isTaskRunning
-                                ? "bg-amber-500/10 text-amber-500 border border-amber-500/30"
-                                : "bg-[#f7931e] text-white hover:bg-[#e5820f] active:bg-[#d6750d] shadow-xs"
-                            }`}
-                          >
-                            {isTaskRunning ? (
-                              <>
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                                <span>Running...</span>
-                              </>
-                            ) : (
-                              <>
-                                <Play className="h-2.5 w-2.5" fill="currentColor" />
-                                <span>{isTaskDone ? "Re-run task" : "Start task"}</span>
-                              </>
-                            )}
-                          </button>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {taskSessionId && onViewSession && (
+                            <button
+                              type="button"
+                              onClick={() => onViewSession(taskSessionId, `Task ${task.number}: ${task.title}`)}
+                              className="px-2 py-0.5 rounded text-[10.5px] font-medium bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                              title="View agent chat session"
+                            >
+                              View session
+                            </button>
+                          )}
+                          {isTaskFailed && onStartPlanTask && (
+                            <button
+                              type="button"
+                              onClick={() => onStartPlanTask(task)}
+                              className="px-2 py-0.5 rounded text-[10.5px] font-medium bg-red-500/15 text-red-500 hover:bg-red-500/25 border border-red-500/30 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                              title="Retry failed task"
+                            >
+                              <RotateCcw className="h-2.5 w-2.5" />
+                              <span>Retry</span>
+                            </button>
+                          )}
+                          {onStartPlanTask && !isTaskFailed && (
+                            <button
+                              onClick={() => onStartPlanTask(task)}
+                              disabled={isTaskRunning}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                                isTaskDone
+                                  ? "bg-muted text-muted-foreground hover:bg-muted/80"
+                                  : isTaskRunning
+                                  ? "bg-amber-500/10 text-amber-500 border border-amber-500/30"
+                                  : "bg-[#f7931e] text-white hover:bg-[#e5820f] active:bg-[#d6750d] shadow-xs"
+                              }`}
+                            >
+                              {isTaskRunning ? (
+                                <>
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  <span>Running...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="h-2.5 w-2.5" fill="currentColor" />
+                                  <span>{isTaskDone ? "Re-run task" : "Start task"}</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {/* Subtasks */}
                       {task.subtasks && task.subtasks.length > 0 && (
                         <div className="pl-5 space-y-1.5 border-l border-border/60 ml-2">
                           {task.subtasks.map((sub) => {
-                            const subStatus = taskStatuses[sub.id]?.status || (sub.done ? "completed" : "idle");
-                            const isSubRunning = subStatus === "running";
-                            const isSubDone = sub.done || subStatus === "completed";
+                            const subInfo =
+                              taskStatuses[sub.id] ||
+                              taskStatuses[`${task.number}.${sub.number}`] ||
+                              taskStatuses[sub.number];
+                            const subStatus = subInfo?.status || (sub.done ? "completed" : "idle");
+                            const isSubRunning =
+                              subStatus === "running" ||
+                              (isTaskRunning && subStatus !== "completed" && subStatus !== "error");
+                            const isSubDone =
+                              sub.done || subStatus === "completed" || (isTaskDone && subStatus !== "error");
+                            const isSubFailed = subStatus === "error";
+                            const subSessionId = subInfo?.sessionId || sub.sessionId || taskSessionId;
+                            const subDuration = formatDuration(subInfo?.durationMs || sub.durationMs);
 
                             return (
                               <div key={sub.id} className="flex items-center justify-between gap-2 text-xs">
@@ -444,39 +522,72 @@ export function SystemDesignBottomPanel({
                                   <div className="text-primary">
                                     {isSubDone ? (
                                       <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+                                    ) : isSubFailed ? (
+                                      <AlertCircle className="h-3 w-3 text-red-500" />
                                     ) : (
                                       <div className="h-3 w-3 rounded border border-muted-foreground/40 hover:border-primary transition-colors" />
                                     )}
                                   </div>
                                   <span
                                     className={`text-[11px] truncate ${
-                                      isSubDone ? "line-through text-muted-foreground" : "text-foreground"
+                                      isSubDone ? "line-through text-muted-foreground" : isSubFailed ? "text-red-500 font-medium" : "text-foreground"
                                     }`}
                                   >
                                     {sub.number} {sub.text}
                                   </span>
+                                  {subDuration && (
+                                    <span className="inline-flex items-center gap-0.5 text-[9.5px] text-muted-foreground px-1 py-0.2 rounded bg-muted/50 font-mono shrink-0">
+                                      <Clock className="h-2 w-2" />
+                                      {subDuration}
+                                    </span>
+                                  )}
                                 </div>
 
-                                {onStartPlanTask && (
-                                  <button
-                                    onClick={() => onStartPlanTask(task, sub)}
-                                    disabled={isSubRunning}
-                                    className={`px-2 py-0.5 rounded text-[10px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                      isSubDone
-                                        ? "bg-muted text-muted-foreground hover:bg-muted/80"
-                                        : isSubRunning
-                                        ? "bg-amber-500/10 text-amber-500 border border-amber-500/30"
-                                        : "bg-[#f7931e]/15 text-[#f7931e] border border-[#f7931e]/30 hover:bg-[#f7931e] hover:text-white"
-                                    }`}
-                                  >
-                                    {isSubRunning ? (
-                                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                                    ) : (
-                                      <Play className="h-2 w-2" fill="currentColor" />
-                                    )}
-                                    <span>Run sub task</span>
-                                  </button>
-                                )}
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {subSessionId && onViewSession && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onViewSession(subSessionId, `${task.number}.${sub.number}: ${sub.text}`)}
+                                      className="px-1.5 py-0.5 rounded text-[10px] text-muted-foreground hover:text-foreground bg-muted/60 hover:bg-muted cursor-pointer"
+                                      title="View agent chat session"
+                                    >
+                                      View session
+                                    </button>
+                                  )}
+                                  {isSubFailed && onStartPlanTask && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onStartPlanTask(task, sub)}
+                                      className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-red-500/15 text-red-500 hover:bg-red-500/25 border border-red-500/30 inline-flex items-center gap-0.5 transition-colors cursor-pointer"
+                                      title="Retry failed subtask"
+                                    >
+                                      <RotateCcw className="h-2 w-2" />
+                                      <span>Retry</span>
+                                    </button>
+                                  )}
+                                  {onStartPlanTask && !isSubFailed && (
+                                    <button
+                                      onClick={() => onStartPlanTask(task, sub)}
+                                      disabled={isSubRunning}
+                                      className={`px-2 py-0.5 rounded text-[10px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                        isSubDone
+                                          ? "bg-muted text-muted-foreground hover:bg-muted/80"
+                                          : isSubRunning
+                                          ? "bg-amber-500/10 text-amber-500 border border-amber-500/30"
+                                          : "bg-[#f7931e]/15 text-[#f7931e] border border-[#f7931e]/30 hover:bg-[#f7931e] hover:text-white"
+                                      }`}
+                                    >
+                                      {isSubRunning ? (
+                                        <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                      ) : isSubDone ? (
+                                        <RotateCcw className="h-2 w-2" />
+                                      ) : (
+                                        <Play className="h-2 w-2" fill="currentColor" />
+                                      )}
+                                      <span>{isSubDone ? "Re-run" : isSubRunning ? "Running..." : "Run sub task"}</span>
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             );
                           })}

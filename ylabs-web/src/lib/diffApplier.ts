@@ -218,8 +218,34 @@ export function applyDiffOrCode(
     }
   }
 
-  // 3. Fallback: If this is explicitly diff content that couldn't be matched, DO NOT overwrite with raw diff!
+  // 3. Fallback: If this is explicitly diff content that couldn't be matched
   if (isDiff) {
+    // For System Design Studio JSON artifacts, check if REPLACE block contains valid nodes/edges
+    if (
+      filePath &&
+      (filePath.endsWith(".json") || filePath.includes("high_level_design") || filePath.includes("rest_api")) &&
+      matches.length > 0
+    ) {
+      for (const m of matches) {
+        const replaceText = m[2].trim();
+        if (
+          replaceText.includes('"nodes"') ||
+          replaceText.includes('"edges"') ||
+          replaceText.startsWith("[") ||
+          replaceText.startsWith("{")
+        ) {
+          const gitPatch = createPatch(filePath, cleanOriginal, replaceText);
+          return {
+            success: true,
+            result: replaceText,
+            message: "Applied replacement block from diff",
+            method: "search-replace",
+            gitPatch,
+          };
+        }
+      }
+    }
+
     return {
       success: false,
       result: cleanOriginal,
@@ -297,7 +323,7 @@ export function parseConsolidatedFileDiffs(
     );
 
   const cleanDefaultFile = isPlanFile(defaultFile) ? undefined : defaultFile;
-  const codeBlockRegex = /```([a-zA-Z0-9_-]+)?(?:\s+(?:file|filename|title)=["']?([^"'\s]+)["']?)?\s*([\s\S]*?)```/g;
+  const codeBlockRegex = /```+([a-zA-Z0-9_-]+)?(?:\s+(?:file|filename|title)=["']?([^"'\s]+)["']?)?\s*([\s\S]*?)```+/g;
 
   let match: RegExpExecArray | null;
   const matches: { lang: string; explicitFile?: string; code: string; index: number; fullMatch: string }[] = [];
@@ -310,6 +336,56 @@ export function parseConsolidatedFileDiffs(
       index: match.index,
       fullMatch: match[0],
     });
+  }
+
+  // Fallback for System Design Studio: if no code block was used, but content has raw JSON for nodes/edges or raw sequenceDiagram
+  if (matches.length === 0) {
+    const trimmed = content.trim();
+    if (trimmed.includes('"nodes"') && (trimmed.includes('"edges"') || trimmed.includes('"id"'))) {
+      let openBraces = 0;
+      let startIndex = -1;
+      let inString = false;
+      let escapeNext = false;
+      for (let i = 0; i < content.length; i++) {
+        const char = content[i];
+        if (escapeNext) { escapeNext = false; continue; }
+        if (char === "\\") { escapeNext = true; continue; }
+        if (char === "\"") { inString = !inString; continue; }
+        if (inString) continue;
+        if (char === "{" || char === "[") {
+          if (openBraces === 0) startIndex = i;
+          openBraces++;
+        } else if (char === "}" || char === "]") {
+          openBraces--;
+          if (openBraces === 0 && startIndex !== -1) {
+            const candidate = content.slice(startIndex, i + 1);
+            if (candidate.includes('"nodes"') || candidate.includes('"edges"')) {
+              matches.push({
+                lang: "json",
+                explicitFile: "high_level_design.json",
+                code: candidate,
+                index: startIndex,
+                fullMatch: candidate,
+              });
+              break;
+            }
+            startIndex = -1;
+          }
+        }
+      }
+    } else if (trimmed.includes("sequenceDiagram")) {
+      const startIdx = content.indexOf("sequenceDiagram");
+      if (startIdx !== -1) {
+        const seqCode = content.slice(startIdx).trim();
+        matches.push({
+          lang: "mermaid",
+          explicitFile: "sequence_diagram.mmd",
+          code: seqCode,
+          index: startIdx,
+          fullMatch: seqCode,
+        });
+      }
+    }
   }
 
   if (matches.length === 0) {
