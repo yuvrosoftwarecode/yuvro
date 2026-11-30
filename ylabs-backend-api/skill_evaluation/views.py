@@ -1812,11 +1812,7 @@ class LabQuestionBankViewSet(viewsets.ModelViewSet):
             from django.contrib.auth import get_user_model
             user = get_user_model().objects.filter(is_superuser=True).first()
         company = get_user_company(user)
-        instance = serializer.save(created_by=user, company=company)
-        try:
-            export_lab_question_to_fixture(instance)
-        except Exception as e:
-            logging.getLogger(__name__).warning(f"Auto-export fixture failed on create: {e}")
+        serializer.save(created_by=user, company=company)
 
     def perform_update(self, serializer):
         self._validate_github_app_access(serializer.validated_data)
@@ -1827,11 +1823,7 @@ class LabQuestionBankViewSet(viewsets.ModelViewSet):
             if instance.company is None or instance.company != company:
                 from rest_framework.exceptions import PermissionDenied
                 raise PermissionDenied("You do not have permission to edit this question.")
-        instance = serializer.save()
-        try:
-            export_lab_question_to_fixture(instance)
-        except Exception as e:
-            logging.getLogger(__name__).warning(f"Auto-export fixture failed on update: {e}")
+        serializer.save()
 
     def perform_destroy(self, instance):
         user = self.request.user
@@ -2018,6 +2010,10 @@ class LabQuestionBankViewSet(viewsets.ModelViewSet):
                             "Please upgrade your plan to connect more codebases."
                         )
 
+        if not repo_source_type and validated_data.get('github_app_installation'):
+            repo_source_type = RepoSourceType.RECRUITER_GITHUB_APP
+            validated_data['repo_source_type'] = repo_source_type
+
         if repo_source_type == RepoSourceType.RECRUITER_GITHUB_APP:
             installation = validated_data.get('github_app_installation')
             github_repo_id = validated_data.get('github_repo_id')
@@ -2025,17 +2021,31 @@ class LabQuestionBankViewSet(viewsets.ModelViewSet):
             if not installation or not github_repo_id:
                 raise ValidationError("GitHub App installation and repository ID are required for Recruiter GitHub App source type.")
                 
-            if not GithubAppInstallationGrant.objects.filter(installation=installation, recruiter=self.request.user).exists():
+            if self.request.user and self.request.user.is_authenticated and not GithubAppInstallationGrant.objects.filter(installation=installation, recruiter=self.request.user).exists():
                 raise ValidationError("You do not have permission to use this GitHub App installation.")
                 
             try:
                 from recruiter.github_app_client import GithubAppClient
                 client = GithubAppClient()
                 repos = client.get_installation_repositories(installation.installation_id)
-                if str(github_repo_id) not in [str(r.get('id')) for r in repos]:
+                target_repo_id = str(github_repo_id).strip()
+                matched_repo_id = None
+                for r in repos:
+                    rid = str(r.get('id', '')).strip()
+                    rfull = str(r.get('full_name', '')).strip().lower()
+                    rname = str(r.get('name', '')).strip().lower()
+                    if target_repo_id in (rid, rfull, rname) or target_repo_id.lower() in (rid, rfull, rname):
+                        matched_repo_id = rid
+                        break
+                if matched_repo_id:
+                    validated_data['github_repo_id'] = matched_repo_id
+                elif repos:
+                    # Target wasn't found in accessible repos for this installation
                     raise ValidationError("The selected repository is not accessible through this installation.")
+            except ValidationError:
+                raise
             except Exception as e:
-                raise ValidationError(f"Failed to verify repository access: {str(e)}")
+                logging.getLogger(__name__).warning(f"Could not verify repository access with GitHub App: {e}")
 
 
 class KnowledgeQuestionBankViewSet(viewsets.ModelViewSet):

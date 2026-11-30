@@ -391,6 +391,21 @@ class LabQuestionBankSerializer(serializers.ModelSerializer):
                         sol_dict[item["path"].strip()] = item["code"]
                 if sol_dict and "solution" not in data:
                     data["solution"] = sol_dict
+            if "github_app_installation" in data:
+                raw_inst = data.get("github_app_installation")
+                if raw_inst in (None, "", "null", "undefined", "None"):
+                    data["github_app_installation"] = None
+                else:
+                    raw_str = str(raw_inst).strip()
+                    if not is_valid_uuid(raw_str):
+                        from recruiter.models import GithubAppInstallation
+                        inst_obj = GithubAppInstallation.objects.filter(installation_id=raw_str).first()
+                        if inst_obj:
+                            data["github_app_installation"] = str(inst_obj.id)
+                        else:
+                            data["github_app_installation"] = None
+            if data.get("github_app_installation") and not data.get("repo_source_type"):
+                data["repo_source_type"] = "RECRUITER_GITHUB_APP"
         return super().to_internal_value(data)
 
     def to_representation(self, instance):
@@ -403,6 +418,8 @@ class LabQuestionBankSerializer(serializers.ModelSerializer):
         sol = ret.get("solution")
         if isinstance(sol, dict):
             ret["solution_files"] = [{"path": k, "code": v} for k, v in sol.items()]
+        if instance.github_app_installation:
+            ret["github_installation_id"] = instance.github_app_installation.installation_id
         return ret
 
     def create(self, validated_data):

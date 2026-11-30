@@ -40,6 +40,7 @@ import {
   generateCommandsWithAI,
   generateRulesWithAI,
   pushRulesToRepo,
+  ensureAllScoringRulesFiles,
 } from "./adapters/scoringAdapter";
 import { runVerificationStages } from "./adapters/verificationAdapter";
 import { labTaskAIService } from "@/services/labTaskAIService";
@@ -165,7 +166,7 @@ export const ScoringStep: React.FC<{
   onPublish?: () => void;
   isPublishing?: boolean;
 }> = ({ isIDE = true, onPublish, isPublishing = false }) => {
-  const { state, setState, tsum, isCloningWorkspace } = useWizard();
+  const { state, setState, tsum, isCloningWorkspace, setIsCloningWorkspace, setStep, saveLabToDb } = useWizard();
   const { user } = useAuth();
   const recruiterUuid = String((user as any)?.uuid || (user as any)?.id || (user as any)?.user_id || "recruiter");
   const { theme } = useTheme();
@@ -184,7 +185,7 @@ export const ScoringStep: React.FC<{
   type SidebarView = "problem" | "explorer" | null;
   const [activeSidebarView, setActiveSidebarView] = useState<SidebarView>("problem");
   const [selectedTaskIdx, setSelectedTaskIdx] = useState<number>(0);
-  const [taskSubTab, setTaskSubTab] = useState<"solution" | "rule">("solution");
+  const [taskSubTab, setTaskSubTab] = useState<"solution" | "rule" | null>(null);
   const [isRunningSingleTask, setIsRunningSingleTask] = useState<boolean>(false);
   const [sidePanel, setSidePanel] = useState<"mentor" | "preview" | null>(null);
   const [sideWidth, setSideWidth] = useState<number>(360);
@@ -330,6 +331,7 @@ export const ScoringStep: React.FC<{
   // Async operations
   const [isGeneratingCmds, setIsGeneratingCmds] = useState(false);
   const [isGeneratingRules, setIsGeneratingRules] = useState(false);
+  const [isGeneratingStarter, setIsGeneratingStarter] = useState(false);
   const [isPushingRules, setIsPushingRules] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isRepairing, setIsRepairing] = useState(false);
@@ -389,6 +391,13 @@ export const ScoringStep: React.FC<{
 
   const handleSelectFile = useCallback(
     (path: string, category: EditorCategory) => {
+      if (category !== "task-solution") {
+        setTaskSubTab((prev) => (prev === "solution" ? null : prev));
+      }
+      if (category !== "rules") {
+        setTaskSubTab((prev) => (prev === "rule" ? null : prev));
+      }
+
       if (category === "rules") {
         const targetPath = path === "__scoring_rules__" ? (ruleFileNames[0] || "") : path;
         if (targetPath) {
@@ -503,6 +512,66 @@ export const ScoringStep: React.FC<{
     if (!searchQuery.trim()) return solutionFileNames;
     return solutionFileNames.filter((f) => f.toLowerCase().includes(searchQuery.toLowerCase()));
   }, [solutionFileNames, searchQuery]);
+
+  // Parse task breakdown scorecard from pass case and fail case logs
+  const parseScorecardFromLog = useCallback((log: string) => {
+    if (!log) return null;
+    try {
+      const keyIdx = log.indexOf('"tasks"') !== -1 ? log.indexOf('"tasks"') : log.indexOf("tasks");
+      if (keyIdx !== -1) {
+        const startIdx = log.lastIndexOf("{", keyIdx);
+        if (startIdx !== -1) {
+          let depth = 0;
+          let inString = false;
+          let escape = false;
+          for (let i = startIdx; i < log.length; i++) {
+            const ch = log[i];
+            if (escape) {
+              escape = false;
+              continue;
+            }
+            if (ch === "\\") {
+              escape = true;
+              continue;
+            }
+            if (ch === '"') {
+              inString = !inString;
+              continue;
+            }
+            if (!inString) {
+              if (ch === "{") depth++;
+              else if (ch === "}") {
+                depth--;
+                if (depth === 0) {
+                  const jsonSub = log.slice(startIdx, i + 1);
+                  const parsed = JSON.parse(jsonSub);
+                  if (parsed?.tasks && typeof parsed.tasks === "object") {
+                    return {
+                      tasks: parsed.tasks as Record<string, { result?: string; score?: number; message?: string }>,
+                      total_score: typeof parsed.total_score === "number" ? parsed.total_score : undefined,
+                      max_possible_score: typeof parsed.max_possible_score === "number" ? parsed.max_possible_score : undefined,
+                    };
+                  }
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+    return null;
+  }, []);
+
+  const passCaseScorecard = useMemo(() => {
+    return parseScorecardFromLog(state.sc.ver.log?.[1] || "");
+  }, [state.sc.ver.log, parseScorecardFromLog]);
+
+  const failCaseScorecard = useMemo(() => {
+    return parseScorecardFromLog(state.sc.ver.log?.[0] || "");
+  }, [state.sc.ver.log, parseScorecardFromLog]);
 
   // Active file content in CodeMirror / Viewer
   const activeContent = useMemo(() => {
@@ -622,27 +691,33 @@ export const ScoringStep: React.FC<{
 
       if (solRes && solRes.solution_files && Object.keys(solRes.solution_files).length > 0) {
         const diffText = solRes.solution_diff || "";
+        const updatedTasks = state.t.tasks.map((task) => ({
+          ...task,
+          ref: diffText || task.ref,
+        }));
+        const updatedSolFiles = solRes.solution_files;
 
-        setState((prev) => {
-          const updatedTasks = prev.t.tasks.map((task) => ({
-            ...task,
-            ref: diffText || task.ref,
-          }));
-
-          return {
-            ...prev,
-            t: {
-              ...prev.t,
-              tasks: updatedTasks,
-            },
-            sc: {
-              ...prev.sc,
-              solutionFiles: solRes.solution_files,
-            },
-          };
-        });
+        setState((prev) => ({
+          ...prev,
+          t: {
+            ...prev.t,
+            tasks: updatedTasks,
+          },
+          sc: {
+            ...prev.sc,
+            solutionFiles: {}, // Keep working tree clean; do not apply solution to code
+          },
+        }));
 
         toast.success("Task reference solution aligned with starter codebase!");
+
+        // Auto-save solution to database immediately
+        try {
+          await saveLabToDb({ tasks: updatedTasks, solutionFiles: updatedSolFiles });
+          toast.success("Solution saved to database");
+        } catch (dbErr: any) {
+          console.warn("Could not auto-save aligned solution to DB:", dbErr);
+        }
       } else {
         toast.error("AI could not synthesize aligned solution files.");
       }
@@ -686,23 +761,33 @@ export const ScoringStep: React.FC<{
 
       const diffText = solRes?.solution_diff || "";
       if (diffText) {
+        const updatedTasks = state.t.tasks.map((t, i) => (i === taskIdx ? { ...t, ref: diffText } : t));
+        const updatedSolFiles = {
+          ...(state.sc.solutionFiles || {}),
+          ...(solRes.solution_files || {}),
+        };
         setState((prev) => ({
           ...prev,
           t: {
             ...prev.t,
-            tasks: prev.t.tasks.map((t, i) => (i === taskIdx ? { ...t, ref: diffText } : t)),
+            tasks: updatedTasks,
           },
           sc: {
             ...prev.sc,
-            solutionFiles: {
-              ...(prev.sc.solutionFiles || {}),
-              ...(solRes.solution_files || {}),
-            },
+            solutionFiles: {}, // Keep working tree clean; do not apply solution to code
           },
         }));
         const subs = parseSolutionSubFiles(diffText);
         setSelectedSolutionSubFile(subs[0]?.path || "all");
         toast.success(`Reference solution generated for Task ${taskIdx + 1}`);
+
+        // Auto-save solution to database immediately
+        try {
+          await saveLabToDb({ tasks: updatedTasks, solutionFiles: updatedSolFiles });
+          toast.success("Solution saved to database");
+        } catch (dbErr: any) {
+          console.warn("Could not auto-save task solution to DB:", dbErr);
+        }
       } else {
         toast.error(`Could not synthesize solution for Task ${taskIdx + 1}`);
       }
@@ -727,6 +812,143 @@ export const ScoringStep: React.FC<{
     } else {
       const subs = parseSolutionSubFiles(task.ref);
       setSelectedSolutionSubFile(subs[0]?.path || "all");
+    }
+  };
+
+  // Clear starter codebase files (for build from scratch tasks)
+  const handleClearStarterFiles = async () => {
+    if (!state.scan.workspaceId) return;
+    try {
+      const res = await labTaskAIService.clearTempStarterFiles(state.scan.workspaceId);
+      setState((prev) => ({
+        ...prev,
+        scan: {
+          ...prev.scan,
+          files: res.files || [],
+          fileCount: (res.files || []).length,
+          keyFiles: res.key_files || {},
+        },
+      }));
+      if (activeCategory === "starter") {
+        setActiveFile(null);
+      }
+      toast.success("Starter files cleared. Repository is now empty.");
+    } catch (e: any) {
+      toast.error("Failed to clear starter files: " + (e?.message || e));
+    }
+  };
+
+  // Generate starter codebase with AI (for empty repos or on-demand scaffolding)
+  const handleGenerateStarterCodebase = async () => {
+    setIsGeneratingStarter(true);
+    setIsCloningWorkspace(true);
+    setStep(3); // Go to step 3 to display yuvro logo blinking!
+    try {
+      let wsId = state.scan.workspaceId;
+      if (!wsId && state.f.url) {
+        const questionUuid = state.questionUuid || `q_${Date.now()}`;
+        let authToken = state.scan.cloneToken;
+        if (!authToken) {
+          try {
+            const inspected = await labTaskAIService.inspectRepo({
+              repo_identifier: state.f.url || state.f.repo,
+              branch: state.f.branch || "main",
+              installation_id: state.f.github_installation_id || state.f.github_app_installation || null,
+              include_clone_token: true,
+            });
+            authToken = inspected.clone_token;
+          } catch (tokErr) {
+            console.warn("Could not retrieve clone token:", tokErr);
+          }
+        }
+        const ws = await labTaskAIService.createTempWorkspace({
+          repo_url: state.f.url,
+          branch: state.f.branch || "main",
+          auth_token: authToken,
+          recruiter_uuid: recruiterUuid,
+          question_uuid: questionUuid,
+        });
+        wsId = ws.temp_workspace_id;
+      }
+
+      if (!wsId) {
+        toast.error("No active workspace found. Please scan or clone repository first.");
+        setStep(4);
+        return;
+      }
+
+      const labCtx = {
+        title: state.f.title,
+        description: state.f.desc,
+        scenario: state.f.scenario,
+        domain: state.f.domain,
+        difficulty: state.f.difficulty,
+        programming_languages: state.stack.lang || (state.stack as any).languages || [],
+        backend_frameworks: state.stack.be || [],
+        frontend_frameworks: state.stack.fe || [],
+        databases: state.stack.db || [],
+      };
+
+      toast.info("Generating starter codebase with AI...");
+      const scaffold = await labTaskAIService.generateStarterCodebase({
+        lab_context: labCtx,
+        tasks: state.t.tasks,
+      });
+
+      if (!scaffold || !scaffold.files || Object.keys(scaffold.files).length === 0) {
+        toast.error("AI did not return any starter files.");
+        setStep(4);
+        return;
+      }
+
+      const writeRes = await labTaskAIService.writeWorkspaceFiles({
+        temp_workspace_id: wsId,
+        files: scaffold.files,
+        update_baseline: true,
+      });
+
+      const updatedFiles = writeRes.files && writeRes.files.length > 0 ? writeRes.files : Object.keys(scaffold.files);
+      const updatedKeyFiles = writeRes.key_files || scaffold.files;
+
+      setState((prev) => ({
+        ...prev,
+        scan: {
+          ...prev.scan,
+          workspaceId: wsId,
+          files: updatedFiles,
+          fileCount: updatedFiles.length,
+          keyFiles: {
+            ...(prev.scan.keyFiles || {}),
+            ...updatedKeyFiles,
+          },
+        },
+        sc: {
+          ...prev.sc,
+          startup: prev.sc.startup || scaffold.startup_command || "",
+          test:
+            prev.sc.test && prev.sc.test.includes("yuvro_scoring_rules")
+              ? prev.sc.test
+              : scaffold.test_command || "python yuvro_scoring_rules/main_test.py",
+        },
+      }));
+
+      const firstFile =
+        updatedFiles.find(
+          (f: string) => !f.startsWith(".") && (f.endsWith(".py") || f.endsWith(".js") || f.endsWith(".ts"))
+        ) || updatedFiles[0];
+      if (firstFile) {
+        handleSelectFile(firstFile, "starter");
+      }
+
+      setStep(4);
+      toast.success(`Starter codebase generated (${Object.keys(scaffold.files).length} files created)!`);
+    } catch (e: any) {
+      console.error("Failed to generate starter codebase:", e);
+      toast.error("Failed to generate starter codebase: " + (e?.message || e));
+      setStep(4);
+    } finally {
+      setIsGeneratingStarter(false);
+      setIsCloningWorkspace(false);
     }
   };
 
@@ -823,24 +1045,27 @@ export const ScoringStep: React.FC<{
       Object.entries(generatedFiles).forEach(([fname, content]) => {
         if (fname.includes("test1.")) {
           remappedFiles[targetTestFile] = content;
-        } else if (fname.includes("main_test.") || fname.includes("readme.md")) {
-          if (!state.sc.rules?.files?.[fname]) {
-            remappedFiles[fname] = content;
-          }
         } else {
           remappedFiles[fname] = content;
         }
       });
+
+      const updatedFiles = ensureAllScoringRulesFiles(
+        {
+          ...(state.sc.rules?.files || {}),
+          ...remappedFiles,
+        },
+        state.t.tasks,
+        state.stack,
+        Number(state.f.marks) || undefined
+      );
 
       setState((prev) => ({
         ...prev,
         sc: {
           ...prev.sc,
           rules: {
-            files: {
-              ...(prev.sc.rules?.files || {}),
-              ...remappedFiles,
-            },
+            files: updatedFiles,
             fileRules: [...(prev.sc.rules?.fileRules || []), ...(res.fileRules || [])],
             timestamp: res.timestamp,
           },
@@ -970,20 +1195,32 @@ export const ScoringStep: React.FC<{
 
         if (solRes && solRes.solution_files && Object.keys(solRes.solution_files).length > 0) {
           const diffText = solRes.solution_diff || "";
+          const updatedTasks = state.t.tasks.map((t) => ({
+            ...t,
+            ref: diffText || t.ref,
+          }));
+          const updatedSolFiles = solRes.solution_files;
           setState((prev) => ({
             ...prev,
             t: {
               ...prev.t,
-              tasks: prev.t.tasks.map((t) => ({
-                ...t,
-                ref: diffText || t.ref,
-              })),
+              tasks: updatedTasks,
             },
             sc: {
               ...prev.sc,
-              solutionFiles: solRes.solution_files,
+              solutionFiles: {}, // Keep working tree clean; do not apply solution to code
             },
           }));
+          try {
+            await saveLabToDb({
+              tasks: updatedTasks,
+              solutionFiles: updatedSolFiles,
+              rulesFiles: res.files,
+            });
+            toast.success("Scoring rules and reference solution saved to database");
+          } catch (dbErr: any) {
+            console.warn("Could not auto-save after scoring rules:", dbErr);
+          }
         }
       } catch (solErr) {
         console.warn("Auto-aligning solution after scoring rules generation failed:", solErr);
@@ -1113,12 +1350,17 @@ export const ScoringStep: React.FC<{
       }
 
       // 3. Push to repository once verified
-      toast.info("Verification passed! Pushing scoring rules to repository...");
+      toast.info("Verification passed! Pushing starter codebase & scoring rules to repository...");
       const repoRef = state.f.repo || state.f.url;
+      const filesToPush: Record<string, string> = {
+        ...(keyFiles || state.scan.keyFiles || {}),
+        ...(state.sc.rules.files || {}),
+      };
       const res = await pushRulesToRepo({
         repoIdentifier: repoRef,
         branch: state.f.branch || "main",
-        files: state.sc.rules.files,
+        files: filesToPush,
+        installationId: state.f.github_installation_id || state.f.github_app_installation || undefined,
       });
 
       if (res.success) {
@@ -1131,7 +1373,7 @@ export const ScoringStep: React.FC<{
           sc: {
             ...prev.sc,
             pushed: timeStr,
-            solutionFiles: verResult.solutionFiles || freshSolutionFiles,
+            solutionFiles: {},
             ver: {
               ...prev.sc.ver,
               st: "passed",
@@ -1141,6 +1383,9 @@ export const ScoringStep: React.FC<{
             },
           },
         }));
+        setOpenTabs((prev) => prev.filter((t) => t.category !== "solution"));
+        setDiffMode(false);
+        setActiveCategory((prev) => (prev === "solution" ? "starter" : prev));
         toast.success("Scoring rules verified and pushed to repository!");
         return true;
       } else {
@@ -1172,8 +1417,11 @@ export const ScoringStep: React.FC<{
   const handleRunSingleTask = async (taskIdx: number) => {
     const task = state.t.tasks[taskIdx];
     if (!task) return;
-    if (!hasRules || !state.sc.rules?.files) {
-      toast.error("Generate scoring rules first before running a task.");
+
+    const hasTaskRef = Boolean(task.ref && task.ref.trim());
+    const hasSolutionFiles = Boolean(state.sc.solutionFiles && Object.keys(state.sc.solutionFiles).length > 0);
+    if (!hasTaskRef && !hasSolutionFiles) {
+      toast.error(`Please generate a reference solution for Task ${taskIdx + 1} first.`);
       return;
     }
 
@@ -1190,15 +1438,25 @@ export const ScoringStep: React.FC<{
     const defaultRunnerCmd = isPy ? `python yuvro_scoring_rules/main_test.py` : `node yuvro_scoring_rules/main_test.js`;
     const resolvedTestCmd = (state.sc.test && state.sc.test.includes("yuvro_scoring_rules")) ? state.sc.test : defaultRunnerCmd;
 
+    const effectiveRulesFiles = ensureAllScoringRulesFiles(
+      state.sc.rules?.files || {},
+      state.t.tasks,
+      state.stack,
+      Number(state.f.marks) || undefined
+    );
+
     try {
       const result = await runVerificationStages({
         repoUrl: state.f.url,
         branch: state.f.branch || "main",
         testCommand: resolvedTestCmd,
         tasks: [task],
-        scoringFiles: state.sc.rules.files,
+        scoringFiles: effectiveRulesFiles,
         totalMarks: Number(task.marks) || 10,
-        solutionFiles: state.sc.solutionFiles,
+        solutionFiles: {
+          ...(state.sc.solutionFiles || {}),
+          ...(task.ref ? { [`task_${taskIdx + 1}.patch`]: task.ref } : {}),
+        },
         workspaceId: state.scan.workspaceId,
         recruiterUuid,
         questionUuid: state.questionUuid,
@@ -1243,17 +1501,30 @@ export const ScoringStep: React.FC<{
         toast.error(`Task ${taskIdx + 1} (${task.title}): ${taskPassInfo?.message || "Failed"}`);
       }
 
-      if (result.solutionFiles && Object.keys(result.solutionFiles).length > 0) {
+      // Clear Source Control changes since temp workspace was reset to pristine starter code
+      setState((prev) => ({
+        ...prev,
+        sc: {
+          ...prev.sc,
+          solutionFiles: {},
+        },
+      }));
+
+      // Revert workspace back to pristine starter code (buggy code)
+      const revertedKeyFiles = result.keyFiles;
+      if (revertedKeyFiles && Object.keys(revertedKeyFiles).length > 0) {
         setState((prev) => ({
           ...prev,
-          sc: {
-            ...prev.sc,
-            solutionFiles: result.solutionFiles,
+          scan: {
+            ...prev.scan,
+            keyFiles: {
+              ...prev.scan.keyFiles,
+              ...revertedKeyFiles,
+            },
           },
         }));
       }
 
-      // Revert workspace back to pristine starter code (buggy code)
       if (state.scan.workspaceId) {
         try {
           const resetRes = await labTaskAIService.resetTempWorkspace(state.scan.workspaceId);
@@ -1274,11 +1545,10 @@ export const ScoringStep: React.FC<{
         }
       }
 
-      // Ensure active category and diff mode revert back to starter buggy code
-      if (activeCategory === "solution") {
-        setActiveCategory("starter");
-        setDiffMode(false);
-      }
+      // Close any open solution diff tabs (e.g. views.py M, task_1.patch M) and revert to starter
+      setOpenTabs((prev) => prev.filter((t) => t.category !== "solution"));
+      setDiffMode(false);
+      setActiveCategory((prev) => (prev === "solution" ? "starter" : prev));
     } catch (err: any) {
       toast.error(err?.message || `Failed to run Task ${taskIdx + 1}`);
     } finally {
@@ -1288,7 +1558,19 @@ export const ScoringStep: React.FC<{
 
   // Run Sandbox Verification Pipeline (2 Stages: Fail case & Pass case)
   const handleRunVerification = async () => {
-    if (!hasRules || !state.sc.rules?.files) return;
+    if (!state.t.tasks.length) {
+      toast.error("Please add tasks before running verification.");
+      return;
+    }
+
+    const hasAnySolution =
+      (state.sc.solutionFiles && Object.keys(state.sc.solutionFiles).length > 0) ||
+      state.t.tasks.some((t) => t.ref && t.ref.trim());
+
+    if (!hasAnySolution) {
+      toast.error("Please generate reference solutions for the tasks before running verification.");
+      return;
+    }
 
     setIsVerifying(true);
     setActiveStageTab(0);
@@ -1318,14 +1600,65 @@ export const ScoringStep: React.FC<{
     const resolvedTestCmd = (state.sc.test && state.sc.test.includes("yuvro_scoring_rules")) ? state.sc.test : defaultRunnerCmd;
 
     try {
+      let currentRules = state.sc.rules?.files;
+      if (!currentRules || Object.keys(currentRules).length === 0) {
+        toast.info("Preparing scoring rules test harness for all tasks...");
+        try {
+          const rulesRes = await generateRulesWithAI(
+            {
+              title: state.f.title,
+              description: state.f.desc,
+              role: state.f.role,
+              stack: state.stack,
+              repoUrl: state.f.url,
+              branch: state.f.branch,
+            },
+            state.t.tasks,
+            keyFiles
+          );
+          currentRules = rulesRes.files;
+        } catch (rulesErr: any) {
+          console.warn("Could not generate AI rules on the fly, synthesizing test harness:", rulesErr);
+        }
+      }
+
+      const effectiveRulesFiles = ensureAllScoringRulesFiles(
+        currentRules || {},
+        state.t.tasks,
+        state.stack,
+        Number(state.f.marks) || undefined
+      );
+
+      setState((prev) => ({
+        ...prev,
+        sc: {
+          ...prev.sc,
+          rules: {
+            files: effectiveRulesFiles,
+            fileRules: prev.sc.rules?.fileRules || [],
+            timestamp: prev.sc.rules?.timestamp || new Date().toISOString(),
+          },
+        },
+      }));
+
+      const allTaskPatches: Record<string, string> = {};
+      state.t.tasks.forEach((t, i) => {
+        if (t.ref && t.ref.trim()) {
+          allTaskPatches[`task_${i + 1}.patch`] = t.ref;
+        }
+      });
+
       const result = await runVerificationStages({
         repoUrl: state.f.url,
         branch: state.f.branch || "main",
         testCommand: resolvedTestCmd,
         tasks: state.t.tasks,
-        scoringFiles: state.sc.rules.files,
+        scoringFiles: effectiveRulesFiles,
         totalMarks: Number(state.f.marks) || 10,
-        solutionFiles: state.sc.solutionFiles,
+        solutionFiles: {
+          ...(state.sc.solutionFiles || {}),
+          ...allTaskPatches,
+        },
         workspaceId: state.scan.workspaceId,
         recruiterUuid,
         questionUuid: state.questionUuid,
@@ -1368,7 +1701,7 @@ export const ScoringStep: React.FC<{
         ...prev,
         sc: {
           ...prev.sc,
-          solutionFiles: result.solutionFiles || prev.sc.solutionFiles,
+          solutionFiles: {},
           ver: {
             ...prev.sc.ver,
             st: result.success ? "passed" : "failed",
@@ -1381,6 +1714,20 @@ export const ScoringStep: React.FC<{
       }));
 
       // Revert workspace back to pristine starter code (buggy code)
+      const revertedKeyFiles = result.keyFiles;
+      if (revertedKeyFiles && Object.keys(revertedKeyFiles).length > 0) {
+        setState((prev) => ({
+          ...prev,
+          scan: {
+            ...prev.scan,
+            keyFiles: {
+              ...prev.scan.keyFiles,
+              ...revertedKeyFiles,
+            },
+          },
+        }));
+      }
+
       if (state.scan.workspaceId) {
         try {
           const resetRes = await labTaskAIService.resetTempWorkspace(state.scan.workspaceId);
@@ -1401,15 +1748,10 @@ export const ScoringStep: React.FC<{
         }
       }
 
-      // Ensure active category and diff mode revert back to starter buggy code
-      if (activeCategory === "solution") {
-        setActiveCategory("starter");
-        setDiffMode(false);
-      }
-
-      if (result.solutionFiles && Object.keys(result.solutionFiles).length > 0) {
-        setSolutionOpen(true);
-      }
+      // Close any open solution diff tabs (e.g. views.py M, task_1.patch M) and revert to starter
+      setOpenTabs((prev) => prev.filter((t) => t.category !== "solution"));
+      setDiffMode(false);
+      setActiveCategory((prev) => (prev === "solution" ? "starter" : prev));
 
       if (result.success) {
         toast.success("Sandbox verification passed!");
@@ -1566,76 +1908,14 @@ export const ScoringStep: React.FC<{
               ⌘P
             </kbd>
           </button>
-
-          {/* Step 4 Startup & Test Command Inputs */}
-          <div className="flex items-center gap-1.5 min-w-0">
-            <label htmlFor="ide-startup" className="text-[11px] font-medium text-muted-foreground shrink-0">
-              Startup:
-            </label>
-            <input
-              id="ide-startup"
-              type="text"
-              value={state.sc.startup}
-              onChange={(e) => handleStartupChange(e.target.value)}
-              placeholder="e.g. python manage.py runserver"
-              className="h-7 w-44 rounded border border-border bg-background px-2 font-mono text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 min-w-0">
-            <label htmlFor="ide-test" className="text-[11px] font-medium text-muted-foreground shrink-0">
-              Test:
-            </label>
-            <input
-              id="ide-test"
-              type="text"
-              value={state.sc.test}
-              onChange={(e) => handleTestChange(e.target.value)}
-              placeholder="e.g. python yuvro_scoring_rules/main_test.py"
-              className="h-7 w-52 rounded border border-border bg-background px-2 font-mono text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </div>
-
-          <button
-            type="button"
-            className="lk sm shrink-0"
-            onClick={handleGenerateCommands}
-            disabled={isGeneratingCmds}
-            style={{ textDecoration: "underline" }}
-          >
-            {isGeneratingCmds ? "Generating…" : "Generate with AI"}
-          </button>
         </div>
 
         <div className="ml-auto flex items-center gap-1.5 flex-wrap">
-          {!hasRules ? (
-            <button
-              type="button"
-              className={guidedStep === "rules" ? "btn sm" : "lk sm"}
-              onClick={handleGenerateRules}
-              disabled={isGeneratingRules || !state.t.tasks.length}
-            >
-              {isGeneratingRules ? "Generating…" : "Generate scoring rules"}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="lk sm"
-              onClick={handleGenerateRules}
-              disabled={isGeneratingRules}
-              style={{ textDecoration: "underline" }}
-            >
-              {isGeneratingRules ? "Regenerating…" : "Regenerate rules"}
-            </button>
-          )}
-
-          <div className="h-4 w-px bg-border mx-0.5" />
-
           {/* Student IDE Buttons: Run, Preview, Publish */}
           <button
             type="button"
             onClick={handleRunVerification}
-            disabled={isVerifying || !hasRules}
+            disabled={isVerifying || isPushingRules}
             className="inline-flex items-center gap-1 rounded-md bg-success/20 text-success border border-success/40 px-2.5 py-1 hover:bg-success/30 font-medium disabled:opacity-60 cursor-pointer"
           >
             <Play className="h-3 w-3" />
@@ -1857,9 +2137,7 @@ export const ScoringStep: React.FC<{
                         onChange={(e) => {
                           const nextIdx = Number(e.target.value);
                           setSelectedTaskIdx(nextIdx);
-                          if (taskSubTab === "solution") {
-                            handleOpenTaskSolution(nextIdx);
-                          }
+                          setTaskSubTab(null);
                         }}
                         className="h-7 flex-1 min-w-0 truncate rounded border border-border/70 bg-editor-panel px-1.5 text-[11px] font-medium text-foreground outline-none cursor-pointer"
                       >
@@ -1876,9 +2154,12 @@ export const ScoringStep: React.FC<{
 
                       <button
                         type="button"
-                        onClick={() => handleOpenTaskSolution(safeIdx)}
+                        onClick={() => {
+                          setTaskSubTab("solution");
+                          handleOpenTaskSolution(safeIdx);
+                        }}
                         className={`px-2 py-2 text-[11px] whitespace-nowrap cursor-pointer shrink-0 ${
-                          taskSubTab === "solution"
+                          taskSubTab === "solution" && activeCategory === "task-solution"
                             ? "text-foreground border-b-2 border-primary font-medium"
                             : "text-muted-foreground hover:text-foreground"
                         }`}
@@ -1899,7 +2180,7 @@ export const ScoringStep: React.FC<{
                           }
                         }}
                         className={`px-2 py-2 text-[11px] whitespace-nowrap cursor-pointer shrink-0 ${
-                          taskSubTab === "rule"
+                          taskSubTab === "rule" && (activeCategory === "rules" || sidePanel === "mentor")
                             ? "text-foreground border-b-2 border-primary font-medium"
                             : "text-muted-foreground hover:text-foreground"
                         }`}
@@ -1988,11 +2269,27 @@ export const ScoringStep: React.FC<{
                     {solutionFileNames.length > 0 && (
                       <div style={{ marginTop: "10px" }}>
                         <div
-                          className="ide-section-hdr"
+                          className="ide-section-hdr flex items-center justify-between"
                           onClick={() => setSolutionOpen((prev) => !prev)}
                         >
-                          <span>Source control ({solutionFileNames.length} changes)</span>
-                          <span>{solutionOpen ? "▾" : "▸"}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span>Source control ({solutionFileNames.length} changes)</span>
+                            <span>{solutionOpen ? "▾" : "▸"}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setState((prev) => ({ ...prev, sc: { ...prev.sc, solutionFiles: {} } }));
+                              setOpenTabs((prev) => prev.filter((t) => t.category !== "solution"));
+                              setDiffMode(false);
+                              setActiveCategory((prev) => (prev === "solution" ? "starter" : prev));
+                            }}
+                            className="text-[10px] text-muted-foreground hover:text-destructive px-1.5 py-0.5 rounded border border-border/50 hover:border-destructive/50 transition cursor-pointer"
+                            title="Discard uncommitted changes"
+                          >
+                            Discard
+                          </button>
                         </div>
                         {solutionOpen && (
                           <FileTreeView
@@ -2012,21 +2309,63 @@ export const ScoringStep: React.FC<{
                     {/* Section 3: Starter Repository Codebase */}
                     <div style={{ marginTop: "10px" }}>
                       <div
-                        className="ide-section-hdr"
+                        className="ide-section-hdr flex items-center justify-between"
                         onClick={() => setStarterOpen((prev) => !prev)}
                       >
                         <span>Starter codebase ({starterFiles.length})</span>
-                        <span>{starterOpen ? "▾" : "▸"}</span>
+                        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          {starterFiles.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={handleClearStarterFiles}
+                              className="text-[10px] text-muted-foreground hover:text-destructive px-1.5 py-0.5 rounded border border-border/50 hover:border-destructive/50 transition cursor-pointer"
+                              title="Clear all starter files (Make repo empty for build-from-scratch tasks)"
+                            >
+                              Clear
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={handleGenerateStarterCodebase}
+                              disabled={isGeneratingStarter}
+                              className="text-[10px] text-primary hover:text-primary/80 px-1.5 py-0.5 rounded border border-primary/40 hover:border-primary/60 transition cursor-pointer flex items-center gap-1"
+                              title="Generate starter codebase with AI"
+                            >
+                              <Sparkles className="h-2.5 w-2.5" />
+                              {isGeneratingStarter ? "Generating…" : "Generate with AI"}
+                            </button>
+                          )}
+                          <span className="cursor-pointer" onClick={() => setStarterOpen((prev) => !prev)}>
+                            {starterOpen ? "▾" : "▸"}
+                          </span>
+                        </div>
                       </div>
                       {starterOpen && (
-                        <FileTreeView
-                          files={starterFiles}
-                          category="starter"
-                          activeFile={activeFile}
-                          activeCategory={activeCategory}
-                          onSelectFile={handleSelectFile}
-                          searchQuery={searchQuery}
-                        />
+                        starterFiles.length > 0 ? (
+                          <FileTreeView
+                            files={starterFiles}
+                            category="starter"
+                            activeFile={activeFile}
+                            activeCategory={activeCategory}
+                            onSelectFile={handleSelectFile}
+                            searchQuery={searchQuery}
+                          />
+                        ) : (
+                          <div className="p-3 text-[11px] text-muted-foreground border border-dashed border-border/40 rounded m-2 bg-muted/20 space-y-2">
+                            <p className="italic">
+                              Empty repository (0 files). Candidates will build solution from scratch.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={handleGenerateStarterCodebase}
+                              disabled={isGeneratingStarter}
+                              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 text-[11px] font-medium transition cursor-pointer disabled:opacity-60"
+                            >
+                              <Sparkles className="h-3 w-3" />
+                              {isGeneratingStarter ? "Generating starter files…" : "Generate Starter Codebase with AI"}
+                            </button>
+                          </div>
+                        )
                       )}
                     </div>
                   </div>
@@ -2515,9 +2854,9 @@ export const ScoringStep: React.FC<{
                   }}
                 >
                   {state.sc.ver.st === "passed"
-                    ? `Passed (Score ${tsum}/${state.f.marks})`
+                    ? `Passed (Score ${passCaseScorecard?.total_score ?? tsum}/${passCaseScorecard?.max_possible_score ?? state.f.marks})`
                     : state.sc.ver.st === "failed"
-                    ? "Needs fix"
+                    ? `Needs fix (${passCaseScorecard?.total_score ?? 0}/${passCaseScorecard?.max_possible_score ?? state.f.marks})`
                     : isVerifying
                     ? "Running verification…"
                     : "Not run yet"}
@@ -2573,41 +2912,74 @@ export const ScoringStep: React.FC<{
                         </tr>
                       </thead>
                       <tbody>
-                        {state.t.tasks.map((task) => {
-                          const isPassed = state.sc.ver.st === "passed";
-                          const isFailed = state.sc.ver.st === "failed";
+                        {state.t.tasks.map((task, i) => {
+                          const taskKey = `task${i + 1}`;
+                          const passInfo =
+                            passCaseScorecard?.tasks?.[taskKey] ||
+                            passCaseScorecard?.tasks?.[`task_${i + 1}`] ||
+                            passCaseScorecard?.tasks?.[task.id];
+                          const failInfo =
+                            failCaseScorecard?.tasks?.[taskKey] ||
+                            failCaseScorecard?.tasks?.[`task_${i + 1}`] ||
+                            failCaseScorecard?.tasks?.[task.id];
+
+                          const hasRunPass = Boolean(state.sc.ver.done[1]);
+                          const hasRunFail = Boolean(state.sc.ver.done[0]);
+
+                          const taskMarks = Number(task.marks) || (passInfo?.score !== undefined ? passInfo.score : 10);
+                          const isTaskPassed =
+                            passInfo?.result === "passed" ||
+                            (passInfo?.result !== "failed" && passInfo?.score !== undefined && passInfo.score > 0 && passInfo.score >= taskMarks);
+                          const isTaskFailed =
+                            !isTaskPassed &&
+                            (passInfo?.result === "failed" || (passInfo?.score !== undefined && passInfo.score < taskMarks));
+
                           return (
                             <tr key={task.id}>
                               <td>
                                 <strong>{task.title}</strong>
                                 <div className="mut sm">{task.diff} · {task.min} min</div>
+                                {passInfo?.message && isTaskFailed && (
+                                  <div className="text-[11px] text-destructive mt-0.5 max-w-md break-words" title={passInfo.message}>
+                                    {passInfo.message}
+                                  </div>
+                                )}
                               </td>
                               <td>{task.marks}</td>
                               <td>
-                                <span className="sm" style={{ color: isPassed || isFailed ? "#16a34a" : "var(--mut)" }}>
-                                  {isPassed || isFailed ? "Verified (0)" : "Pending"}
+                                <span className="sm" style={{ color: hasRunFail ? "#16a34a" : "var(--mut)" }}>
+                                  {hasRunFail ? `Verified (0)` : "Pending"}
                                 </span>
                               </td>
                               <td>
-                                <span
-                                  className="sm"
-                                  style={{
-                                    color: isPassed ? "#16a34a" : isFailed ? "#dc2626" : "var(--mut)",
-                                  }}
-                                >
-                                  {isPassed ? `Passed (${task.marks})` : isFailed ? "Needs fix" : "Pending"}
-                                </span>
+                                {hasRunPass ? (
+                                  <span
+                                    className="sm font-medium"
+                                    style={{
+                                      color: isTaskPassed ? "#16a34a" : "#dc2626",
+                                    }}
+                                  >
+                                    {isTaskPassed
+                                      ? `Passed (${passInfo?.score ?? taskMarks}/${taskMarks})`
+                                      : `Needs fix (${passInfo?.score ?? 0}/${taskMarks})`}
+                                  </span>
+                                ) : (
+                                  <span className="sm text-muted-foreground">Pending</span>
+                                )}
                               </td>
                               <td>
-                                <span
-                                  className="sm"
-                                  style={{
-                                    fontWeight: 500,
-                                    color: isPassed ? "#16a34a" : isFailed ? "#dc2626" : "var(--mut)",
-                                  }}
-                                >
-                                  {isPassed ? "Passed" : isFailed ? "Needs fix" : "—"}
-                                </span>
+                                {hasRunPass ? (
+                                  <span
+                                    className="sm font-semibold"
+                                    style={{
+                                      color: isTaskPassed ? "#16a34a" : "#dc2626",
+                                    }}
+                                  >
+                                    {isTaskPassed ? "Passed" : "Needs fix"}
+                                  </span>
+                                ) : (
+                                  <span className="sm text-muted-foreground">—</span>
+                                )}
                               </td>
                             </tr>
                           );
@@ -2617,10 +2989,13 @@ export const ScoringStep: React.FC<{
 
                     {state.sc.ver.st === "failed" && (
                       <div className="mt-3.5 p-2.5 bg-muted/40 rounded-md flex items-center gap-3 border border-border">
+                        <label htmlFor="ai-repair-hint" className="text-xs font-medium text-muted-foreground shrink-0">
+                          Optional hint:
+                        </label>
                         <input
+                          id="ai-repair-hint"
                           type="text"
                           className="ctl sm"
-                          placeholder="Optional hint for AI (e.g. 'Ensure Todo model table exists')..."
                           value={repairHint}
                           onChange={(e) => setRepairHint(e.target.value)}
                           style={{ flex: 1 }}

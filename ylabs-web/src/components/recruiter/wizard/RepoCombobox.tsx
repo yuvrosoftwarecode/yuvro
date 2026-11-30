@@ -8,6 +8,8 @@ export interface RepoItem {
   v: string;
   b: string;
   id: string;
+  repo_id?: string;
+  github_repo_id?: string;
   installation_id?: string;
   installation_db_id?: string;
 }
@@ -51,6 +53,8 @@ export function RepoCombobox() {
                   v: r.private ? "Private" : "Public",
                   b: r.default_branch || "main",
                   id: r.full_name || `${parts[0]}/${parts[1]}`,
+                  repo_id: String(r.id),
+                  github_repo_id: String(r.id),
                   installation_id: String(inst.installation_id),
                   installation_db_id: String(inst.id),
                 };

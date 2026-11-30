@@ -212,6 +212,7 @@ export interface ScanState {
 
 export interface WizardState {
   questionUuid?: string;
+  dbQuestionId?: string | null;
   step: number;
   reached: number;
   type: QuestionCategory;

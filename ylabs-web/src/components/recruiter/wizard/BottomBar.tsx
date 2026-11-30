@@ -19,7 +19,7 @@ export function BottomBar({
   // Bottom hint text
   let hint = `Step ${state.step} of ${totalSteps}`;
   if (isCloningWorkspace) {
-    hint = state.step === 3 ? "Generating starter codebase with AI…" : "Cloning repository to workspace…";
+    hint = "Cloning repository to workspace…";
   } else if (isLastStep) {
     hint = publishBlockReason || "Ready to publish";
   } else if (lockMsg) {
@@ -55,7 +55,7 @@ export function BottomBar({
             onClick={nextStep}
             disabled={isContinueDisabled}
           >
-            {isCloningWorkspace ? "Cloning…" : "Continue"}
+            {isCloningWorkspace ? (state.step === 3 ? "Generating starter…" : "Cloning…") : "Continue"}
           </button>
         )}
       </div>

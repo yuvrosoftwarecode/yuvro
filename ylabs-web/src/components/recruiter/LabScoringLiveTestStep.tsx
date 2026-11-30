@@ -1112,10 +1112,13 @@ export function LabScoringLiveTestStep({
               Verification detected issues — repair scoring rules automatically with AI
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="ai-repair-hint-legacy" className="text-xs font-medium text-muted-foreground shrink-0">
+                Optional hint:
+              </label>
               <input
+                id="ai-repair-hint-legacy"
                 value={repairFeedback}
                 onChange={(e) => setRepairFeedback(e.target.value)}
-                placeholder="Optional hint (e.g. 'Use Django APIClient' or 'Ensure Task 1 asserts 400 on invalid date')…"
                 className="flex-1 min-w-[220px] h-9 rounded-lg border border-input bg-background px-3 text-xs text-foreground"
               />
               <Button
