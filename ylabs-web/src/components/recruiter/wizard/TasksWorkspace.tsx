@@ -21,7 +21,7 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
   onPublish,
   isPublishing,
 }) => {
-  const { state, setState } = useWizard();
+  const { state, setState, isCloningWorkspace } = useWizard();
   const { setIsStep4Workspace } = useRecruiterSidebar();
 
   // Column split ratios (remembered in memory)
@@ -350,6 +350,38 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
   };
 
   const gcount = t.runs.reduce((a, r) => a + r.items.length, 0);
+
+  if (isCloningWorkspace) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
+        <TopBar onCancel={onCancel} onPublish={onPublish} isPublishing={isPublishing} />
+        <div className="flex flex-col items-center justify-center flex-1 w-full bg-background select-none">
+          <div className="flex flex-col items-center gap-5 p-8 max-w-sm text-center">
+            <div className="relative flex items-center justify-center">
+              <div className="absolute -inset-4 rounded-full bg-primary/10 blur-xl animate-pulse" />
+              <img
+                src="/logo.png"
+                alt="Yuvro"
+                className="h-16 w-16 object-contain animate-pulse relative z-10"
+              />
+            </div>
+            <div className="flex flex-col items-center gap-1.5">
+              <h3 className="text-sm font-semibold text-foreground tracking-tight">
+                Scaffolding starter codebase…
+              </h3>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Synthesizing project files, dependencies, and repository structure for your lab.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-2">
+              <div className="h-1.5 w-1.5 rounded-full bg-primary animate-ping" />
+              <span>Configuring workspace container</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>

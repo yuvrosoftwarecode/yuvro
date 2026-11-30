@@ -24,6 +24,7 @@ export async function runVerificationStages(payload: {
   statuses: string[];
   success: boolean;
   solutionFiles?: Record<string, string>;
+  keyFiles?: Record<string, string>;
   rawResults?: {
     failCase?: any;
     passCase?: any;
@@ -110,40 +111,27 @@ export async function runVerificationStages(payload: {
   try {
     if (!wsId) throw new Error("Evaluation workspace container not initialized.");
 
-    // If solution files are empty, attempt to generate them or assemble from task diffs
+    // Running strictly applies existing solution files or task diff patches (no AI synthesis during test run)
     if (Object.keys(activeSolutionFiles).length === 0) {
-      if (payload.labContext) {
-        try {
-          payload.onProgress(1, "Synthesizing pass solution...", "Generating full solution patch files for starter codebase...\n");
-          const gen = await labTaskAIService.generatePassSolution({
-            lab_context: payload.labContext,
-            tasks: payload.tasks.map((t) => ({
-              title: t.title,
-              description: t.desc,
-              solution: t.ref,
-              marks: t.marks,
-              difficulty: t.diff,
-            })),
-            scoring_files: payload.scoringFiles,
-            repo_files: payload.repoFiles || {},
-            provider: "deepseek",
-          });
-          if (gen?.solution_files && Object.keys(gen.solution_files).length > 0) {
-            activeSolutionFiles = gen.solution_files;
-          }
-        } catch (genErr) {
-          console.warn("AI pass solution synthesis failed, falling back to task diffs:", genErr);
+      payload.tasks.forEach((t, idx) => {
+        if (t.ref && t.ref.trim()) {
+          activeSolutionFiles[`task_${idx + 1}.patch`] = t.ref;
         }
-      }
+      });
+    }
 
-      // If still empty or as supplementary patches, include task diffs
-      if (Object.keys(activeSolutionFiles).length === 0) {
-        payload.tasks.forEach((t, idx) => {
-          if (t.ref && t.ref.trim()) {
-            activeSolutionFiles[`task_${idx + 1}.patch`] = t.ref;
-          }
-        });
-      }
+    if (Object.keys(activeSolutionFiles).length === 0) {
+      logs[1] = "No reference solution available to apply. Please generate or provide a reference solution first.";
+      statuses[1] = "Failed (No Solution)";
+      payload.onProgress(1, statuses[1], logs[1]);
+      return {
+        logs,
+        statuses,
+        success: false,
+        solutionFiles: activeSolutionFiles,
+        keyFiles: undefined,
+        rawResults: { failCase: failResult, passCase: null },
+      };
     }
 
     const res = await labTaskAIService.runTempScoring({
@@ -179,9 +167,13 @@ export async function runVerificationStages(payload: {
     payload.onProgress(1, statuses[1], logs[1]);
 
     // Ensure workspace is reset back to pristine baseline (buggy starter code)
+    let resetKeyFiles: Record<string, string> | undefined = (passResult as any)?.key_files;
     try {
       if (wsId) {
-        await labTaskAIService.resetTempWorkspace(wsId);
+        const resetRes = await labTaskAIService.resetTempWorkspace(wsId);
+        if (resetRes?.key_files) {
+          resetKeyFiles = resetRes.key_files;
+        }
       }
     } catch (resetErr) {
       console.warn("Could not reset temp workspace after pass case run:", resetErr);
@@ -191,14 +183,19 @@ export async function runVerificationStages(payload: {
       logs,
       statuses,
       success: passed,
-      solutionFiles: activeSolutionFiles,
+      solutionFiles: {},
+      keyFiles: resetKeyFiles,
       rawResults: { failCase: failResult, passCase: passResult },
     };
   } catch (err: any) {
     // Ensure workspace is reset back to pristine baseline even if pass case fails
+    let errResetKeyFiles: Record<string, string> | undefined = undefined;
     try {
       if (wsId) {
-        await labTaskAIService.resetTempWorkspace(wsId);
+        const resetRes = await labTaskAIService.resetTempWorkspace(wsId);
+        if (resetRes?.key_files) {
+          errResetKeyFiles = resetRes.key_files;
+        }
       }
     } catch (resetErr) {
       console.warn("Could not reset temp workspace after pass case error:", resetErr);
@@ -211,7 +208,8 @@ export async function runVerificationStages(payload: {
       logs,
       statuses,
       success: false,
-      solutionFiles: activeSolutionFiles,
+      solutionFiles: {},
+      keyFiles: errResetKeyFiles,
       rawResults: { failCase: failResult, passCase: passResult },
     };
   }

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { QuestionBuilder } from "@/components/recruiter/QuestionBuilder";
 import { fetchCourses, fetchQuestionDetails } from "@/lib/recruiter";
@@ -80,14 +80,14 @@ function RecruiterNewQuestionPage() {
     staleTime: 5 * 60 * 1000,
   });
 
+  const initialEditRef = useRef(edit);
   const [initialData, setInitialData] = useState<any>(null);
-  const [loadingInitialData, setLoadingInitialData] = useState<boolean>(Boolean(edit));
+  const [loadingInitialData, setLoadingInitialData] = useState<boolean>(Boolean(initialEditRef.current));
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!edit) {
-      setInitialData(null);
-      setLoadingInitialData(false);
+    // Only load initialData on initial page mount if edit ID was present in URL from start
+    if (!initialEditRef.current) {
       return;
     }
 
@@ -99,11 +99,11 @@ function RecruiterNewQuestionPage() {
       try {
         let data: any = null;
         if (category === "LAB") {
-          data = await questionBankService.getLabQuestion(edit);
+          data = await questionBankService.getLabQuestion(initialEditRef.current!);
         } else if (category === "SYSTEM_DESIGN") {
-          data = await questionBankService.getSystemDesignQuestion(edit);
+          data = await questionBankService.getSystemDesignQuestion(initialEditRef.current!);
         } else {
-          data = await fetchQuestionDetails(edit);
+          data = await fetchQuestionDetails(initialEditRef.current!);
         }
         if (isMounted) {
           setInitialData(data);
@@ -125,7 +125,7 @@ function RecruiterNewQuestionPage() {
     return () => {
       isMounted = false;
     };
-  }, [edit, category]);
+  }, [category]);
 
   const handleClose = () => {
     navigate({ to: "/recruiter/questions" });
@@ -183,7 +183,7 @@ function RecruiterNewQuestionPage() {
 
   return (
     <QuestionBuilder
-      key={`${category}-${edit || "new"}`}
+      key={category}
       category={category}
       initialCategory={category}
       onCategoryChange={handleCategoryChange}

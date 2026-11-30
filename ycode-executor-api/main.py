@@ -2604,11 +2604,17 @@ def _collect_temp_workspace_snapshot(ws: Path, max_total_bytes: int = 28000):
 
 def _reset_temp_to_pristine(ws: Path) -> None:
     if (ws / ".git").exists():
-        subprocess.run(
+        res = subprocess.run(
             ["git", "-c", "safe.directory=*", "reset", "--hard", "yuvro-pristine-baseline"],
             cwd=str(ws),
             capture_output=True,
         )
+        if res.returncode != 0:
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "reset", "--hard", "HEAD"],
+                cwd=str(ws),
+                capture_output=True,
+            )
         subprocess.run(
             ["git", "-c", "safe.directory=*", "clean", "-fd", "-e", ".venv", "-e", "venv", "-e", "node_modules", "-e", "yuvro_scoring_rules"],
             cwd=str(ws),
@@ -3379,6 +3385,14 @@ async def run_temp_scoring_endpoint(body: TempRunScoringRequest):
         else:
             verdict_reason = "Scoring command did not output valid Yuvro JSON ({ tasks, total_score, max_possible_score })."
 
+        # Ensure workspace is reset and pristine key files snapshot is returned
+        if body.restore_after or body.mode == "pass_case":
+            try:
+                _reset_temp_to_pristine(ws)
+            except Exception as reset_err:
+                logger.warning(f"Failed to reset temp workspace to pristine baseline: {reset_err}")
+        _, reset_key_files = _collect_temp_workspace_snapshot(ws)
+
         return {
             "mode": body.mode,
             "verified": verified,
@@ -3395,6 +3409,7 @@ async def run_temp_scoring_endpoint(body: TempRunScoringRequest):
             "auto_installed_packages": auto_installed_packages,
             "install_log": "\n".join(install_logs),
             "verdict_reason": verdict_reason,
+            "key_files": reset_key_files,
         }
     finally:
         if body.restore_after or body.mode == "pass_case":
@@ -3448,8 +3463,44 @@ async def reset_temp_workspace_endpoint(body: TempWorkspaceResetRequest):
     if not ws.exists():
         raise HTTPException(status_code=404, detail="Temporary workspace not found.")
     _reset_temp_to_pristine(ws)
-    file_list, _ = _collect_temp_workspace_snapshot(ws)
-    return {"success": True, "temp_workspace_id": body.temp_workspace_id, "file_count": len(file_list)}
+    file_list, key_files = _collect_temp_workspace_snapshot(ws)
+    return {
+        "success": True,
+        "temp_workspace_id": body.temp_workspace_id,
+        "file_count": len(file_list),
+        "files": file_list,
+        "key_files": key_files,
+    }
+
+
+@workspace_router.post("/temp/clear-starter-files")
+async def clear_temp_starter_files_endpoint(body: TempWorkspaceResetRequest):
+    """Clears all starter files from the temp workspace, keeping only yuvro_scoring_rules and .git."""
+    ws = _temp_workspace_dir(body.temp_workspace_id)
+    if not ws.exists():
+        raise HTTPException(status_code=404, detail="Temporary workspace not found.")
+    for item in ws.iterdir():
+        if item.name in (".git", "yuvro_scoring_rules"):
+            continue
+        if item.is_dir():
+            shutil.rmtree(item, ignore_errors=True)
+        else:
+            try:
+                item.unlink(missing_ok=True)
+            except Exception:
+                pass
+    if (ws / ".git").exists():
+        subprocess.run(["git", "-c", "safe.directory=*", "add", "-A"], cwd=str(ws), capture_output=True)
+        subprocess.run(["git", "-c", "safe.directory=*", "commit", "--allow-empty", "-m", "Reset to empty starter repository"], cwd=str(ws), capture_output=True)
+        subprocess.run(["git", "-c", "safe.directory=*", "tag", "-f", "yuvro-pristine-baseline"], cwd=str(ws), capture_output=True)
+    file_list, key_files = _collect_temp_workspace_snapshot(ws)
+    return {
+        "success": True,
+        "temp_workspace_id": body.temp_workspace_id,
+        "file_count": len(file_list),
+        "files": file_list,
+        "key_files": key_files,
+    }
 
 
 @workspace_router.delete("/temp/{temp_workspace_id}")

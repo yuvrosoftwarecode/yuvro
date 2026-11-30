@@ -1,10 +1,12 @@
 import React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { questionBankService } from "@/services/questionBankService";
+import { labTaskAIService } from "@/services/labTaskAIService";
 import { toast } from "sonner";
 import { WizardProvider } from "./wizard/WizardContext";
 import { WizardShell } from "./wizard/WizardShell";
 import { WizardState } from "./wizard/types";
+import { buildLabQuestionPayload } from "./wizard/utils/payloadBuilder";
 
 export interface QuestionBuilderProps {
   initialCategory?: "LAB" | "SYSTEM_DESIGN" | "KNOWLEDGE";
@@ -121,153 +123,32 @@ export function QuestionBuilder({
     updateKnowledgeMutation.isPending;
 
   // Publish handler transforming WizardState to API payload
-  const handlePublish = (state: WizardState) => {
+  const handlePublish = async (state: WizardState) => {
     if (state.type === "LAB" || (state.type as any) === "lab") {
-      // 1. Language mapping
-      const langMap: Record<string, string> = {
-        "C": "C",
-        "C++": "CPP",
-        "Python": "PYTHON",
-        "Java": "JAVA",
-        "SQL": "SQL",
-        "Bash": "BASH",
-        "JavaScript": "JAVASCRIPT",
-        "TypeScript": "TYPESCRIPT",
-      };
-      const programming_languages = Array.from(state.stack.lang).map(
-        (l) => langMap[l] || l.toUpperCase().replace(/[^A-Z0-9_]/g, "_")
-      );
+      const repoRef = state.f.url || state.f.repo;
+      // If repo is configured and rules exist, ensure starter code & scoring rules are pushed to GitHub
+      if (repoRef && state.sc.rules?.files && Object.keys(state.sc.rules.files).length > 0 && !state.sc.pushed) {
+        try {
+          const filesToPush: Record<string, string> = {
+            ...(state.scan.keyFiles || {}),
+            ...state.sc.rules.files,
+          };
+          await labTaskAIService.pushScoringRules({
+            repo_identifier: repoRef,
+            branch: state.f.branch || "main",
+            files: filesToPush,
+            installation_id: state.f.github_installation_id || state.f.github_app_installation || undefined,
+            commit_message: "feat(eval): add starter codebase and yuvro scoring rules for automated grading",
+          });
+        } catch (pushErr: any) {
+          console.warn("Could not push starter code and scoring rules during publish:", pushErr);
+        }
+      }
 
-      // 2. Database mapping
-      const dbMap: Record<string, string> = {
-        "SQLite": "SQLITE",
-        "PostgreSQL": "POSTGRESQL",
-        "MySQL": "MYSQL",
-        "MongoDB": "MONGODB",
-        "Redis": "REDIS",
-        "Elasticsearch": "ELASTICSEARCH",
-      };
-      const databases = Array.from(state.stack.db).map(
-        (d) => dbMap[d] || d.toUpperCase().replace(/[^A-Z0-9_]/g, "_")
-      );
-
-      // 3. Backend framework mapping
-      const beMap: Record<string, string> = {
-        "Django": "DJANGO",
-        "Django REST Framework": "DJANGO_REST_FRAMEWORK",
-        "FastAPI": "FASTAPI",
-        "Flask": "FLASK",
-        "Spring Boot": "SPRING_BOOT",
-        "NodeJS": "NODEJS",
-        "Express": "EXPRESS",
-        "NestJS": "NESTJS",
-      };
-      const backend_frameworks = Array.from(state.stack.be).map(
-        (b) => beMap[b] || b.toUpperCase().replace(/[^A-Z0-9_]/g, "_")
-      );
-
-      // 4. Frontend framework mapping
-      const feMap: Record<string, string> = {
-        "React": "REACT",
-        "NextJS": "NEXTJS",
-        "Vue": "VUE",
-        "Angular": "ANGULAR",
-      };
-      const frontend_frameworks = Array.from(state.stack.fe).map(
-        (f) => feMap[f] || f.toUpperCase().replace(/[^A-Z0-9_]/g, "_")
-      );
-
-      // 5. Domain mapping: strict adherence to Django choices (ERP, FINANCE, PAYMENT, SUPPLY_CHAIN, RETAIL, HEALTHCARE, INSURANCE, EDTECH, OTHER)
-      const domainMap: Record<string, string> = {
-        "Enterprise resource planning (ERP)": "ERP",
-        "Finance": "FINANCE",
-        "Payment": "PAYMENT",
-        "Supply chain": "SUPPLY_CHAIN",
-        "Healthcare": "HEALTHCARE",
-        "Retail": "RETAIL",
-        "E-commerce": "RETAIL",
-        "EdTech": "EDTECH",
-        "Insurance": "INSURANCE",
-        "ERP": "ERP",
-      };
-      const domain = domainMap[state.f.domain] || "ERP";
-
-      // 6. Scenario mapping
-      const scenarioMap: Record<string, string> = {
-        "Feature development": "FEATURE_DEVELOPMENT",
-        "Debugging": "DEBUGGING",
-        "Performance optimization": "PERFORMANCE_OPTIMIZATION",
-        "Architecture": "ARCHITECTURE",
-        "Production incident": "PRODUCTION_INCIDENT",
-      };
-      const scenario = scenarioMap[state.f.scenario] || "FEATURE_DEVELOPMENT";
-
-      // 7. Role to Lab Type mapping
-      const roleMap: Record<string, string> = {
-        "Backend": "BACKEND",
-        "Frontend": "FRONTEND",
-        "Full stack": "FULL_STACK",
-        "DevOps": "DEVOPS",
-        "Data": "DATABASE",
-        "BACKEND": "BACKEND",
-        "FRONTEND": "FRONTEND",
-        "FULL_STACK": "FULL_STACK",
-        "DEVOPS": "DEVOPS",
-        "DATABASE": "DATABASE",
-      };
-      const labType = roleMap[state.f.role] || "BACKEND";
-
-      // 8. Prepared tasks
-      const preparedTasks = state.t.tasks.map((t, idx) => ({
-        id: t.id,
-        order_index: idx,
-        title: t.title,
-        description: t.desc,
-        marks: Number(t.marks),
-        duration_minutes: Number(t.min),
-        difficulty: t.diff.toUpperCase(),
-        solution: { code: t.ref },
-        parent_task_id: t.dep || null,
-        parent_task: t.dep || null,
-        scoring_rules: {
-          parent_task_id: t.dep || null,
-        },
-      }));
-
-      // Combined solution files map
-      const solutionFiles: Record<string, string> = {};
-      state.t.tasks.forEach((t, idx) => {
-        solutionFiles[`solution_task_${idx + 1}.py`] = t.ref;
-      });
-
-      const payload = {
-        title: state.f.title,
-        description: state.f.desc,
-        difficulty: (state.f.difficulty || "Easy").toUpperCase(),
-        domain,
-        type: labType,
-        scenario,
-        marks: Number(state.f.marks),
-        duration_minutes: Number(state.f.dur),
-        git_repo_starter_url: state.f.url,
-        git_repo_starter_branch: state.f.branch || "main",
-        startup_command: state.sc.startup,
-        test_command: state.sc.test,
-        allow_task_selection: state.sc.allow,
-        allow_individual_task_selection: state.sc.allow,
-        programming_languages,
-        databases,
-        backend_frameworks,
-        frontend_frameworks,
-        tasks: preparedTasks,
-        scoring_rules: state.sc.rules?.files || {},
-        solution: solutionFiles,
-        github_app_installation: state.f.github_installation_id || state.f.github_app_installation || null,
-        github_repo_id: state.f.github_repo_id || state.f.repo || null,
-      };
-
-      if (editingId) {
-        updateLabMutation.mutate({ id: editingId, data: payload });
+      const payload = buildLabQuestionPayload(state);
+      const targetId = state.dbQuestionId || editingId;
+      if (targetId) {
+        updateLabMutation.mutate({ id: targetId, data: payload });
       } else {
         createLabMutation.mutate(payload);
       }

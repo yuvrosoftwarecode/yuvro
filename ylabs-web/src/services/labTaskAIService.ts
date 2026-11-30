@@ -465,13 +465,23 @@ export const labTaskAIService = {
     return await res.json();
   },
 
-  async resetTempWorkspace(tempWorkspaceId: string): Promise<{ success: boolean }> {
+  async resetTempWorkspace(tempWorkspaceId: string): Promise<{ success: boolean; files?: string[]; key_files?: Record<string, string> }> {
     const res = await fetch(`${EXECUTOR_BASE}/workspace/temp/reset`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ temp_workspace_id: tempWorkspaceId }),
     });
     if (!res.ok) throw new Error(`Failed to reset temp workspace (${res.status})`);
+    return await res.json();
+  },
+
+  async clearTempStarterFiles(tempWorkspaceId: string): Promise<{ success: boolean; files?: string[]; key_files?: Record<string, string> }> {
+    const res = await fetch(`${EXECUTOR_BASE}/workspace/temp/clear-starter-files`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ temp_workspace_id: tempWorkspaceId }),
+    });
+    if (!res.ok) throw new Error(`Failed to clear starter files (${res.status})`);
     return await res.json();
   },
 

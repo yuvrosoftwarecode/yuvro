@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import { labTaskAIService } from "@/services/labTaskAIService";
+import { questionBankService } from "@/services/questionBankService";
+import { buildLabQuestionPayload } from "./utils/payloadBuilder";
 import {
   WizardState,
   QuestionCategory,
@@ -128,12 +130,21 @@ export interface WizardContextType {
   canPublish: boolean;
   publishBlockReason: string;
   isCloningWorkspace: boolean;
+  setIsCloningWorkspace: (val: boolean) => void;
   markPublished: () => void;
   cleanupWorkspace: () => void;
   cleanupDraft: () => void;
+  clearAllDrafts: () => void;
   normalizeMarksAndTime: () => void;
   nextStep: () => void | Promise<void>;
   prevStep: () => void;
+  currentEditingId: string | null;
+  setCurrentEditingId: (id: string | null) => void;
+  saveLabToDb: (overrides?: {
+    tasks?: TaskItem[];
+    solutionFiles?: Record<string, string>;
+    rulesFiles?: Record<string, string>;
+  }) => Promise<any>;
 }
 
 const WizardContext = createContext<WizardContextType | null>(null);
@@ -159,6 +170,15 @@ export function WizardProvider({
   const [isCloningWorkspace, setIsCloningWorkspace] = useState(false);
   const isPublishedRef = useRef(false);
   const workspaceIdRef = useRef<string | null>(null);
+  const [currentEditingId, setCurrentEditingId] = useState<string | null>(editingId || initialData?.id || null);
+  const activeEditingIdRef = useRef<string | null>(editingId || initialData?.id || null);
+
+  useEffect(() => {
+    if (editingId) {
+      setCurrentEditingId(editingId);
+      activeEditingIdRef.current = editingId;
+    }
+  }, [editingId]);
 
   const storageKey = useMemo(() => {
     if (editingId) return `yuvro_wizard_edit_${editingId}`;
@@ -174,11 +194,14 @@ export function WizardProvider({
       else base.type = "lab";
     }
 
-    // Attempt to restore saved draft from localStorage
+    // Restore cached drafts from localStorage
     let savedDraft: any = null;
     if (typeof window !== "undefined") {
       try {
-        const raw = localStorage.getItem(storageKey);
+        const cat = (initialCategory || "LAB").toLowerCase();
+        const primaryKey = editingId ? `yuvro_wizard_edit_${editingId}` : `yuvro_wizard_draft_${cat}`;
+        const fallbackKey = `yuvro_wizard_draft_${cat}`;
+        const raw = localStorage.getItem(primaryKey) || localStorage.getItem(fallbackKey);
         if (raw) {
           savedDraft = JSON.parse(raw);
         }
@@ -207,6 +230,7 @@ export function WizardProvider({
         base.sc = {
           ...base.sc,
           ...savedDraft.sc,
+          solutionFiles: savedDraft.sc.solutionFiles || base.sc.solutionFiles,
         };
       }
       if (typeof savedDraft.reached === "number") {
@@ -309,6 +333,7 @@ export function WizardProvider({
     try {
       const draftData = {
         questionUuid: state.questionUuid,
+        dbQuestionId: state.dbQuestionId || activeEditingIdRef.current || currentEditingId,
         step: state.step,
         reached: state.reached,
         type: state.type,
@@ -334,14 +359,22 @@ export function WizardProvider({
           test: state.sc.test,
           allow: state.sc.allow,
           rules: state.sc.rules,
+          solutionFiles: state.sc.solutionFiles,
           open: state.sc.open,
         },
       };
-      localStorage.setItem(storageKey, JSON.stringify(draftData));
+      const jsonStr = JSON.stringify(draftData);
+      localStorage.setItem(storageKey, jsonStr);
+      const cat = (initialCategory || "LAB").toLowerCase();
+      localStorage.setItem(`yuvro_wizard_draft_${cat}`, jsonStr);
+      const qId = state.dbQuestionId || activeEditingIdRef.current || currentEditingId;
+      if (qId) {
+        localStorage.setItem(`yuvro_wizard_edit_${qId}`, jsonStr);
+      }
     } catch (e) {
       console.warn("Failed to auto-save wizard draft to localStorage:", e);
     }
-  }, [state, storageKey]);
+  }, [state, storageKey, initialCategory, currentEditingId]);
 
   // Sync category changes from route/parent
   useEffect(() => {
@@ -506,7 +539,8 @@ export function WizardProvider({
             url: `https://github.com/${repo.id}`,
             branch: repo.b || "main",
             github_installation_id: (repo as any).installation_id || prev.f.github_installation_id,
-            github_app_installation: (repo as any).installation_id || prev.f.github_app_installation,
+            github_app_installation: (repo as any).installation_db_id || (repo as any).installation_id || prev.f.github_app_installation,
+            github_repo_id: (repo as any).repo_id || (repo as any).github_repo_id || prev.f.github_repo_id,
             title: repoName,
           },
           rp: { ...prev.rp, open: false, q: "" },
@@ -719,72 +753,108 @@ export function WizardProvider({
         // Step 3: Tasks
         if (!state.t.tasks.length || state.t.busy || state.t.ed) return;
 
-        // Transition immediately to Step 4 page
-        setStep(4);
+        // Auto-scaffold starter codebase if repository is empty (0 files) and not an explicit "from scratch" project
+        const isRepoEmpty = !state.scan.files || state.scan.files.length === 0;
+        let wsId = state.scan.workspaceId;
 
-        // If the starter repo was empty (0 files), auto-scaffold a real starter codebase with README & requirements
-        const wsId = state.scan.workspaceId;
-        const isRepoEmpty = (!state.scan.files || state.scan.files.length === 0) || state.scan.fileCount === 0;
+        const isFromScratch = /\b(from\s+scratch|empty\s+repo|blank\s+repo)\b/i.test(
+          [state.f.title, state.f.desc, ...state.t.tasks.map((t) => `${t.title} ${t.desc}`)].join(" ")
+        );
 
-        if (wsId && isRepoEmpty) {
+        if (isRepoEmpty && !isFromScratch) {
           setIsCloningWorkspace(true);
           try {
-            const labCtx = {
-              title: state.f.title,
-              description: state.f.desc,
-              scenario: state.f.scenario,
-              domain: state.f.domain,
-              difficulty: state.f.difficulty,
-              programming_languages: state.stack.lang || [],
-              backend_frameworks: state.stack.be || [],
-              frontend_frameworks: state.stack.fe || [],
-              databases: state.stack.db || [],
-            };
+            if (!wsId && state.f.url) {
+              const recruiterUuid = String((user as any)?.uuid || (user as any)?.id || "recruiter");
+              const questionUuid = state.questionUuid || editingId || generateQuestionUuid();
+              let authToken = state.scan.cloneToken;
+              if (!authToken) {
+                try {
+                  const targetRepo = state.f.url || state.f.repo;
+                  const inspected = await labTaskAIService.inspectRepo({
+                    repo_identifier: targetRepo,
+                    branch: state.f.branch || "main",
+                    installation_id: state.f.github_installation_id || state.f.github_app_installation || null,
+                    include_clone_token: true,
+                  });
+                  authToken = inspected.clone_token;
+                } catch (tokErr) {
+                  console.warn("Could not retrieve clone token prior to workspace clone:", tokErr);
+                }
+              }
+              const ws = await labTaskAIService.createTempWorkspace({
+                repo_url: state.f.url,
+                branch: state.f.branch || "main",
+                auth_token: authToken,
+                recruiter_uuid: recruiterUuid,
+                question_uuid: questionUuid,
+              });
+              wsId = ws.temp_workspace_id;
+            }
 
-            const scaffold = await labTaskAIService.generateStarterCodebase({
-              lab_context: labCtx,
-              tasks: state.t.tasks,
-            });
+            if (wsId) {
+              const labCtx = {
+                title: state.f.title,
+                description: state.f.desc,
+                scenario: state.f.scenario,
+                domain: state.f.domain,
+                difficulty: state.f.difficulty,
+                programming_languages: state.stack.lang || (state.stack as any).languages || [],
+                backend_frameworks: state.stack.be || [],
+                frontend_frameworks: state.stack.fe || [],
+                databases: state.stack.db || [],
+              };
 
-            if (scaffold && scaffold.files && Object.keys(scaffold.files).length > 0) {
-              const writeRes = await labTaskAIService.writeWorkspaceFiles({
-                temp_workspace_id: wsId,
-                files: scaffold.files,
-                update_baseline: true,
+              toast.info("Generating starter codebase with AI...");
+              const scaffold = await labTaskAIService.generateStarterCodebase({
+                lab_context: labCtx,
+                tasks: state.t.tasks,
               });
 
-              setState((prev) => {
-                const updatedFiles = writeRes.files && writeRes.files.length > 0 ? writeRes.files : Object.keys(scaffold.files);
-                const updatedKeyFiles = writeRes.key_files || scaffold.files;
+              if (scaffold && scaffold.files && Object.keys(scaffold.files).length > 0) {
+                const writeRes = await labTaskAIService.writeWorkspaceFiles({
+                  temp_workspace_id: wsId,
+                  files: scaffold.files,
+                  update_baseline: true,
+                });
 
-                return {
-                  ...prev,
-                  scan: {
-                    ...prev.scan,
-                    files: updatedFiles,
-                    fileCount: updatedFiles.length,
-                    keyFiles: {
-                      ...(prev.scan.keyFiles || {}),
-                      ...updatedKeyFiles,
+                setState((prev) => {
+                  const updatedFiles = writeRes.files && writeRes.files.length > 0 ? writeRes.files : Object.keys(scaffold.files);
+                  const updatedKeyFiles = writeRes.key_files || scaffold.files;
+
+                  return {
+                    ...prev,
+                    scan: {
+                      ...prev.scan,
+                      workspaceId: wsId,
+                      files: updatedFiles,
+                      fileCount: updatedFiles.length,
+                      keyFiles: {
+                        ...(prev.scan.keyFiles || {}),
+                        ...updatedKeyFiles,
+                      },
                     },
-                  },
-                  sc: {
-                    ...prev.sc,
-                    startup: prev.sc.startup || scaffold.startup_command || "",
-                    test: (prev.sc.test && prev.sc.test.includes("yuvro_scoring_rules"))
-                      ? prev.sc.test
-                      : (scaffold.test_command || "python yuvro_scoring_rules/main_test.py"),
-                  },
-                };
-              });
-              toast.success(`Scaffolded starter codebase (${Object.keys(scaffold.files).length} files created)`);
+                    sc: {
+                      ...prev.sc,
+                      startup: prev.sc.startup || scaffold.startup_command || "",
+                      test: (prev.sc.test && prev.sc.test.includes("yuvro_scoring_rules"))
+                        ? prev.sc.test
+                        : (scaffold.test_command || "python yuvro_scoring_rules/main_test.py"),
+                    },
+                  };
+                });
+                toast.success(`Scaffolded starter codebase (${Object.keys(scaffold.files).length} files created)`);
+              }
             }
           } catch (scaffoldErr: any) {
             console.warn("Auto-scaffold starter codebase error:", scaffoldErr);
+            toast.error("Failed to generate starter codebase: " + (scaffoldErr?.message || scaffoldErr));
           } finally {
             setIsCloningWorkspace(false);
           }
         }
+
+        setStep(4);
       }
     } else if (state.type === "design") {
       if (state.step === 1) {
@@ -801,7 +871,7 @@ export function WizardProvider({
         setStep(2);
       }
     }
-  }, [state.step, state.type, state.f, state.scan, state.sc.rules, state.questionUuid, state.t, user, setStep]);
+  }, [state.step, state.type, state.f, state.stack, state.scan, state.sc.rules, state.questionUuid, state.t, user, setStep, editingId]);
 
   const prevStep = useCallback(() => {
     if (state.step > 1) {
@@ -817,11 +887,34 @@ export function WizardProvider({
     if (typeof window !== "undefined") {
       try {
         localStorage.removeItem(storageKey);
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && (key.startsWith("yuvro_wizard_draft_") || key.startsWith("yuvro_wizard_edit_"))) {
+            localStorage.removeItem(key);
+          }
+        }
       } catch (e) {
         // ignore
       }
     }
   }, [storageKey]);
+
+  const clearAllDrafts = useCallback(() => {
+    if (typeof window !== "undefined") {
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && (key.startsWith("yuvro_wizard_draft_") || key.startsWith("yuvro_wizard_edit_") || key.startsWith("yuvro_"))) {
+            localStorage.removeItem(key);
+          }
+        }
+      } catch (e) {
+        // ignore
+      }
+    }
+    setState(getDefaultWizardState());
+    toast.success("Cleared all cached draft data");
+  }, []);
 
   const cleanupWorkspace = useCallback(() => {
     const wsId = workspaceIdRef.current;
@@ -834,6 +927,56 @@ export function WizardProvider({
   useEffect(() => {
     workspaceIdRef.current = state.scan.workspaceId || null;
   }, [state.scan.workspaceId]);
+
+  const saveLabToDb = useCallback(
+    async (overrides?: {
+      tasks?: TaskItem[];
+      solutionFiles?: Record<string, string>;
+      rulesFiles?: Record<string, string>;
+    }) => {
+      const payload = buildLabQuestionPayload(state, overrides);
+      const targetId = activeEditingIdRef.current || currentEditingId || state.dbQuestionId || editingId;
+      let res: any;
+      if (targetId) {
+        res = await questionBankService.updateLabQuestion(targetId, payload);
+      } else {
+        res = await questionBankService.createLabQuestion(payload);
+        const newId = String(res?.id || res?.data?.id || "");
+        if (newId) {
+          activeEditingIdRef.current = newId;
+          setCurrentEditingId(newId);
+          setState((prev) => ({
+            ...prev,
+            dbQuestionId: newId,
+          }));
+          try {
+            const cat = (initialCategory || "LAB").toLowerCase();
+            const draftStr = localStorage.getItem(`yuvro_wizard_draft_${cat}`);
+            if (draftStr) {
+              const parsed = JSON.parse(draftStr);
+              parsed.dbQuestionId = newId;
+              const updatedStr = JSON.stringify(parsed);
+              localStorage.setItem(`yuvro_wizard_edit_${newId}`, updatedStr);
+              localStorage.setItem(`yuvro_wizard_draft_${cat}`, updatedStr);
+            }
+          } catch (e) {
+            // ignore
+          }
+          if (typeof window !== "undefined") {
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.set("edit", newId);
+              window.history.replaceState(null, "", url.toString());
+            } catch (e) {
+              console.warn("Could not update URL edit param:", e);
+            }
+          }
+        }
+      }
+      return res;
+    },
+    [state, currentEditingId, editingId, initialCategory]
+  );
 
   return (
     <WizardContext.Provider
@@ -858,12 +1001,17 @@ export function WizardProvider({
         canPublish,
         publishBlockReason,
         isCloningWorkspace,
+        setIsCloningWorkspace,
         markPublished,
         cleanupWorkspace,
         cleanupDraft,
+        clearAllDrafts,
         normalizeMarksAndTime,
         nextStep,
         prevStep,
+        currentEditingId,
+        setCurrentEditingId,
+        saveLabToDb,
       }}
     >
       {children}

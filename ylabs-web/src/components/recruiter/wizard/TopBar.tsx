@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef } from "react";
+import { Terminal, ChevronDown } from "lucide-react";
+import { toast } from "sonner";
 import { useWizard } from "./WizardContext";
 import { useRecruiterSidebar } from "@/lib/recruiterSidebarContext";
 import { ChatHistoryItem, getStepsForCategory } from "./types";
+import { generateCommandsWithAI } from "./adapters/scoringAdapter";
 
 interface TopBarProps {
   onCancel?: () => void;
@@ -10,14 +13,17 @@ interface TopBarProps {
 }
 
 export const TopBar: React.FC<TopBarProps> = ({ onCancel, onPublish, isPublishing }) => {
-  const { state, setState, setStep, lockMsg, warnMsg, nextStep, prevStep, canPublish, normalizeMarksAndTime } = useWizard();
+  const { state, setState, setStep, lockMsg, warnMsg, nextStep, prevStep, canPublish, normalizeMarksAndTime, clearAllDrafts, isCloningWorkspace } = useWizard();
   const { toggleDrawer } = useRecruiterSidebar();
 
   const [stepMenuOpen, setStepMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const [isGeneratingCmds, setIsGeneratingCmds] = useState(false);
 
   const stepMenuRef = useRef<HTMLDivElement>(null);
   const historyMenuRef = useRef<HTMLDivElement>(null);
+  const commandsMenuRef = useRef<HTMLDivElement>(null);
 
   const steps = getStepsForCategory(state.type);
   const isLastStep = state.step === steps.length;
@@ -37,12 +43,19 @@ export const TopBar: React.FC<TopBarProps> = ({ onCancel, onPublish, isPublishin
       ) {
         setHistoryOpen(false);
       }
+      if (
+        commandsMenuRef.current &&
+        !commandsMenuRef.current.contains(e.target as Node)
+      ) {
+        setCommandsOpen(false);
+      }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setStepMenuOpen(false);
         setHistoryOpen(false);
+        setCommandsOpen(false);
       }
     };
 
@@ -53,6 +66,68 @@ export const TopBar: React.FC<TopBarProps> = ({ onCancel, onPublish, isPublishin
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
+
+  const handleStartupChange = (val: string) => {
+    setState((prev) => ({
+      ...prev,
+      sc: {
+        ...prev.sc,
+        startup: val,
+        pushed: null,
+        ver: { ...prev.sc.ver, st: "idle", p: -1, done: {} },
+      },
+    }));
+  };
+
+  const handleTestChange = (val: string) => {
+    setState((prev) => ({
+      ...prev,
+      sc: {
+        ...prev.sc,
+        test: val,
+        pushed: null,
+        ver: { ...prev.sc.ver, st: "idle", p: -1, done: {} },
+      },
+    }));
+  };
+
+  const handleGenerateCommands = async () => {
+    setIsGeneratingCmds(true);
+    try {
+      const res = await generateCommandsWithAI(
+        {
+          title: state.f.title,
+          description: state.f.desc,
+          role: state.f.role,
+          stack: state.stack,
+          repoUrl: state.f.url,
+          branch: state.f.branch,
+        },
+        state.t.tasks
+      );
+      const langList = state.stack.languages || [];
+      const isPy =
+        langList.some((l) => l.toLowerCase().includes("python")) ||
+        !langList.some((l) => l.toLowerCase().includes("javascript") || l.toLowerCase().includes("typescript"));
+      const ext = isPy ? "py" : "js";
+
+      setState((prev) => ({
+        ...prev,
+        sc: {
+          ...prev.sc,
+          startup: res.startup || prev.sc.startup,
+          test: res.test || prev.sc.test || (isPy ? `python yuvro_scoring_rules/main_test.${ext}` : `node yuvro_scoring_rules/main_test.${ext}`),
+          pushed: null,
+          ver: { ...prev.sc.ver, st: "idle", p: -1, done: {} },
+        },
+      }));
+      toast.success("Startup and test commands generated with AI");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to generate commands");
+    } finally {
+      setIsGeneratingCmds(false);
+    }
+  };
 
   const title = state.f.title.trim() || "New question";
 
@@ -298,22 +373,115 @@ export const TopBar: React.FC<TopBarProps> = ({ onCancel, onPublish, isPublishin
             </div>
           )}
         </div>
+
+        {/* Commands Dropdown (Startup & Test) */}
+        {state.type === "lab" && (
+          <div className="hw" ref={commandsMenuRef}>
+            <button
+              type="button"
+              className="lk flex items-center gap-1.5"
+              onClick={() => setCommandsOpen((o) => !o)}
+              aria-haspopup="menu"
+              aria-expanded={commandsOpen}
+              title="Configure startup and test commands"
+            >
+              <Terminal className="h-3.5 w-3.5" />
+              <span>Commands</span>
+              <ChevronDown className="h-3 w-3" />
+            </button>
+
+            {commandsOpen && (
+              <div
+                className="smenu"
+                role="menu"
+                style={{
+                  width: "320px",
+                  padding: "12px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "10px",
+                  zIndex: 60,
+                }}
+              >
+                <div>
+                  <label htmlFor="topbar-cmd-startup" className="block text-[11px] font-medium text-muted-foreground mb-1">
+                    Startup Command
+                  </label>
+                  <input
+                    id="topbar-cmd-startup"
+                    type="text"
+                    value={state.sc.startup}
+                    onChange={(e) => handleStartupChange(e.target.value)}
+                    placeholder="e.g. python manage.py runserver"
+                    className="w-full h-7 rounded border border-border bg-background px-2 font-mono text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="topbar-cmd-test" className="block text-[11px] font-medium text-muted-foreground mb-1">
+                    Test Command
+                  </label>
+                  <input
+                    id="topbar-cmd-test"
+                    type="text"
+                    value={state.sc.test}
+                    onChange={(e) => handleTestChange(e.target.value)}
+                    placeholder="e.g. python yuvro_scoring_rules/main_test.py"
+                    className="w-full h-7 rounded border border-border bg-background px-2 font-mono text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-1 border-t border-border/50">
+                  <button
+                    type="button"
+                    className="lk sm"
+                    onClick={handleGenerateCommands}
+                    disabled={isGeneratingCmds}
+                    style={{ textDecoration: "underline", padding: 0 }}
+                  >
+                    {isGeneratingCmds ? "Generating…" : "Generate with AI"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    style={{ padding: "2px 8px", fontSize: "11px" }}
+                    onClick={() => setCommandsOpen(false)}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="tr2">
-        <span className={`sm ${warnMsg ? "wr" : "mut"}`}>
-          {lockMsg || warnMsg}
-        </span>
-        {warnMsg && (
-          <button
-            type="button"
-            className="lk sm"
-            onClick={normalizeMarksAndTime}
-            style={{ textDecoration: "underline", fontWeight: 500 }}
-          >
-            Normalize
-          </button>
+        {!(state.type === "lab" && state.step === 4) && (
+          <>
+            <span className={`sm ${warnMsg ? "wr" : "mut"}`}>
+              {lockMsg || warnMsg}
+            </span>
+            {warnMsg && (
+              <button
+                type="button"
+                className="lk sm"
+                onClick={normalizeMarksAndTime}
+                style={{ textDecoration: "underline", fontWeight: 500 }}
+              >
+                Normalize
+              </button>
+            )}
+          </>
         )}
+        <button
+          type="button"
+          className="lk"
+          onClick={clearAllDrafts}
+          title="Clear all cached drafts and reset"
+        >
+          Reset draft
+        </button>
         <button
           type="button"
           className="lk"
@@ -321,24 +489,26 @@ export const TopBar: React.FC<TopBarProps> = ({ onCancel, onPublish, isPublishin
         >
           Cancel
         </button>
-        {isLastStep ? (
-          <button
-            type="button"
-            className="btn"
-            onClick={onPublish}
-            disabled={!canPublish || isPublishing}
-          >
-            {isPublishing ? "Publishing..." : "Publish question"}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn"
-            onClick={nextStep}
-            disabled={!!lockMsg}
-          >
-            Continue
-          </button>
+        {!(state.type === "lab" && state.step === 4) && (
+          isLastStep ? (
+            <button
+              type="button"
+              className="btn"
+              onClick={onPublish}
+              disabled={!canPublish || isPublishing}
+            >
+              {isPublishing ? "Publishing..." : "Publish question"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn"
+              onClick={nextStep}
+              disabled={!!lockMsg || isCloningWorkspace}
+            >
+              {isCloningWorkspace ? "Generating starter..." : "Continue"}
+            </button>
+          )
         )}
       </div>
     </div>

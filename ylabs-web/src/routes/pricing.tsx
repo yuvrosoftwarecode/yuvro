@@ -168,7 +168,7 @@ export function PricingContent({ onSubscribe }: { onSubscribe?: () => void }) {
   );
 }
 
-export function PricingPage() {
+function PricingPage() {
   const [billing, setBilling] = useState<Billing>("monthly");
 
   return (
@@ -824,5 +824,3 @@ const YLP_CSS = `
 .ylp details summary::-webkit-details-marker { display: none; }
 .ylp-checkbox { accent-color: ${BRAND}; }
 `;
-
-export default PricingPage;
