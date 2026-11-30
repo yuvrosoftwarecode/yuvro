@@ -23,7 +23,10 @@ import {
   Sparkles,
   History,
   RotateCcw,
+  Square,
   AtSign,
+  Pencil,
+  SlidersHorizontal,
 } from "lucide-react";
 import useAIChat from "@/components/common/ai-buddy/useAIChat";
 import { yhubApiAuthUtil } from "@/utils/RestApiAuthUtil";
@@ -55,6 +58,8 @@ export interface PlanSubtask {
   status: "idle" | "running" | "completed" | "error";
   error?: string;
   sessionId?: string;
+  startedAt?: number;
+  durationMs?: number;
 }
 
 export interface PlanTask {
@@ -66,6 +71,8 @@ export interface PlanTask {
   error?: string;
   sessionId?: string;
   subtasks: PlanSubtask[];
+  startedAt?: number;
+  durationMs?: number;
 }
 
 export function slugifyTask(text: string): string {
@@ -74,6 +81,18 @@ export function slugifyTask(text: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+}
+
+export function generatePlanSlug(text: string): string {
+  if (!text) return "system_design";
+  const cleaned = text
+    .toLowerCase()
+    .replace(/^(generate|create|build|make|design|write|draft)\s+(a\s+)?(plan\s+(for\s+)?)?/i, "")
+    .replace(/^(system\s+design\s+(for\s+)?)?/i, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 32);
+  return cleaned || "system_design";
 }
 
 export function parsePlanStructure(content: string): PlanTask[] {
@@ -285,9 +304,7 @@ export function buildPlanMarkdown(title: string, tasks: PlanTask[]): string {
     lines.push(``);
   }
 
-  lines.push(`---`);
-  lines.push(`*Tip: Click "Start task" or "Start subtask" to execute with AI Agent.*`);
-  return lines.join("\n");
+  return lines.join("\n").trimEnd() + "\n";
 }
 
 const STORAGE_MODE_AGENTS_KEY = "yuvro_ai_mentor_mode_models";
@@ -317,6 +334,7 @@ export interface AIMentorProps {
   requestedMode?: MentorMode | null;
   onTaskCompleted?: (taskNumber: string, subNumber?: string, taskId?: string, sessionId?: string) => void;
   planFolder?: string;
+  activePlanFile?: string;
   onOpenBottomPanel?: () => void;
   checkpoints?: {
     id: string;
@@ -359,6 +377,7 @@ export function AIMentor({
   onDiscardChanges,
   onRestoreCheckpoint,
   planFolder,
+  activePlanFile: externalActivePlanFile,
   onOpenBottomPanel,
   disableDiffApply = false,
 }: AIMentorProps) {
@@ -395,7 +414,7 @@ export function AIMentor({
   const [showHistory, setShowHistory] = useState(false);
   const [planTasks, setPlanTasks] = useState<PlanTask[]>([]);
   const [internalTaskStatuses, setInternalTaskStatuses] = useState<
-    Record<string, { status: "idle" | "running" | "completed" | "error"; sessionId?: string; message?: string }>
+    Record<string, { status: "idle" | "running" | "completed" | "error"; sessionId?: string; message?: string; startedAt?: number; durationMs?: number }>
   >({});
 
   const taskStatuses = externalTaskStatuses || internalTaskStatuses;
@@ -422,6 +441,39 @@ export function AIMentor({
   const tagMenuRef = useRef<HTMLDivElement>(null);
 
   const fileList = useMemo(() => Object.keys(files || {}), [files]);
+
+  // Custom User Prompt / System Prompt configuration state
+  const [showPromptConfig, setShowPromptConfig] = useState(false);
+  const [customSystemPrompt, setCustomSystemPrompt] = useState(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("yuvro_custom_system_prompt") || "";
+    }
+    return "";
+  });
+
+  const handleSavePromptConfig = (newPrompt: string) => {
+    setCustomSystemPrompt(newPrompt);
+    if (typeof window !== "undefined") {
+      try {
+        if (newPrompt.trim()) {
+          localStorage.setItem("yuvro_custom_system_prompt", newPrompt);
+        } else {
+          localStorage.removeItem("yuvro_custom_system_prompt");
+        }
+      } catch {}
+    }
+    toast.success("Saved prompt configuration");
+    setShowPromptConfig(false);
+  };
+
+  const handleEditMessage = (msgContent: string) => {
+    setInput(msgContent);
+    if (inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.style.height = "auto";
+      inputRef.current.style.height = `${Math.min(inputRef.current.scrollHeight, 120)}px`;
+    }
+  };
 
   const matchingFiles = useMemo(() => {
     if (!tagMenuOpen) return [];
@@ -555,6 +607,10 @@ export function AIMentor({
     const base = contextGetter ? contextGetter() : "";
     const filePaths = activeFile ? `\nCurrent active file: ${activeFile}` : "";
 
+    const isSystemDesign = activeFile?.endsWith(".json") || activeFile?.endsWith(".mmd") || activeFile?.endsWith(".dbml") || base.includes("System Design Lab");
+
+    const userPromptCustom = customSystemPrompt ? `\n\n[USER CUSTOM PROMPT OVERRIDE]:\n${customSystemPrompt}` : "";
+
     const failedTasks = ticketTasks.filter((t) => t.passed === false);
     const failureContext = failedTasks.length > 0
       ? `\n\nFailed Tasks / Tests:\n` + failedTasks.map((t) => {
@@ -610,106 +666,35 @@ export function AIMentor({
       ? `\n\n[EDITOR CONSOLE OUTPUT / RECENT ERRORS]:\n${consoleOutput.length > 5000 ? consoleOutput.slice(-5000) : consoleOutput}`
       : "";
 
+    const promptSuffix = `${userPromptCustom}`;
+
     switch (mode) {
       case "plan": {
-        const isSystemDesign = activeFile?.endsWith(".json") || activeFile?.endsWith(".mmd") || activeFile?.endsWith(".dbml") || base.includes("System Design Lab");
-        if (isSystemDesign) {
-          return `${base}${filePaths}\n\n[MODE: PLAN - HIGH LEVEL DESIGN (HLD)]\n` +
-            `Generate a minimal, focused High Level Design (HLD) architecture implementation plan exclusively for High Level Design components and connections:\n` +
-            `## Task 1: High Level Architecture (HLD)\n` +
-            `- [ ] 1.1 Identify clients, load balancers, API gateways and backend services\n` +
-            `- [ ] 1.2 Configure distributed caching, persistent database storage, and messaging queues\n` +
-            `- [ ] 1.3 Connect communication edges with protocols (HTTPS, gRPC, TCP)\n\n` +
-            `OUTPUT FORMAT: Output ONLY the HLD tasks and subtasks markdown checklist without conversational filler, preamble or postscript.\n` +
-            `Ensure each subtask is actionable so the AI Agent can generate high_level_design.json with nodes and edges.`;
-        }
-        return `${base}${filePaths}\n\n[MODE: PLAN]\n` +
-          `Generate a MINIMAL, tightly focused implementation plan with ONLY the essential tasks and subtasks needed to accomplish the goal.\n` +
-          `Rules:\n` +
-          `1. MINIMAL TASKS: Generate only 2 to 4 high-leverage main tasks (e.g. "## Task 1: ...", "## Task 2: ..."). Avoid fluff, boilerplate explanations, or excessive steps.\n` +
-          `2. MINIMAL SUBTASKS: Under each task, list only 2 to 3 concise, atomic subtasks as checkboxes (e.g. "- [ ] 1.1 ...", "- [ ] 1.2 ...").\n` +
-          `3. OUTPUT FORMAT: Output ONLY the tasks and subtasks markdown checklist without chatty introductions or conversational filler.\n` +
-          `4. Keep each item actionable and self-contained so the developer or agent can execute it directly.\n` +
-          `Do NOT write full code implementations yet.`;
+        const isSystemDesign = activeFile?.endsWith(".json") || activeFile?.endsWith(".mmd") || activeFile?.endsWith(".dbml") || base.includes("System Design");
+        const activeTabInfo = isSystemDesign
+          ? `\nActive Section: ${activeFile || "high_level_design.json"}`
+          : "";
+        return `${base}${filePaths}${activeTabInfo}${promptSuffix}\n\n[MODE: PLAN]`;
       }
 
       case "bugfix":
-        return `${base}${filePaths}${failureContext}${testCasesDetail}${jsonContext}${consoleContext}
-
-[MODE: BUG FIX]
-You are an expert debugger.
-You have been provided with the user's code, the failed tasks, the exact [TEST EXECUTION OUTPUT JSON], and the console output/errors above.
-Analyze the output JSON and error traces to pinpoint the exact root cause.
-
-STRICT INSTRUCTIONS:
-1. PLAIN ENGLISH EXPLANATION: Write a short explanation in plain English (1 to 2 sentences) describing ONLY the root cause and why your proposed code fix resolves the bug. Do NOT provide verbose line-by-line commentary.
-2. ONE CONSOLIDATED DIFF PER FILE: Provide exactly ONE SEARCH/REPLACE diff block per file. Never output fragmented snippets or multiple disjoint blocks for the same file:
-\`\`\`${activeFile?.split('.').pop() || 'python'} file="${activeFile || 'file'}"
-<<<<<<< SEARCH
-// exact lines from the existing file that need to be changed
-=======
-// corrected lines that fix the bug
->>>>>>> REPLACE
-\`\`\`
-3. SHOW ONLY DIFF CODE: Do NOT output unchanged code or entire file dumps. Provide only the short plain English description explaining why it fixes the bug, followed immediately by the SEARCH/REPLACE diff block.`;
+        return `${base}${filePaths}${failureContext}${testCasesDetail}${jsonContext}${consoleContext}${promptSuffix}\n\n[MODE: BUG FIX]`;
 
       case "agent": {
-        const isSystemDesign = activeFile?.endsWith(".json") || activeFile?.endsWith(".mmd") || activeFile?.endsWith(".dbml") || base.includes("System Design Lab");
-        if (isSystemDesign) {
-          return `${base}${filePaths}${failureContext}
-
-[MODE: AGENT - SYSTEM DESIGN STUDIO]
-You are an expert System Architect.
-Implement the system design artifact in the exact format required by System Design Studio:
-1. For HLD Architecture (high_level_design.json): Output valid JSON with \`nodes\` and \`edges\`. Each node must have \`id\`, \`label\`, \`icon\` (emoji or symbol), \`tag\` (e.g. CLIENT, LB, SERVICE, DB, CACHE, QUEUE), \`x\`, \`y\`. Each edge must have \`id\`, \`from\`, \`to\`, and optional \`label\`.
-\`\`\`json file="high_level_design.json"
-{
-  "nodes": [...],
-  "edges": [...]
-}
-\`\`\`
-2. For Sequence Diagrams (sequence_diagram.mmd): Output clean Mermaid \`sequenceDiagram\` syntax.
-\`\`\`mermaid file="sequence_diagram.mmd"
-sequenceDiagram
-...
-\`\`\`
-3. For Database Schema (db_schema.dbml): Output DBML syntax (e.g. \`Table users { id int [pk] ... }\`).
-\`\`\`dbml file="schema.dbml"
-...
-\`\`\`
-4. For REST APIs (rest_api.json): Output JSON array of endpoints: \`[{"id": "...", "method": "GET"|"POST"|..., "path": "/...", "description": "...", "requestBody": "...", "responseBody": "..."}]\`.
-\`\`\`json file="rest_api.json"
-[...]
-\`\`\`
-5. Provide clean, production-grade output in code blocks with clear file headers.`;
-        }
-        return `${base}${filePaths}${failureContext}
-
-[MODE: AGENT]
-Implement the COMPLETE solution. If modifying multiple files, clearly specify each file with \`\`\`python file="path/filename"\`\`\` or \`File: filename\`.
-Output rules:
-1. Output complete file content in code blocks.
-2. Implement all functionality without placeholders.
-3. Write a concise 1-sentence summary before code.`;
+        const isSystemDesign = activeFile?.endsWith(".json") || activeFile?.endsWith(".mmd") || activeFile?.endsWith(".dbml") || base.includes("System Design");
+        const targetDesignFile = activeFile?.endsWith(".mmd")
+          ? "sequence_diagram.mmd"
+          : activeFile?.endsWith(".dbml")
+          ? "db_schema.dbml"
+          : activeFile?.includes("api")
+          ? "rest_api.json"
+          : "high_level_design.json";
+        const targetInfo = isSystemDesign ? `\nTarget Design File: ${targetDesignFile}` : "";
+        return `${base}${filePaths}${failureContext}${targetInfo}${promptSuffix}\n\n[MODE: AGENT]`;
       }
 
       default: // "ask" mode
-        return `${base}${filePaths}${failureContext}${jsonContext}
-
-[MODE: ASK]
-You are an AI code mentor.
-STRICT INSTRUCTIONS:
-1. PLAIN ENGLISH EXPLANATION: Explain the overall code in plain English with a shorter description focusing ONLY on the main code changes.
-2. ONE CONSOLIDATED DIFF PER FILE: If suggesting or providing code changes, show ONLY DIFF CODE! Do NOT output the entire file. Group all changes for a file into ONE consolidated diff block targeting the file:
-\`\`\`${activeFile?.split('.').pop() || 'python'} file="${activeFile || 'file'}"
-<<<<<<< SEARCH
-// exact lines from existing file to replace
-=======
-// updated lines
->>>>>>> REPLACE
-\`\`\`
-Never output fragmented individual lines or disjoint blocks for the same file.
-3. Keep your answers direct and focused. Never re-print full files when a targeted diff suffices.`;
+        return `${base}${filePaths}${failureContext}${jsonContext}${promptSuffix}\n\n[MODE: ASK]`;
     }
   }, [contextGetter, activeFile, ticketTasks, evalResult, consoleOutput, outputJson, testResults]);
 
@@ -720,6 +705,9 @@ Never output fragmented individual lines or disjoint blocks for the same file.
     messages,
     setMessages,
     isLoading,
+    stopGeneration,
+    retryLastPrompt,
+    canRetry,
     sendMessage,
     suggestedPrompts,
     activeStream,
@@ -824,8 +812,11 @@ Never output fragmented individual lines or disjoint blocks for the same file.
     }
   }, [activeSessionId, loadSession, sessionHistory, fetchHistory]);
 
+  const lastPromptTextRef = useRef<string>("");
+
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    if (!scrollRef.current) return;
+    scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   }, [messages, activeStream, isLoading]);
 
   // Autopilot: auto-apply completed code in Agent mode if single file
@@ -850,7 +841,7 @@ Never output fragmented individual lines or disjoint blocks for the same file.
     }
   }, [messages, activeStream, mentorMode, onApplyCode, onApplyFiles, activeFile, files]);
 
-  // Plan Mode: Parse tasks & subtasks, and persist to .yuvro-developer/plan/plan-{title}.md
+  // Plan Mode: Parse tasks & subtasks, and persist to .yuvro-developer/plan/<number>_plan_<prompt_name>.md
   useEffect(() => {
     if (mentorMode !== "plan") return;
     const done = messages.filter((m: any) => m.message_type === "assistant" && m.content);
@@ -864,14 +855,25 @@ Never output fragmented individual lines or disjoint blocks for the same file.
       if (!processedPlanRef.current.has(latest.id)) {
         processedPlanRef.current.add(latest.id);
 
-        const rawTitle = chatTitle || "task";
-        const slugTitle =
-          rawTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "plan";
+        const promptText = lastPromptTextRef.current || chatTitle || "system_design";
+        const cleanSlug = generatePlanSlug(promptText);
         const baseFolder = planFolder || ".yuvro-developer/plan";
-        const now = new Date();
-        const dateStr = now.toISOString().slice(0, 10);
-        const timeStr = now.toTimeString().slice(0, 5).replace(":", "");
-        const filePath = activePlanFilePath || `${baseFolder}/plan-${dateStr}-${timeStr}.md`;
+        const existingPlans = Object.keys(files || {}).filter(
+          (f) => f.startsWith(baseFolder) && f.endsWith(".md")
+        );
+
+        // Find max existing serial number prefix e.g. 1_plan_..., 2_plan_...
+        let maxIndex = 0;
+        existingPlans.forEach((p) => {
+          const fileName = p.split("/").pop() || "";
+          const match = /^(\d+)_plan_/i.exec(fileName);
+          if (match) {
+            const num = parseInt(match[1], 10);
+            if (num > maxIndex) maxIndex = num;
+          }
+        });
+        const nextIndex = Math.max(existingPlans.length + 1, maxIndex + 1);
+        const filePath = activePlanFilePath || `${baseFolder}/${nextIndex}_plan_${cleanSlug}.md`;
         setActivePlanFilePath(filePath);
 
         const planMarkdown = buildPlanMarkdown(chatTitle || "Implementation Plan", parsed);
@@ -893,24 +895,37 @@ Never output fragmented individual lines or disjoint blocks for the same file.
     }
   }, [requestedMode]);
 
-  // Sync planTasks from existing plan markdown file if planTasks is empty
+  // Sync planTasks from existing plan markdown file whenever planFolder, externalActivePlanFile, activePlanFilePath, or files change
   useEffect(() => {
-    if (planTasks.length === 0 && files) {
-      const planEntry = Object.entries(files).find(
-        ([p]) =>
-          p.includes(".yuvro-developer/plan/") ||
-          (p.endsWith(".md") && (p.includes("plan") || p.startsWith("plan-")))
-      );
-      if (planEntry) {
-        const [filePath, content] = planEntry;
-        setActivePlanFilePath(filePath);
-        const parsed = parsePlanStructure(content);
-        if (parsed.length > 0) {
-          setPlanTasks(parsed);
-        }
-      }
+    if (!files) return;
+
+    // 1. If externalActivePlanFile is provided, prefer it
+    let targetPath = externalActivePlanFile || activePlanFilePath;
+    if (!targetPath || (planFolder && !targetPath.startsWith(planFolder))) {
+      // Find matching plan file in current planFolder
+      const baseFolder = planFolder || ".yuvro-developer/plan";
+      const matchingPlans = Object.keys(files)
+        .filter((p) => p.startsWith(baseFolder) && p.endsWith(".md"))
+        .sort((a, b) => b.localeCompare(a)); // Pick latest plan
+
+      targetPath = matchingPlans.length > 0 ? matchingPlans[0] : null;
     }
-  }, [files, planTasks.length]);
+
+    if (targetPath) {
+      setActivePlanFilePath(targetPath);
+      if (files[targetPath] !== undefined) {
+        const content = files[targetPath] || "";
+        const parsed = parsePlanStructure(content);
+        setPlanTasks(parsed);
+      } else {
+        setPlanTasks([]);
+      }
+    } else if (planFolder) {
+      // If no file exists in this folder, reset plan tasks
+      setPlanTasks([]);
+      setActivePlanFilePath(null);
+    }
+  }, [files, planFolder, externalActivePlanFile, activePlanFilePath]);
 
   // View particular AI session on any task or subtask
   const handleViewSession = useCallback((sessionId?: string | null) => {
@@ -958,11 +973,33 @@ Never output fragmented individual lines or disjoint blocks for the same file.
       : `Task ${task.number}: ${task.title}`;
     const assistantMsgId = `srv-${Date.now()}`;
 
+    const now = Date.now();
+
     // Mark task/subtask as running (enabling parallel execution)
-    setTaskStatuses((prev) => ({
-      ...prev,
-      [targetId]: { status: "running" },
-    }));
+    setTaskStatuses((prev) => {
+      const next: typeof prev = {
+        ...prev,
+        [targetId]: { ...(prev[targetId] || {}), status: "running", startedAt: now, durationMs: undefined },
+        ...(subtask
+          ? {
+              [`${task.number}.${subtask.number}`]: { ...(prev[`${task.number}.${subtask.number}`] || {}), status: "running", startedAt: now, durationMs: undefined },
+              [subtask.number]: { ...(prev[subtask.number] || {}), status: "running", startedAt: now, durationMs: undefined },
+            }
+          : {
+              [`task-${task.number}`]: { ...(prev[`task-${task.number}`] || {}), status: "running", startedAt: now, durationMs: undefined },
+              [task.number]: { ...(prev[task.number] || {}), status: "running", startedAt: now, durationMs: undefined },
+            }),
+      };
+      // If running a main task with subtasks, mark all subtasks as running too
+      if (!subtask && task.subtasks && task.subtasks.length > 0) {
+        task.subtasks.forEach((sub) => {
+          next[sub.id] = { ...(prev[sub.id] || {}), status: "running", startedAt: now, durationMs: undefined };
+          next[`${task.number}.${sub.number}`] = next[sub.id];
+          next[sub.number] = next[sub.id];
+        });
+      }
+      return next;
+    });
 
     try {
       let sessionId: string | null = null;
@@ -1020,13 +1057,9 @@ Never output fragmented individual lines or disjoint blocks for the same file.
 
       const token = yhubApiAuthUtil.getAuthToken();
       const isSystemDesign = activeFile?.endsWith(".json") || activeFile?.endsWith(".mmd") || activeFile?.endsWith(".dbml") || chatTitle?.includes("System Design");
-      const sdsFormatInstruction = isSystemDesign
-        ? `\n\nGenerate the artifact in the format expected by System Design Studio (File: high_level_design.json for HLD nodes & edges, File: sequence_diagram.mmd for Mermaid sequenceDiagram, File: db_schema.dbml for DBML, or File: rest_api.json for REST API JSON endpoints). Output full code in code blocks with clear file path headers.`
-        : `\n\nWrite the complete implementation. Output code in code blocks with clear file path headers (e.g. File: app.py or File: templates/index.html).`;
-
       const promptMessage = subtask
-        ? `Implement Subtask ${subtask.number}: "${subtask.text}" for Task "${task.title}".${sdsFormatInstruction}`
-        : `Implement Task ${task.number}: "${task.title}".\n${task.subtasks.length > 0 ? "Subtasks:\n" + task.subtasks.map((s) => `- ${s.number}: ${s.text}`).join("\n") : ""}${sdsFormatInstruction}`;
+        ? `Implement Subtask ${subtask.number}: "${subtask.text}" for Task "${task.title}".`
+        : `Implement Task ${task.number}: "${task.title}".\n${task.subtasks.length > 0 ? "Subtasks:\n" + task.subtasks.map((s) => `- ${s.number}: ${s.text}`).join("\n") : ""}`;
 
       const userMsgId = `user-${Date.now()}`;
 
@@ -1126,16 +1159,57 @@ Never output fragmented individual lines or disjoint blocks for the same file.
           for (const f of parsedFiles) fileMap[f.path] = f.code;
           onApplyFiles(fileMap);
         }
+      } else if (isSystemDesign && onApplyCode && fullContent.trim()) {
+        const targetDesignFile = activeFile?.endsWith(".mmd")
+          ? "sequence_diagram.mmd"
+          : activeFile?.endsWith(".dbml")
+          ? "db_schema.dbml"
+          : activeFile?.includes("api")
+          ? "rest_api.json"
+          : "high_level_design.json";
+        // Fallback: apply raw content directly to targetDesignFile if code blocks weren't captured
+        onApplyCode(fullContent, targetDesignFile);
       }
+
+      const duration = Date.now() - now;
 
       // Mark completed with sessionId so user can "View session"
       setTaskStatuses((prev) => {
         const prevTask = prev[task.id] || { status: "idle" as const };
-        return {
+        const next: typeof prev = {
           ...prev,
-          [targetId]: { status: "completed" as const, sessionId: sessionId || undefined },
-          [task.id]: { ...prevTask, sessionId: sessionId || prevTask.sessionId },
+          [targetId]: { status: "completed" as const, sessionId: sessionId || undefined, durationMs: duration },
+          [task.id]: {
+            ...prevTask,
+            sessionId: sessionId || prevTask.sessionId,
+            durationMs: subtask ? prevTask.durationMs : duration,
+            status: subtask ? (task.subtasks.every((s) => s.id === subtask.id || prev[s.id]?.status === "completed") ? "completed" : prevTask.status) : "completed",
+          },
+          ...(subtask
+            ? {
+                [`${task.number}.${subtask.number}`]: { status: "completed" as const, sessionId: sessionId || undefined, durationMs: duration },
+                [subtask.number]: { status: "completed" as const, sessionId: sessionId || undefined, durationMs: duration },
+              }
+            : {
+                [`task-${task.number}`]: { status: "completed" as const, sessionId: sessionId || undefined, durationMs: duration },
+                [task.number]: { status: "completed" as const, sessionId: sessionId || undefined, durationMs: duration },
+              }),
         };
+        // If main task completed, mark its subtasks completed with duration if they were running
+        if (!subtask && task.subtasks && task.subtasks.length > 0) {
+          task.subtasks.forEach((sub) => {
+            const prevSub = prev[sub.id] || { status: "idle" as const };
+            next[sub.id] = {
+              ...prevSub,
+              status: "completed" as const,
+              sessionId: sessionId || prevSub.sessionId,
+              durationMs: prevSub.durationMs || duration,
+            };
+            next[`${task.number}.${sub.number}`] = next[sub.id];
+            next[sub.number] = next[sub.id];
+          });
+        }
+        return next;
       });
 
       // Update plan markdown checkbox
@@ -1143,7 +1217,7 @@ Never output fragmented individual lines or disjoint blocks for the same file.
         const updated = prevTasks.map((t) => {
           if (subtask && t.id === task.id) {
             const updatedSubs = t.subtasks.map((s) =>
-              s.id === subtask.id ? { ...s, done: true, status: "completed" as const, sessionId: sessionId || undefined } : s
+              s.id === subtask.id ? { ...s, done: true, status: "completed" as const, sessionId: sessionId || undefined, durationMs: duration } : s
             );
             const allSubsDone = updatedSubs.every((s) => s.done);
             return {
@@ -1159,7 +1233,8 @@ Never output fragmented individual lines or disjoint blocks for the same file.
               done: true,
               status: "completed" as const,
               sessionId: sessionId || undefined,
-              subtasks: t.subtasks.map((s) => ({ ...s, done: true, status: "completed" as const, sessionId: sessionId || undefined })),
+              durationMs: duration,
+              subtasks: t.subtasks.map((s) => ({ ...s, done: true, status: "completed" as const, sessionId: sessionId || undefined, durationMs: duration })),
             };
           }
           return t;
@@ -1176,6 +1251,7 @@ Never output fragmented individual lines or disjoint blocks for the same file.
     } catch (err: any) {
       console.error("Task execution error", err);
       const errMsg = err?.message || "Execution error";
+      const duration = Date.now() - now;
       setActiveStream(null);
       setMessages((prev) =>
         prev.map((msg) =>
@@ -1186,8 +1262,29 @@ Never output fragmented individual lines or disjoint blocks for the same file.
       );
       setTaskStatuses((prev) => ({
         ...prev,
-        [targetId]: { status: "error", message: errMsg },
+        [targetId]: { status: "error", message: errMsg, durationMs: duration },
+        ...(subtask
+          ? {
+              [`${task.number}.${subtask.number}`]: { status: "error", message: errMsg, durationMs: duration },
+              [subtask.number]: { status: "error", message: errMsg, durationMs: duration },
+            }
+          : {
+              [`task-${task.number}`]: { status: "error", message: errMsg, durationMs: duration },
+              [task.number]: { status: "error", message: errMsg, durationMs: duration },
+            }),
       }));
+    } finally {
+      // Safety net: ensure running state is never left hanging
+      setTaskStatuses((prev) => {
+        const current = prev[targetId];
+        if (current?.status === "running") {
+          return {
+            ...prev,
+            [targetId]: { ...current, status: "completed" },
+          };
+        }
+        return prev;
+      });
     }
   };
 
@@ -1203,20 +1300,35 @@ Never output fragmented individual lines or disjoint blocks for the same file.
     setActivePlanFilePath(null);
     setPlanTasks([]);
     setInternalTaskStatuses({});
-    // Generate fresh session plan file name for new plan session
+
+    // Count existing plan files in folder to prefix with 1_, 2_, etc.
     const baseFolder = planFolder || ".yuvro-developer/plan";
-    const newSessionId = `sess-${Date.now().toString(36)}`;
-    const newPlanPath = `${baseFolder}/plan-${newSessionId}.md`;
+    const existingPlans = Object.keys(files || {}).filter(
+      (f) => f.startsWith(baseFolder) && f.endsWith(".md")
+    );
+    let maxIndex = 0;
+    existingPlans.forEach((p) => {
+      const fileName = p.split("/").pop() || "";
+      const match = /^(\d+)_plan_/i.exec(fileName);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (num > maxIndex) maxIndex = num;
+      }
+    });
+    const nextIndex = Math.max(existingPlans.length + 1, maxIndex + 1);
+    const cleanSlug = generatePlanSlug(chatTitle || "new_session");
+    const newPlanPath = `${baseFolder}/${nextIndex}_plan_${cleanSlug}.md`;
     setActivePlanFilePath(newPlanPath);
     if (onSaveFile) {
       onSaveFile(newPlanPath, "# Implementation Plan\n\n## Task 1: High Level Architecture (HLD)\n- [ ] 1.1 Identify client and service nodes\n- [ ] 1.2 Define edge connections");
     }
-    toast.success("Started new chat session & plan");
+    toast.success(`Started new chat session & plan (${nextIndex}_plan_${cleanSlug})`);
   };
 
   const send = async (text?: string) => {
     const msg = text ?? input.trim();
     if (!msg || isLoading) return;
+    lastPromptTextRef.current = msg;
     if (!text) setInput("");
     setTagMenuOpen(false);
 
@@ -1280,10 +1392,22 @@ Never output fragmented individual lines or disjoint blocks for the same file.
 
   const renderPlanCard = (tasksToRender: PlanTask[], isCardStreaming?: boolean, key: string | number = "plan-card") => {
     const baseFolder = planFolder || ".yuvro-developer/plan";
-    const now = new Date();
-    const dateStr = now.toISOString().slice(0, 10);
-    const timeStr = now.toTimeString().slice(0, 5).replace(":", "");
-    const planFilePath = activePlanFilePath || `${baseFolder}/plan-${dateStr}-${timeStr}.md`;
+    const promptText = lastPromptTextRef.current || chatTitle || "system_design";
+    const cleanSlug = generatePlanSlug(promptText);
+    const existingPlans = Object.keys(files || {}).filter(
+      (f) => f.startsWith(baseFolder) && f.endsWith(".md")
+    );
+    let maxIndex = 0;
+    existingPlans.forEach((p) => {
+      const fileName = p.split("/").pop() || "";
+      const match = /^(\d+)_plan_/i.exec(fileName);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (num > maxIndex) maxIndex = num;
+      }
+    });
+    const planIndex = Math.max(1, maxIndex || existingPlans.length);
+    const planFilePath = activePlanFilePath || `${baseFolder}/${planIndex}_plan_${cleanSlug}.md`;
 
     return (
       <div key={key} className="w-full space-y-2">
@@ -1308,9 +1432,9 @@ Never output fragmented individual lines or disjoint blocks for the same file.
                   type="button"
                   onClick={onOpenBottomPanel}
                   className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#f7931e] text-white hover:bg-[#e5820f] active:bg-[#d6750d] flex items-center gap-1 transition-all cursor-pointer shadow-xs"
-                  title="View plan in bottom panel"
+                  title="Open AI Mentor Plan in bottom panel"
                 >
-                  <span>View in Panel</span>
+                  <span>Plan</span>
                 </button>
               )}
               {onOpenFile && (
@@ -1645,9 +1769,9 @@ Never output fragmented individual lines or disjoint blocks for the same file.
     }
 
     return (
-      <div key={i} className={`flex items-end gap-1.5 ${isUser ? "flex-row-reverse" : "flex-row"}`}>
+      <div key={i} className={`flex items-end gap-1.5 group/msg ${isUser ? "flex-row-reverse" : "flex-row"}`}>
         <div
-          className={`max-w-[92%] text-[12.5px] leading-relaxed ${
+          className={`max-w-[92%] text-[12.5px] leading-relaxed relative ${
             isUser
               ? "bg-[#f7931e] text-white px-3 py-2 rounded-xl rounded-br-sm shadow-sm"
               : isError
@@ -1717,9 +1841,44 @@ Never output fragmented individual lines or disjoint blocks for the same file.
               >
                 {displayContent}
               </ReactMarkdown>
+              {isError && !isLoading && (
+                <div className="mt-2 pt-2 border-t border-red-500/20 flex items-center justify-between">
+                  <span className="text-[10.5px] text-red-500/80">Request failed</span>
+                  <button
+                    type="button"
+                    onClick={() => retryLastPrompt()}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors cursor-pointer"
+                    title="Retry last prompt"
+                  >
+                    <RotateCcw size={10} />
+                    <span>Retry</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
+        {isUser && (
+          <button
+            type="button"
+            onClick={() => handleEditMessage(m.content)}
+            className="opacity-0 group-hover/msg:opacity-100 p-1 rounded-md text-muted-foreground hover:text-[#f7931e] hover:bg-[#f7931e]/10 transition-all cursor-pointer mb-1"
+            title="Edit prompt"
+          >
+            <Pencil size={11} />
+          </button>
+        )}
+        {!isUser && !isError && !isStreaming && i === messages.length - 1 && canRetry && (
+          <button
+            type="button"
+            onClick={() => retryLastPrompt()}
+            disabled={isLoading}
+            className="p-1 rounded-md text-muted-foreground hover:text-[#f7931e] hover:bg-[#f7931e]/10 transition-colors cursor-pointer mb-1 disabled:opacity-40"
+            title="Retry prompt"
+          >
+            <RotateCcw size={12} />
+          </button>
+        )}
       </div>
     );
   };
@@ -1778,6 +1937,13 @@ Never output fragmented individual lines or disjoint blocks for the same file.
             +
           </button>
           <button
+            onClick={() => setShowPromptConfig(true)}
+            className={`w-6 h-6 flex items-center justify-center rounded transition-colors cursor-pointer ${showPromptConfig ? "text-[#f7931e] bg-[#f7931e]/10" : "text-muted-foreground hover:text-foreground hover:bg-[#f7931e]/10"}`}
+            title="Configure System & User Prompt"
+          >
+            <SlidersHorizontal size={13} />
+          </button>
+          <button
             onClick={() => {
               if (!showHistory) fetchHistory();
               setShowHistory(!showHistory);
@@ -1800,7 +1966,68 @@ Never output fragmented individual lines or disjoint blocks for the same file.
       </div>
 
       {/* History or Chat Content */}
-      {showHistory ? (
+      {showPromptConfig ? (
+        <div className="flex-1 flex flex-col p-4 space-y-3 overflow-y-auto">
+          <div className="flex items-center justify-between pb-2 border-b border-border">
+            <div>
+              <h4 className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <SlidersHorizontal size={13} className="text-[#f7931e]" />
+                <span>Prompt Configuration</span>
+              </h4>
+              <p className="text-[10.5px] text-muted-foreground">
+                Configure custom prompt overrides appended to AI context
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPromptConfig(false)}
+              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              <X size={13} />
+            </button>
+          </div>
+
+          <div className="space-y-1.5 flex-1 flex flex-col">
+            <label className="text-[11px] font-semibold text-foreground flex items-center justify-between">
+              <span>Custom Instructions / User Prompt Override</span>
+              <span className="text-[10px] text-muted-foreground font-normal">Appended to AI context</span>
+            </label>
+            <textarea
+              value={customSystemPrompt}
+              onChange={(e) => setCustomSystemPrompt(e.target.value)}
+              placeholder="e.g. Always generate async event-driven architecture with Kafka in System Design, use Pydantic v2 schemas in FastAPI, and provide exhaustive test cases..."
+              className="w-full flex-1 min-h-[140px] p-2.5 text-xs bg-muted/40 border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#f7931e] font-mono text-foreground resize-none leading-relaxed"
+            />
+          </div>
+
+          <div className="rounded-lg bg-muted/20 border border-border/60 p-2.5 text-[10.5px] text-muted-foreground space-y-1">
+            <span className="font-semibold text-foreground flex items-center gap-1">
+              <SlidersHorizontal size={11} className="text-[#f7931e]" />
+              AI Prompt Settings
+            </span>
+            <p>
+              Custom prompt instructions override or refine how AI Mentor plans, implements, debugs, and answers questions.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+            <button
+              type="button"
+              onClick={() => setShowPromptConfig(false)}
+              className="px-3 py-1 rounded text-xs border border-border hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSavePromptConfig(customSystemPrompt)}
+              className="px-3.5 py-1 rounded text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white cursor-pointer shadow-xs"
+            >
+              Save Configuration
+            </button>
+          </div>
+        </div>
+      ) : showHistory ? (
         <div className="flex-1 overflow-y-auto px-3 py-3 space-y-1.5">
           {sessionHistory.filter((session: any) => {
             const mode = session.metadata?.mode || session.extra_params?.mode || session.mode;
@@ -2030,6 +2257,53 @@ Never output fragmented individual lines or disjoint blocks for the same file.
 
           {/* Input area */}
           <div className="px-3 pb-3 pt-2 border-t border-border shrink-0 space-y-2">
+            {/* Plan mode target file indicator & switcher */}
+            {mentorMode === "plan" && (
+              <div className="flex items-center justify-between text-[10.5px] px-1 text-muted-foreground">
+                <span className="flex items-center gap-1 font-mono truncate max-w-[210px]">
+                  <FileCode2 size={11} className="text-[#f7931e] shrink-0" />
+                  <span className="truncate">{activePlanFilePath ? activePlanFilePath.split("/").pop() : "New Plan"}</span>
+                </span>
+                <div className="flex items-center gap-1">
+                  {activePlanFilePath && (
+                    <button
+                      type="button"
+                      onClick={() => setActivePlanFilePath(null)}
+                      className="px-1.5 py-0.5 rounded bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                      title="Clear selection to create a new plan"
+                    >
+                      + New Plan
+                    </button>
+                  )}
+                  {Object.keys(files || {}).filter(f => (planFolder ? f.startsWith(planFolder) : f.includes(".yuvro-developer/plan/")) && f.endsWith(".md")).length > 1 && (
+                    <select
+                      value={activePlanFilePath || ""}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val) {
+                          setActivePlanFilePath(val);
+                          if (files[val]) {
+                            const parsed = parsePlanStructure(files[val]);
+                            if (parsed.length > 0) setPlanTasks(parsed);
+                          }
+                        }
+                      }}
+                      className="bg-muted text-foreground text-[10px] rounded px-1 py-0.5 border border-border/60 outline-none max-w-[120px]"
+                    >
+                      <option value="">(Create New)</option>
+                      {Object.keys(files || {})
+                        .filter(f => (planFolder ? f.startsWith(planFolder) : f.includes(".yuvro-developer/plan/")) && f.endsWith(".md"))
+                        .map(f => (
+                          <option key={f} value={f}>
+                            {f.split("/").pop()}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Input box above mode and model selection */}
             <div className="relative flex items-center">
               {/* @ File Tag Suggestions Autocomplete */}
@@ -2125,14 +2399,26 @@ Never output fragmented individual lines or disjoint blocks for the same file.
                 >
                   <Mic size={13} />
                 </button>
-                <button
-                  onClick={() => send()}
-                  disabled={!input.trim() || isLoading}
-                  className="p-1.5 rounded-lg bg-[#f7931e] text-white disabled:opacity-40 hover:bg-[#e5820f] active:bg-[#d6750d] transition-colors cursor-pointer shadow-xs"
-                  title="Send message"
-                >
-                  <ArrowLeft size={13} className="rotate-180" />
-                </button>
+                {isLoading ? (
+                  <button
+                    type="button"
+                    onClick={stopGeneration}
+                    className="p-1.5 rounded-lg bg-red-500/15 text-red-500 hover:bg-red-500/25 border border-red-500/30 transition-colors cursor-pointer shadow-xs flex items-center justify-center"
+                    title="Stop generating"
+                  >
+                    <Square size={12} className="fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => send()}
+                    disabled={!input.trim()}
+                    className="p-1.5 rounded-lg bg-[#f7931e] text-white disabled:opacity-40 hover:bg-[#e5820f] active:bg-[#d6750d] transition-colors cursor-pointer shadow-xs"
+                    title="Send message"
+                  >
+                    <ArrowLeft size={13} className="rotate-180" />
+                  </button>
+                )}
               </div>
             </div>
 

@@ -60,8 +60,10 @@ import {
   Folder,
   FolderOpen,
   FilePlus,
-  FolderPlus
-,
+  FolderPlus,
+  FolderKanban,
+  Trash2,
+  Plus,
   Eye,
   Wand2,
   Code2,
@@ -123,8 +125,17 @@ type Tab = "hld" | "sequence" | "schema" | "api";
 type Notes = Partial<Record<Tab, string>>;
 const LS = "yuvro-sds-v2";
 
-type Design = { nodes: SDNode[]; edges: SDEdge[]; seq: string; schema: string; apis: ApiEndpoint[]; notes: Notes };
-const EMPTY: Design = { nodes: [], edges: [], seq: "", schema: "", apis: [], notes: {} };
+type Design = {
+  nodes: SDNode[];
+  edges: SDEdge[];
+  seq: string;
+  schema: string;
+  apis: ApiEndpoint[];
+  notes: Notes;
+  plans?: Record<string, string>;
+  customFiles?: Record<string, string>;
+};
+const EMPTY: Design = { nodes: [], edges: [], seq: "", schema: "", apis: [], notes: {}, plans: {}, customFiles: {} };
 const api = (id: string, method: string, path: string, summary: string, request: unknown, status: string, response: unknown): ApiEndpoint =>
   ({ id, method, path, summary, request: request == null ? "" : JSON.stringify(request, null, 2), status, response: response == null ? "" : JSON.stringify(response, null, 2) });
 
@@ -179,7 +190,7 @@ function loadState(key: string) {
 
 function saveState(key: string, data: any) {
   if (typeof window === "undefined") return;
-  try { localStorage.setItem(key, JSON.stringify(data)); } catch {}
+  try { localStorage.setItem(key, JSON.stringify(data)); } catch { }
 }
 
 // ---------- DBML -> mermaid erDiagram ----------
@@ -460,8 +471,8 @@ function ExamplesDialog({ tab, scenario, subject, onClose, onUseTab, onLoadAll }
           <div className="min-h-0 bg-background flex flex-col">
             {tab === "hld" ? <DiagramBoard key={src} nodes={d.nodes} edges={d.edges} readOnly />
               : tab === "schema" ? <ErdBoard key={src} src={d.schema} />
-              : tab === "api" ? <ApiDocs apis={d.apis} />
-              : <MermaidView code={d.seq} />}
+                : tab === "api" ? <ApiDocs apis={d.apis} />
+                  : <MermaidView code={d.seq} />}
           </div>
           {d.notes[tab] && <div className="max-h-40 overflow-auto border-t bg-card p-3 md:col-span-2"><div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Solution notes</div><MarkdownPreview src={d.notes[tab]!} /></div>}
         </div>
@@ -667,7 +678,7 @@ export function SystemDesignStudio({
         getLab(slug).then((l) => {
           if (l?.title) setRealLabTitle(l.title);
           if (l?.id) setRealLabId(String(l.id));
-        }).catch(() => {});
+        }).catch(() => { });
       });
     }
   }, [slug, lab, isPureStudio]);
@@ -692,7 +703,7 @@ export function SystemDesignStudio({
         });
         if (match) setUserEnrollment(match);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -768,7 +779,7 @@ export function SystemDesignStudio({
     ) {
       try {
         localStorage.removeItem(storageKey);
-      } catch {}
+      } catch { }
       return null;
     }
     return s;
@@ -845,7 +856,7 @@ export function SystemDesignStudio({
         const next = prev + 1;
         try {
           localStorage.setItem(`elapsed_${ticketId}`, String(next));
-        } catch {}
+        } catch { }
         return next;
       });
     }, 1000);
@@ -864,7 +875,7 @@ export function SystemDesignStudio({
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({
     ".yuvro-developer": true,
     ".yuvro-developer/plan": true,
-    ".yuvro-developer/plan/hld": true,
+    ".yuvro-developer/plan/high-level-design": true,
     ".yuvro-developer/plan/sequence-diagram": true,
     ".yuvro-developer/plan/db-schema": true,
     ".yuvro-developer/plan/rest-api": true,
@@ -882,27 +893,215 @@ export function SystemDesignStudio({
   const [isBottomPanelOpen, setIsBottomPanelOpen] = useState(true);
   const [selectedElement, setSelectedElement] = useState<Sel>(null);
   const [showClearBoardDialog, setShowClearBoardDialog] = useState(false);
-  const [planContent, setPlanContent] = useState<string>(() => {
-    return `# Implementation Plan: System Design Architecture
-
-## Tasks & Subtasks
-
-- [ ] Task 1: High Level Architecture (HLD)
-  - [ ] 1.1 Add client, load balancer, and API gateway nodes
-  - [ ] 1.2 Add backend microservices, database, cache, and messaging queue
-- [ ] Task 2: Sequence Diagrams
-  - [ ] 2.1 Map end-to-end user request flow and authentication
-  - [ ] 2.2 Define asynchronous background events and fallback paths
-- [ ] Task 3: Database Schema (DBML)
-  - [ ] 3.1 Design relational/document tables with primary and foreign keys
-  - [ ] 3.2 Define indexes, relationships and constraints
-- [ ] Task 4: REST API Endpoints
-  - [ ] 4.1 Define REST endpoints with request and response payloads
-`;
-  });
+  const [planContent, setPlanContent] = useState<string>("");
   const [taskStatuses, setTaskStatuses] = useState<Record<string, { status: "idle" | "running" | "completed" | "error"; sessionId?: string }>>({});
   const [pendingTaskExecution, setPendingTaskExecution] = useState<{ task: PlanTask; subtask?: any; ts: number } | null>(null);
   const [requestedMentorMode, setRequestedMentorMode] = useState<any>(null);
+  const [activeSessionId, setActiveSessionId] = useState<any>(null);
+
+  // System Design Studio Project Management
+  const SD_PROJECTS_STORAGE_KEY = "yuvro_system_design_studio_projects";
+  const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
+  const [projectModalTab, setProjectModalTab] = useState<"new" | "existing" | "git">("new");
+  const [newProjectName, setNewProjectName] = useState("");
+  const [gitStudioRepoUrl, setGitStudioRepoUrl] = useState("");
+  const [gitStudioBranch, setGitStudioBranch] = useState("main");
+  const [projectError, setProjectError] = useState("");
+  const [savedProjects, setSavedProjects] = useState<Array<{
+    id: string;
+    name: string;
+    createdAt: string;
+    updatedAt: string;
+    design: Design;
+    notes: Record<string, string>;
+  }>>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(SD_PROJECTS_STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch { }
+    }
+    return [];
+  });
+  const [currentProjectId, setCurrentProjectId] = useState<string | null>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("yuvro_current_sd_project_id") || null;
+    }
+    return null;
+  });
+
+  const currentProjectName = useMemo(() => {
+    if (currentProjectId) {
+      const match = savedProjects.find((p) => p.id === currentProjectId);
+      if (match?.name) return match.name;
+    }
+    if (taskTitle && taskTitle !== "Design System Design") return taskTitle;
+    return "project";
+  }, [currentProjectId, savedProjects, taskTitle]);
+
+  const handleCreateNewStudioProject = () => {
+    const trimmed = newProjectName.trim();
+    if (!trimmed) {
+      setProjectError("Project name is required.");
+      return;
+    }
+    setProjectError("");
+    const projId = `sd_proj_${Date.now()}`;
+    const newProj = {
+      id: projId,
+      name: trimmed,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      design: { nodes: [], edges: [], seq: "", schema: "", apis: [], notes: {} },
+      notes: {},
+    };
+
+    setSavedProjects((prev) => {
+      const next = [newProj, ...prev];
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
+          localStorage.setItem("yuvro_current_sd_project_id", projId);
+        } catch { }
+      }
+      return next;
+    });
+
+    setCurrentProjectId(projId);
+    setNodes([]);
+    setEdges([]);
+    setSeq("");
+    setSchema("");
+    setApis([]);
+    setNotes({});
+    setPlanContent("");
+    setSessionPlanFiles({
+      ".yuvro-developer/plan/high-level-design/1_plan_initial.md": "",
+      ".yuvro-developer/plan/sequence-diagram/1_plan_initial.md": "",
+      ".yuvro-developer/plan/db-schema/1_plan_initial.md": "",
+      ".yuvro-developer/plan/rest-api/1_plan_initial.md": "",
+    });
+    setCustomFiles({});
+    setIsProjectModalOpen(false);
+    setNewProjectName("");
+    toast.success(`Created project "${trimmed}"`);
+  };
+
+  const handleCreateGitStudioProject = () => {
+    const trimmedUrl = gitStudioRepoUrl.trim();
+    if (!trimmedUrl) {
+      setProjectError("Git repository URL is required.");
+      return;
+    }
+    setProjectError("");
+    const inferredName = trimmedUrl.split("/").pop()?.replace(/\.git$/, "") || "git_architecture";
+    const projId = `sd_git_${Date.now()}`;
+    const newProj = {
+      id: projId,
+      name: inferredName,
+      gitUrl: trimmedUrl,
+      branch: gitStudioBranch || "main",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      design: { nodes: [], edges: [], seq: "", schema: "", apis: [], notes: {} },
+      notes: {},
+    };
+
+    setSavedProjects((prev) => {
+      const next = [newProj, ...prev];
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
+          localStorage.setItem("yuvro_current_sd_project_id", projId);
+        } catch { }
+      }
+      return next;
+    });
+
+    setCurrentProjectId(projId);
+    setNodes([]);
+    setEdges([]);
+    setSeq("");
+    setSchema("");
+    setApis([]);
+    setNotes({});
+    setPlanContent("");
+    setSessionPlanFiles({
+      ".yuvro-developer/plan/high-level-design/1_plan_initial.md": "",
+      ".yuvro-developer/plan/sequence-diagram/1_plan_initial.md": "",
+      ".yuvro-developer/plan/db-schema/1_plan_initial.md": "",
+      ".yuvro-developer/plan/rest-api/1_plan_initial.md": "",
+    });
+    setCustomFiles({});
+    setIsProjectModalOpen(false);
+    setGitStudioRepoUrl("");
+    toast.success(`Initialized Git project "${inferredName}" from ${trimmedUrl}`);
+  };
+
+  const handleOpenStudioProject = (proj: any) => {
+    setCurrentProjectId(proj.id);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("yuvro_current_sd_project_id", proj.id);
+      } catch { }
+    }
+    if (proj.design) {
+      setNodes(proj.design.nodes || []);
+      setEdges(proj.design.edges || []);
+      setSeq(proj.design.seq || "");
+      setSchema(proj.design.schema || "");
+      setApis(proj.design.apis || []);
+      const initialPlans: Record<string, string> = {
+        ".yuvro-developer/plan/high-level-design/1_plan_initial.md": "",
+        ".yuvro-developer/plan/sequence-diagram/1_plan_initial.md": "",
+        ".yuvro-developer/plan/db-schema/1_plan_initial.md": "",
+        ".yuvro-developer/plan/rest-api/1_plan_initial.md": "",
+      };
+      if (proj.design.plans && typeof proj.design.plans === "object") {
+        const migratedPlans: Record<string, string> = {};
+        for (const [k, v] of Object.entries(proj.design.plans as Record<string, string>)) {
+          const newKey = k.replace(/^\.yuvro-developer\/plan\/hld\b/, ".yuvro-developer/plan/high-level-design");
+          migratedPlans[newKey] = v;
+        }
+        setSessionPlanFiles({ ...initialPlans, ...migratedPlans });
+      } else {
+        setSessionPlanFiles(initialPlans);
+      }
+      setCustomFiles(proj.design.customFiles || {});
+    }
+    if (proj.notes) setNotes(proj.notes);
+    setIsProjectModalOpen(false);
+    toast.success(`Loaded project "${proj.name}"`);
+  };
+
+  const handleDeleteStudioProject = (projId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSavedProjects((prev) => {
+      const next = prev.filter((p) => p.id !== projId);
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
+        } catch { }
+      }
+      return next;
+    });
+    if (currentProjectId === projId) {
+      setCurrentProjectId(null);
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.removeItem("yuvro_current_sd_project_id");
+        } catch { }
+      }
+    }
+  };
+
+  const handleViewSession = (sessionId: string | null, title?: string) => {
+    if (sessionId) {
+      setActiveSessionId({ id: sessionId, title, ts: Date.now() });
+      setShowAiMentor(true);
+      setRequestedMentorMode("agent");
+    }
+  };
 
   const selNode = selectedElement?.type === "node" ? nodes.find((n) => n.id === selectedElement.id) : undefined;
   const selEdge = selectedElement?.type === "edge" ? edges.find((e) => e.id === selectedElement.id) : undefined;
@@ -917,9 +1116,9 @@ export function SystemDesignStudio({
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
+      document.documentElement.requestFullscreen().catch(() => { });
     } else if (document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
+      document.exitFullscreen().catch(() => { });
     }
   };
 
@@ -941,26 +1140,38 @@ export function SystemDesignStudio({
 
   // Subfolder mapping for system design plans
   const planFolderForTab = useMemo(() => {
-    if (tab === "hld") return ".yuvro-developer/plan/hld";
+    if (tab === "hld") return ".yuvro-developer/plan/high-level-design";
     if (tab === "sequence") return ".yuvro-developer/plan/sequence-diagram";
     if (tab === "schema") return ".yuvro-developer/plan/db-schema";
     return ".yuvro-developer/plan/rest-api";
   }, [tab]);
 
   // Keep track of plan files and custom files in memory
-  const [customFiles, setCustomFiles] = useState<Record<string, string>>({});
+  const [customFiles, setCustomFiles] = useState<Record<string, string>>(() => {
+    return (saved?.customFiles as Record<string, string>) || {};
+  });
   const [sessionPlanFiles, setSessionPlanFiles] = useState<Record<string, string>>(() => {
-    return {
-      ".yuvro-developer/plan/hld/plan-hld.md": planContent,
-      ".yuvro-developer/plan/sequence-diagram/plan-sequence.md": `# Sequence Diagram Plan\n- [ ] 2.1 Map end-to-end user request flow\n- [ ] 2.2 Define cache hit vs cache miss redirect`,
-      ".yuvro-developer/plan/db-schema/plan-schema.md": `# Database Schema Plan\n- [ ] 3.1 Design urls and users tables in DBML\n- [ ] 3.2 Define indexes and foreign keys`,
-      ".yuvro-developer/plan/rest-api/plan-api.md": `# REST API Plan\n- [ ] 4.1 Define POST /urls and GET /{code} endpoints\n- [ ] 4.2 Document request & response JSON schemas`,
+    const initialPlans: Record<string, string> = {
+      ".yuvro-developer/plan/high-level-design/1_plan_initial.md": "",
+      ".yuvro-developer/plan/sequence-diagram/1_plan_initial.md": "",
+      ".yuvro-developer/plan/db-schema/1_plan_initial.md": "",
+      ".yuvro-developer/plan/rest-api/1_plan_initial.md": "",
     };
+    if (saved?.plans && typeof saved.plans === "object") {
+      // Migrate legacy .yuvro-developer/plan/hld/... to .yuvro-developer/plan/high-level-design/... if present
+      const migratedPlans: Record<string, string> = {};
+      for (const [k, v] of Object.entries(saved.plans)) {
+        const newKey = k.replace(/^\.yuvro-developer\/plan\/hld\b/, ".yuvro-developer/plan/high-level-design");
+        migratedPlans[newKey] = v;
+      }
+      return { ...initialPlans, ...migratedPlans };
+    }
+    return initialPlans;
   });
 
   // State for file viewer/editor in System Design Studio
   const [activeStudioFile, setActiveStudioFile] = useState<string | null>(null);
-  const [activeSelectedPlanPath, setActiveSelectedPlanPath] = useState<string>(".yuvro-developer/plan/hld/plan-hld.md");
+  const [activeSelectedPlanPath, setActiveSelectedPlanPath] = useState<string>(".yuvro-developer/plan/high-level-design/1_plan_initial.md");
   const [fileViewMode, setFileViewMode] = useState<"raw" | "preview">("preview");
   const [designFileMode, setDesignFileMode] = useState<Record<string, "design" | "raw">>({});
   const [openStudioTabs, setOpenStudioTabs] = useState<string[]>([]);
@@ -970,7 +1181,7 @@ export function SystemDesignStudio({
     "__root__": true,
     ".yuvro-developer": true,
     ".yuvro-developer/plan": true,
-    ".yuvro-developer/plan/hld": true,
+    ".yuvro-developer/plan/high-level-design": true,
     ".yuvro-developer/plan/sequence-diagram": true,
     ".yuvro-developer/plan/db-schema": true,
     ".yuvro-developer/plan/rest-api": true,
@@ -995,66 +1206,217 @@ export function SystemDesignStudio({
     return tab === "hld"
       ? "high_level_design.json"
       : tab === "sequence"
-      ? "sequence_diagram.mmd"
-      : tab === "schema"
-      ? "db_schema.dbml"
-      : "rest_api.json";
+        ? "sequence_diagram.mmd"
+        : tab === "schema"
+          ? "db_schema.dbml"
+          : "rest_api.json";
   }, [tab]);
+
+  const cleanJsonString = (raw: string): string => {
+    let s = raw.trim();
+
+    // If newlines were escaped (e.g. from JSON serialization or literal \n in stream)
+    if (s.includes("\\n") && !s.includes("\n")) {
+      s = s.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n").replace(/\\t/g, "\t");
+    }
+
+    // If diff markers are present (e.g. from Ask mode or Bug Fix mode SEARCH/REPLACE)
+    if (s.includes("<<<<<<<") && s.includes("=======") && s.includes(">>>>>>>")) {
+      const replaceMatch = /={3,7}[^\n]*\n([\s\S]*?)\n>{3,7}/.exec(s);
+      if (replaceMatch && replaceMatch[1]) {
+        s = replaceMatch[1].trim();
+      }
+    }
+
+    // Strip markdown code fences if wrapped (support headers like ```json file="high_level_design.json")
+    if (s.startsWith("```")) {
+      s = s.replace(/^```[^\n]*\n?/, "").replace(/\n?```\s*$/, "").trim();
+    } else if (s.includes("```")) {
+      const fenceMatch = /```(?:[a-zA-Z0-9_-]+)?(?:[^\n]*)\n([\s\S]*?)```/.exec(s);
+      if (fenceMatch && fenceMatch[1]) {
+        s = fenceMatch[1].trim();
+      }
+    }
+
+    // Remove JS / C-style comments while preserving strings
+    s = s.replace(/"(?:[^"\\]|\\.)*"|(\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)/g, (m, g) => (g ? "" : m));
+
+    // Remove ellipsis placeholders e.g. "..." or ...
+    s = s.replace(/,\s*\.\.\.\s*([}\]])/g, "$1").replace(/\.\.\./g, "");
+
+    // Quote unquoted object keys (e.g. { nodes: ... or , id: ...)
+    s = s.replace(/([{,]\s*)([a-zA-Z0-9_$]+)\s*:/g, '$1"$2":');
+
+    // Replace single quotes with double quotes for valid JSON
+    s = s.replace(/'([^'\\]*(?:\\.[^'\\]*)*)'/g, '"$1"');
+
+    // Remove trailing commas before closing brackets or braces
+    s = s.replace(/,\s*([}\]])/g, "$1");
+
+    // Fix missing commas between JSON objects in arrays: } \n { => }, \n {
+    s = s.replace(/}\s*(\r?\n\s*){/g, "},$1{");
+
+    // Fix missing commas between JSON arrays: ] \n [ => ], \n [
+    s = s.replace(/]\s*(\r?\n\s*)\[/g, "],$1[");
+
+    return s.trim();
+  };
+
+  const parseJsonSafely = (raw: string): any => {
+    // Attempt 1: Direct JSON parse
+    try {
+      return JSON.parse(raw.trim());
+    } catch {}
+
+    // Attempt 2: Cleaned JSON string parse
+    let cleaned = cleanJsonString(raw);
+    try {
+      return JSON.parse(cleaned);
+    } catch {
+      // Fallback 1: Extract the balanced outermost object or array
+      const firstBrace = cleaned.search(/[{\[]/);
+      if (firstBrace !== -1) {
+        const isArray = cleaned[firstBrace] === "[";
+        const closeChar = isArray ? "]" : "}";
+        const lastBrace = cleaned.lastIndexOf(closeChar);
+        if (lastBrace > firstBrace) {
+          const sub = cleaned.slice(firstBrace, lastBrace + 1);
+          try {
+            return JSON.parse(sub);
+          } catch {
+            // Apply comma fix to sub
+            const fixedSub = sub.replace(/}\s*(\r?\n\s*){/g, "},$1{").replace(/,\s*([}\]])/g, "$1");
+            return JSON.parse(fixedSub);
+          }
+        }
+      }
+      throw new Error("Unable to parse valid JSON structure from output");
+    }
+  };
 
   const handleApplyMentorCode = (code: string, targetFile?: string) => {
     let file = targetFile || activeDesignFile;
     const cleanCode = code.trim();
 
     // Auto-detect artifact type if targetFile is generic or unknown
-    if (!targetFile || file.endsWith(".txt") || !file.includes(".")) {
-      if (cleanCode.startsWith("sequenceDiagram")) {
+    if (!targetFile || file.endsWith(".txt") || !file.includes(".") || file.includes("file_")) {
+      if (cleanCode.startsWith("sequenceDiagram") || cleanCode.includes("sequenceDiagram")) {
         file = "sequence_diagram.mmd";
       } else if (cleanCode.includes("Table ") || cleanCode.includes("Ref:")) {
         file = "db_schema.dbml";
-      } else if (cleanCode.startsWith("{") || cleanCode.startsWith("[")) {
-        if (cleanCode.includes('"nodes"') || cleanCode.includes('"edges"')) {
-          file = "high_level_design.json";
-        } else if (cleanCode.includes('"method"') || cleanCode.includes('"path"')) {
-          file = "rest_api.json";
-        }
+      } else if (cleanCode.includes('"nodes"') || cleanCode.includes('"edges"')) {
+        file = "high_level_design.json";
+      } else if (cleanCode.includes('"method"') || cleanCode.includes('"path"') || cleanCode.includes('"endpoints"')) {
+        file = "rest_api.json";
+      } else if (activeDesignFile) {
+        file = activeDesignFile;
       }
     }
 
     try {
-      if (file.endsWith("high_level_design.json") || file.endsWith("architecture.json") || file.includes("architecture") || file.includes("hld")) {
-        let parsed = JSON.parse(cleanCode);
+      if (
+        file.endsWith("high_level_design.json") ||
+        file.endsWith("architecture.json") ||
+        file.includes("architecture") ||
+        file.includes("hld") ||
+        (!file.includes(".") && tab === "hld")
+      ) {
+        let parsed = parseJsonSafely(cleanCode);
         if (parsed.tabs?.hld) parsed = parsed.tabs.hld;
         if (parsed.architecture) parsed = parsed.architecture;
+        if (parsed.design) parsed = parsed.design;
+        if (parsed.hld) parsed = parsed.hld;
 
-        if (Array.isArray(parsed.nodes) || Array.isArray(parsed.edges)) {
-          if (Array.isArray(parsed.nodes)) setNodes(parsed.nodes);
-          if (Array.isArray(parsed.edges)) setEdges(parsed.edges);
+        const rawNodes = Array.isArray(parsed.nodes) ? parsed.nodes : Array.isArray(parsed) ? parsed : [];
+        const rawEdges = Array.isArray(parsed.edges) ? parsed.edges : [];
+
+        if (rawNodes.length > 0 || rawEdges.length > 0) {
+          // Normalize nodes to guarantee valid SDNode objects with id, kind, label, icon, x, y
+          const normalizedNodes: SDNode[] = rawNodes.map((item: any, idx: number) => {
+            const id = String(item.id || `node-${idx + 1}`);
+            const label = String(item.label || item.name || item.title || `Component ${idx + 1}`);
+            const kind = String(item.kind || item.type || label.toLowerCase());
+            const icon = String(item.icon || "⚙️");
+            const tag = item.tag ? String(item.tag) : undefined;
+            const x = typeof item.x === "number" && !isNaN(item.x) ? item.x : 100 + (idx % 4) * 220;
+            const y = typeof item.y === "number" && !isNaN(item.y) ? item.y : 120 + Math.floor(idx / 4) * 140;
+            return { id, kind, label, icon, tag, x, y };
+          });
+
+          // Normalize edges to guarantee valid SDEdge objects with id, from, to, label
+          const normalizedEdges: SDEdge[] = rawEdges.map((item: any, idx: number) => {
+            const from = String(item.from || item.source || "");
+            const to = String(item.to || item.target || "");
+            const id = String(item.id || `${from}-${to}` || `edge-${idx + 1}`);
+            const label = item.label ? String(item.label) : undefined;
+            return { id, from, to, label };
+          });
+
+          setNodes(normalizedNodes);
+          setEdges(normalizedEdges);
           setTab("hld");
-          toast.success(`Applied HLD Architecture changes (${parsed.nodes?.length || 0} nodes, ${parsed.edges?.length || 0} edges)`);
-        } else if (Array.isArray(parsed)) {
-          // If array of nodes was returned directly
-          setNodes(parsed);
-          setTab("hld");
-          toast.success(`Applied HLD Architecture changes (${parsed.length} nodes)`);
+          toast.success(`Applied HLD Architecture (${normalizedNodes.length} nodes, ${normalizedEdges.length} connections)`);
+        } else {
+          toast.warning("No nodes or edges found in HLD response");
         }
-      } else if (file.endsWith("sequence_diagram.mmd") || file.endsWith("sequence.mmd") || file.endsWith(".mmd") || file.includes("sequence")) {
-        setSeq(cleanCode);
+      } else if (
+        file.endsWith("sequence_diagram.mmd") ||
+        file.endsWith("sequence.mmd") ||
+        file.endsWith(".mmd") ||
+        file.includes("sequence") ||
+        cleanCode.includes("sequenceDiagram")
+      ) {
+        let seqText = cleanCode;
+        if (seqText.startsWith("```")) {
+          seqText = seqText.replace(/^```[a-zA-Z0-9_-]*\n?/, "").replace(/\n?```$/, "").trim();
+        }
+        setSeq(seqText);
         setTab("sequence");
         toast.success("Applied Sequence Diagram changes");
-      } else if (file.endsWith("db_schema.dbml") || file.endsWith("schema.dbml") || file.endsWith(".dbml") || file.includes("schema")) {
-        setSchema(cleanCode);
+      } else if (
+        file.endsWith("db_schema.dbml") ||
+        file.endsWith("schema.dbml") ||
+        file.endsWith(".dbml") ||
+        file.includes("schema") ||
+        cleanCode.includes("Table ")
+      ) {
+        let dbmlText = cleanCode;
+        if (dbmlText.startsWith("```")) {
+          dbmlText = dbmlText.replace(/^```[a-zA-Z0-9_-]*\n?/, "").replace(/\n?```$/, "").trim();
+        }
+        setSchema(dbmlText);
         setTab("schema");
         toast.success("Applied DBML Schema changes");
-      } else if (file.endsWith("rest_api.json") || file.endsWith("apis.json") || file.endsWith("api.json") || file.includes("api")) {
-        let parsed = JSON.parse(cleanCode);
+      } else if (
+        file.endsWith("rest_api.json") ||
+        file.endsWith("apis.json") ||
+        file.endsWith("api.json") ||
+        file.includes("api") ||
+        (!file.includes(".") && tab === "api")
+      ) {
+        let parsed = parseJsonSafely(cleanCode);
         if (parsed.tabs?.api?.endpoints) parsed = parsed.tabs.api.endpoints;
         if (parsed.endpoints) parsed = parsed.endpoints;
         if (parsed.apis) parsed = parsed.apis;
+        if (parsed.api_endpoints) parsed = parsed.api_endpoints;
 
-        if (Array.isArray(parsed)) {
-          setApis(parsed);
+        const endpointsArray = Array.isArray(parsed) ? parsed : [];
+        if (endpointsArray.length > 0) {
+          const normalizedApis: ApiEndpoint[] = endpointsArray.map((item: any, idx: number) => ({
+            id: String(item.id || `api-${idx + 1}`),
+            method: String(item.method || "GET").toUpperCase(),
+            path: String(item.path || "/api/v1"),
+            summary: item.summary ? String(item.summary) : undefined,
+            request: typeof item.request === "object" ? JSON.stringify(item.request, null, 2) : (item.request ? String(item.request) : ""),
+            status: item.status ? String(item.status) : "200 OK",
+            response: typeof item.response === "object" ? JSON.stringify(item.response, null, 2) : (item.response ? String(item.response) : ""),
+          }));
+
+          setApis(normalizedApis);
           setTab("api");
-          toast.success(`Applied REST API changes (${parsed.length} endpoints)`);
+          toast.success(`Applied REST API changes (${normalizedApis.length} endpoints)`);
+        } else {
+          toast.warning("No REST API endpoints found in response");
         }
       } else if (file.includes("plan") || file.endsWith(".md")) {
         setPlanContent(cleanCode);
@@ -1071,7 +1433,7 @@ export function SystemDesignStudio({
     }
   };
 
-    const handleFormatStudioFile = (path: string) => {
+  const handleFormatStudioFile = (path: string) => {
     const content = designFiles[path];
     if (content == null) return;
     try {
@@ -1154,12 +1516,6 @@ export function SystemDesignStudio({
   };
 
   const handleDeleteStudioFile = (path: string) => {
-    // Prevent deleting default core files
-    const coreFiles = ["high_level_design.json", "sequence_diagram.mmd", "db_schema.dbml", "rest_api.json"];
-    if (coreFiles.includes(path)) {
-      toast.error("Default core system design files cannot be deleted");
-      return;
-    }
     if (path.startsWith(".yuvro-developer/plan/")) {
       setSessionPlanFiles((prev) => {
         const { [path]: _, ...rest } = prev;
@@ -1170,6 +1526,17 @@ export function SystemDesignStudio({
         const { [path]: _, ...rest } = prev;
         return rest;
       });
+    }
+    // Also reset if it's one of the core tab files
+    if (path === "high_level_design.json") {
+      setNodes([]);
+      setEdges([]);
+    } else if (path === "sequence_diagram.mmd") {
+      setSeq("");
+    } else if (path === "db_schema.dbml") {
+      setSchema("");
+    } else if (path === "rest_api.json") {
+      setApis([]);
     }
     handleCloseStudioTab(path);
     toast.success(`Deleted: ${path}`);
@@ -1189,7 +1556,7 @@ export function SystemDesignStudio({
         const parsed = JSON.parse(newContent);
         if (Array.isArray(parsed.nodes)) setNodes(parsed.nodes);
         if (Array.isArray(parsed.edges)) setEdges(parsed.edges);
-      } catch {}
+      } catch { }
     } else if (path === "sequence_diagram.mmd") {
       setSeq(newContent);
     } else if (path === "db_schema.dbml") {
@@ -1198,7 +1565,7 @@ export function SystemDesignStudio({
       try {
         const parsed = JSON.parse(newContent);
         if (Array.isArray(parsed)) setApis(parsed);
-      } catch {}
+      } catch { }
     } else if (path.startsWith(".yuvro-developer/plan/")) {
       setSessionPlanFiles((prev) => ({ ...prev, [path]: newContent }));
       if (path === planFolderForTab + "/" + Object.keys(sessionPlanFiles).find(k => k.startsWith(planFolderForTab))) {
@@ -1218,6 +1585,7 @@ export function SystemDesignStudio({
   const handleSaveFile = (filePath: string, content: string) => {
     setSessionPlanFiles((prev) => ({ ...prev, [filePath]: content }));
     if (filePath.includes("plan") || filePath.endsWith(".md")) {
+      setActiveSelectedPlanPath(filePath);
       setPlanContent(content);
     }
   };
@@ -1467,6 +1835,12 @@ export function SystemDesignStudio({
         if (res.github_repo_url && !userEnrollment) {
           setUserEnrollment({ github_repo_url: res.github_repo_url, github_repo_name: res.github_repo_name });
         }
+        // Mark code as pushed in local storage
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem(`${storageKey}:pushed_to_git`, new Date().toISOString());
+          } catch { }
+        }
         setIsCommitDialogOpen(false);
         setCommitMessage("");
       } else {
@@ -1510,7 +1884,7 @@ export function SystemDesignStudio({
             } else if (parsed && (parsed.tasks || typeof parsed.percentage === "number")) {
               setEvaluation(convertResultToReport(parsed, evaluationContext));
             }
-          } catch {}
+          } catch { }
         }
 
         // ONLY load user_design if the user previously worked and saved their own work
@@ -1527,6 +1901,17 @@ export function SystemDesignStudio({
           if (typeof res.user_design.schema === "string") setSchema(res.user_design.schema);
           if (Array.isArray(res.user_design.apis)) setApis(res.user_design.apis);
           if (res.user_design.notes && typeof res.user_design.notes === "object") setNotes(res.user_design.notes);
+          if (res.user_design.plans && typeof res.user_design.plans === "object") {
+            const migratedPlans: Record<string, string> = {};
+            for (const [k, v] of Object.entries(res.user_design.plans as Record<string, string>)) {
+              const newKey = k.replace(/^\.yuvro-developer\/plan\/hld\b/, ".yuvro-developer/plan/high-level-design");
+              migratedPlans[newKey] = v;
+            }
+            setSessionPlanFiles((prev) => ({ ...prev, ...migratedPlans }));
+          }
+          if (res.user_design.customFiles && typeof res.user_design.customFiles === "object") {
+            setCustomFiles((prev) => ({ ...prev, ...res.user_design.customFiles }));
+          }
         } else if (res.starter_design && (res.starter_design.nodes?.length || res.starter_design.seq)) {
           // If the problem provides starter boilerplate
           if (Array.isArray(res.starter_design.nodes)) setNodes(res.starter_design.nodes);
@@ -1559,8 +1944,23 @@ export function SystemDesignStudio({
   useEffect(() => {
     if (!hasInitialized) return;
     const t = setTimeout(() => {
-      const designPayload = { nodes, edges, seq, schema, apis, notes };
+      const designPayload = { nodes, edges, seq, schema, apis, notes, plans: sessionPlanFiles, customFiles };
       localStorage.setItem(storageKey, JSON.stringify(designPayload));
+
+      // Also persist to current saved project if one is selected
+      if (currentProjectId) {
+        setSavedProjects((prev) => {
+          const next = prev.map((p) =>
+            p.id === currentProjectId
+              ? { ...p, updatedAt: new Date().toISOString(), design: designPayload, notes }
+              : p
+          );
+          try {
+            localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
+          } catch { }
+          return next;
+        });
+      }
 
       if (ticketId) {
         restApiAuthUtil
@@ -1573,11 +1973,11 @@ export function SystemDesignStudio({
             const timeFormatted = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             setSavedAt(timeFormatted);
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     }, 1200);
     return () => clearTimeout(t);
-  }, [nodes, edges, seq, schema, apis, notes, storageKey, ticketId, hasInitialized]);
+  }, [nodes, edges, seq, schema, apis, notes, sessionPlanFiles, customFiles, storageKey, ticketId, hasInitialized, currentProjectId]);
 
   const apply = (d: Design) => { setNodes(d.nodes); setEdges(d.edges); setSeq(d.seq); setSchema(d.schema); setApis(d.apis); setNotes(d.notes); };
   const useTab = (d: Design) => {
@@ -1750,11 +2150,11 @@ export function SystemDesignStudio({
             ? { ...notes, ...raw.notes }
             : typeof raw.tabs === "object" && raw.tabs !== null
               ? {
-                  hld: raw.tabs.hld?.notes || notes.hld || "",
-                  sequence: raw.tabs.sequence?.notes || notes.sequence || "",
-                  schema: raw.tabs.schema?.notes || notes.schema || "",
-                  api: raw.tabs.api?.notes || notes.api || "",
-                }
+                hld: raw.tabs.hld?.notes || notes.hld || "",
+                sequence: raw.tabs.sequence?.notes || notes.sequence || "",
+                schema: raw.tabs.schema?.notes || notes.schema || "",
+                api: raw.tabs.api?.notes || notes.api || "",
+              }
               : notes;
 
         const importedDesign: Design = {
@@ -1867,7 +2267,7 @@ export function SystemDesignStudio({
       localStorage.removeItem(storageKey);
       try {
         if (ticketId) localStorage.removeItem(`elapsed_${ticketId}`);
-      } catch {}
+      } catch { }
       setElapsed(0);
       apply(EMPTY);
       setTicketStatus("backlog");
@@ -1880,7 +2280,7 @@ export function SystemDesignStudio({
             is_submitted: false,
             status: "backlog",
           })
-          .catch(() => {});
+          .catch(() => { });
       }
       setShowResetProgressDialog(false);
       invalidateStudentStats();
@@ -1904,7 +2304,7 @@ export function SystemDesignStudio({
           ...EMPTY,
           is_submitted: false,
         })
-        .catch(() => {});
+        .catch(() => { });
     }
     setShowClearWorkspaceDialog(false);
     toast.success("Workspace reset to blank canvas");
@@ -1922,76 +2322,130 @@ export function SystemDesignStudio({
     <div className={`flex flex-col bg-background ${isLandingPage ? "h-full w-full" : "h-screen"}`}>
       {/* Top Header */}
       <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2 bg-card shrink-0">
-        {isStandaloneStudio ? (
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 mr-1">
+          {isStandaloneStudio ? (
             <Link
               to="/student/dashboard"
-              className="inline-flex items-center justify-center h-8 w-8 rounded-lg border hover:bg-[#f7931e]/10 text-muted-foreground hover:text-[#f7931e] transition-colors mr-0.5"
+              className="inline-flex items-center justify-center h-8 w-8 rounded-lg border hover:bg-[#f7931e]/10 text-muted-foreground hover:text-[#f7931e] transition-colors"
               title="Back to Simulation Labs"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-sm tracking-tight text-foreground flex items-center gap-1.5">
-                <Boxes className="h-4 w-4 text-[#f7931e]" />
-                System Design Studio
-              </span>
-              
-            </div>
-          </div>
-        ) : isLandingPage ? (
-          <div className="flex items-center gap-2">
+          ) : isLandingPage ? null : isFromWeeklyTask ? (
+            <button
+              type="button"
+              onClick={() => {
+                const returnUrl = typeof window !== "undefined" ? sessionStorage.getItem("weekly_task_return_url") : null;
+                const weeklyTaskId =
+                  (typeof window !== "undefined" ? sessionStorage.getItem("weekly_task_id") : null) ||
+                  (returnUrl ? new URLSearchParams(returnUrl.split("?")[1] || "").get("id") : null) ||
+                  undefined;
+                try {
+                  sessionStorage.removeItem("from_weekly_task");
+                  sessionStorage.removeItem("weekly_task_return_url");
+                  sessionStorage.removeItem("weekly_task_id");
+                } catch { }
+                navigate({
+                  to: "/student/weekly-task",
+                  search: weeklyTaskId ? { id: weeklyTaskId } : undefined,
+                });
+              }}
+              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent"
+              title="Back to Weekly Task"
+            >
+              <ArrowLeft className="h-3 w-3" />
+              Exit
+            </button>
+          ) : (
+            <Link
+              to="/student/lab/$slug"
+              params={{ slug }}
+              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent"
+            >
+              <ArrowLeft className="h-3 w-3" />
+              Exit
+            </Link>
+          )}
+
+          <div className="flex items-center gap-1.5 border-r border-border/60 pr-2.5">
             <span className="font-bold text-sm tracking-tight text-foreground flex items-center gap-1.5">
               <Boxes className="h-4 w-4 text-[#f7931e]" />
               System Design Studio
             </span>
-            <span className="inline-flex items-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold font-mono uppercase tracking-wider">
-              Live Sandbox
-            </span>
-          </div>
-        ) : (
-          <>
-            {isFromWeeklyTask ? (
-              <button
-                type="button"
-                onClick={() => {
-                  const returnUrl = typeof window !== "undefined" ? sessionStorage.getItem("weekly_task_return_url") : null;
-                  const weeklyTaskId =
-                    (typeof window !== "undefined" ? sessionStorage.getItem("weekly_task_id") : null) ||
-                    (returnUrl ? new URLSearchParams(returnUrl.split("?")[1] || "").get("id") : null) ||
-                    undefined;
-                  try {
-                    sessionStorage.removeItem("from_weekly_task");
-                    sessionStorage.removeItem("weekly_task_return_url");
-                    sessionStorage.removeItem("weekly_task_id");
-                  } catch {}
-                  navigate({
-                    to: "/student/weekly-task",
-                    search: weeklyTaskId ? { id: weeklyTaskId } : undefined,
-                  });
-                }}
-                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent"
-                title="Back to Weekly Task"
-              >
-                <ArrowLeft className="h-3 w-3" />
-                Exit
-              </button>
-            ) : (
-              <Link
-                to="/student/lab/$slug"
-                params={{ slug }}
-                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent"
-              >
-                <ArrowLeft className="h-3 w-3" />
-                Exit
-              </Link>
-            )}
-            <div className="flex items-center gap-1.5 mr-1 border-r border-border/60 pr-2.5">
-              <span className="font-bold text-sm tracking-tight text-foreground flex items-center gap-1.5">
-                <Boxes className="h-4 w-4 text-[#f7931e]" />
-                System Design Studio
+            {isLandingPage && (
+              <span className="inline-flex items-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold font-mono uppercase tracking-wider">
+                Live Sandbox
               </span>
-            </div>
+            )}
+          </div>
+        </div>
+
+        {/* File Menu (New Project, New Git Project, Existing Projects) */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="px-2.5 py-1 rounded-md text-xs font-semibold bg-accent/60 hover:bg-accent text-foreground flex items-center gap-1.5 border border-border/80 transition-all cursor-pointer shadow-2xs mr-1"
+            >
+              <FolderPlus className="w-3.5 h-3.5 text-[#f7931e]" />
+              <span>File</span>
+              <ChevronDown className="w-3 h-3 text-muted-foreground" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuItem
+              onClick={() => {
+                setProjectModalTab("new");
+                setNewProjectName("");
+                setProjectError("");
+                setIsProjectModalOpen(true);
+              }}
+              className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
+            >
+              <FolderPlus className="w-3.5 h-3.5 text-[#f7931e]" />
+              <div className="flex flex-col">
+                <span className="font-medium">New Project</span>
+                <span className="text-[10px] text-muted-foreground">Blank architecture design</span>
+              </div>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                setProjectModalTab("git");
+                setGitStudioRepoUrl("");
+                setProjectError("");
+                setIsProjectModalOpen(true);
+              }}
+              className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
+            >
+              <Github className="w-3.5 h-3.5 text-primary" />
+              <div className="flex flex-col">
+                <span className="font-medium">New Git Project</span>
+                <span className="text-[10px] text-muted-foreground">Clone or link GitHub architecture</span>
+              </div>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => {
+                setProjectModalTab("existing");
+                setIsProjectModalOpen(true);
+              }}
+              className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
+            >
+              <FolderKanban className="w-3.5 h-3.5 text-muted-foreground" />
+              <div className="flex items-center justify-between flex-1">
+                <span>Existing Projects</span>
+                {savedProjects.length > 0 && (
+                  <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground">
+                    {savedProjects.length}
+                  </span>
+                )}
+              </div>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {!isPureStudio && (
+          <>
             <button
               onClick={() => setActiveSidebarView((v) => (v ? null : "problem"))}
               title="Toggle sidebar panel"
@@ -2030,7 +2484,7 @@ export function SystemDesignStudio({
           </>
         )}
 
-        
+
         {/* Main Navigation Tabs: High Level Design, Database Schema, Sequence Diagram, REST API */}
         <div className="flex items-center gap-1 border-l border-border/60 pl-2.5 ml-1">
           {TABS.map((t) => {
@@ -2043,24 +2497,33 @@ export function SystemDesignStudio({
                 onClick={() => {
                   setTab(t.id);
                   setActiveStudioFile(null);
-                  const defaultPlanForTab =
+
+                  const targetFolder =
                     t.id === "hld"
-                      ? ".yuvro-developer/plan/hld/plan-hld.md"
+                      ? ".yuvro-developer/plan/high-level-design"
                       : t.id === "schema"
-                      ? ".yuvro-developer/plan/db-schema/plan-schema.md"
-                      : t.id === "sequence"
-                      ? ".yuvro-developer/plan/sequence-diagram/plan-sequence.md"
-                      : ".yuvro-developer/plan/rest-api/plan-api.md";
-                  setActiveSelectedPlanPath(defaultPlanForTab);
-                  if (sessionPlanFiles[defaultPlanForTab]) {
-                    setPlanContent(sessionPlanFiles[defaultPlanForTab]);
-                  }
+                        ? ".yuvro-developer/plan/db-schema"
+                        : t.id === "sequence"
+                          ? ".yuvro-developer/plan/sequence-diagram"
+                          : ".yuvro-developer/plan/rest-api";
+
+                  // Find latest plan file for this tab if multiple exist
+                  const matchingPlans = Object.keys(sessionPlanFiles)
+                    .filter((p) => p.startsWith(targetFolder) && p.endsWith(".md"))
+                    .sort((a, b) => b.localeCompare(a));
+
+                  const targetPlanPath =
+                    matchingPlans.length > 0
+                      ? matchingPlans[0]
+                      : `${targetFolder}/1_plan_initial.md`;
+
+                  setActiveSelectedPlanPath(targetPlanPath);
+                  setPlanContent(sessionPlanFiles[targetPlanPath] || "");
                 }}
-                className={`h-7 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                  isTabActive
-                    ? "bg-[#f7931e]/15 text-[#f7931e] font-semibold border border-[#f7931e]/30 shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                }`}
+                className={`h-7 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${isTabActive
+                  ? "bg-[#f7931e]/15 text-[#f7931e] font-semibold border border-[#f7931e]/30 shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
+                  }`}
               >
                 {t.icon}
                 <span>{t.label}</span>
@@ -2068,16 +2531,15 @@ export function SystemDesignStudio({
             );
           })}
         </div>
-<div className="ml-auto flex items-center gap-1.5 text-xs">
+        <div className="ml-auto flex items-center gap-1.5 text-xs">
           {!isPureStudio && evaluation && (
             <button
               onClick={() => setIsDrawerOpen(true)}
               title="Click to view evaluation details"
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold border transition-colors ${
-                evaluation.score !== null && evaluation.score >= 70
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-                  : "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20"
-              }`}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold border transition-colors ${evaluation.score !== null && evaluation.score >= 70
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20"
+                }`}
             >
               <CheckCircle2 className="h-3 w-3" />
               Score: {evaluation.score === null ? "Pending" : `${Math.round(evaluation.score)}%`}
@@ -2222,11 +2684,10 @@ export function SystemDesignStudio({
                     setIsBottomPanelOpen(false);
                   }}
                   title="System Design only"
-                  className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${
-                    !showAiMentor && !isBottomPanelOpen
-                      ? "bg-background text-foreground shadow-2xs font-semibold"
-                      : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                  }`}
+                  className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${!showAiMentor && !isBottomPanelOpen
+                    ? "bg-background text-foreground shadow-2xs font-semibold"
+                    : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
+                    }`}
                 >
                   <Square className="h-3.5 w-3.5" />
                 </button>
@@ -2236,11 +2697,10 @@ export function SystemDesignStudio({
                     setIsBottomPanelOpen(false);
                   }}
                   title="System Design + AI Mentor"
-                  className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${
-                    showAiMentor && !isBottomPanelOpen
-                      ? "bg-background text-foreground shadow-2xs font-semibold"
-                      : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                  }`}
+                  className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${showAiMentor && !isBottomPanelOpen
+                    ? "bg-background text-foreground shadow-2xs font-semibold"
+                    : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
+                    }`}
                 >
                   <PanelRight className="h-3.5 w-3.5" />
                 </button>
@@ -2250,11 +2710,10 @@ export function SystemDesignStudio({
                     setIsBottomPanelOpen(true);
                   }}
                   title="System Design + AI Mentor + Solution Notes & Plan"
-                  className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${
-                    showAiMentor && isBottomPanelOpen
-                      ? "bg-background text-foreground shadow-2xs font-semibold"
-                      : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                  }`}
+                  className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${showAiMentor && isBottomPanelOpen
+                    ? "bg-background text-foreground shadow-2xs font-semibold"
+                    : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
+                    }`}
                 >
                   <Columns3 className="h-3.5 w-3.5" />
                 </button>
@@ -2282,674 +2741,659 @@ export function SystemDesignStudio({
         {/* Left Content Area (Activity Bar + Sidebar + Studio Canvas stacked above Bottom Panel) */}
         <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
           <div className="flex flex-1 min-h-0 overflow-hidden">
-        {/* Activity Bar (VS Code style like Vitarka IDE) */}
-        {!isLandingPage && (
-          <div className="flex w-12 flex-col items-center gap-1 border-r border-border bg-card py-2 text-muted-foreground shrink-0 z-20">
-            {!isPureStudio && (
-              <button
-                onClick={() => setActiveSidebarView((v) => (v === "problem" ? null : "problem"))}
-                title={activeSidebarView === "problem" ? "Hide Problem Statement" : "Show Problem Statement"}
-                className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${
-                  activeSidebarView === "problem" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
-                }`}
-              >
-                <BookOpen className="h-4 w-4" />
-              </button>
-            )}
-            <button
-              onClick={() => setActiveSidebarView((v) => (v === "explorer" ? null : "explorer"))}
-              title={activeSidebarView === "explorer" ? "Hide File Explorer (⌘⇧E)" : "Show File Explorer (⌘⇧E)"}
-              className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${
-                activeSidebarView === "explorer" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
-              }`}
-            >
-              <FileCode2 className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => setActiveSidebarView((v) => (v === "search" ? null : "search"))}
-              title={activeSidebarView === "search" ? "Hide Search (⌘⇧F)" : "Search in Files (⌘⇧F)"}
-              className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${
-                activeSidebarView === "search" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
-              }`}
-            >
-              <Search className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => setActiveSidebarView((v) => (v === "git" ? null : "git"))}
-              title={activeSidebarView === "git" ? "Hide Source Control (⌘⇧G)" : "Source Control / Diff (⌘⇧G)"}
-              className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${
-                activeSidebarView === "git" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
-              }`}
-            >
-              <GitBranch className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Sidebar Panel */}
-        {!isLandingPage && activeSidebarView !== null && (
-          <>
-            <aside
-              style={{ width: `${leftWidth}px` }}
-              className="flex flex-col border-r bg-card shrink-0 min-w-[240px] max-w-[50vw]"
-            >
-              {/* Problem / Hints / Solution View */}
-              {activeSidebarView === "problem" && (
-                <>
-                  <div className="flex items-center border-b text-xs px-1 bg-muted/20">
-                    <button
-                      onClick={() => setSidebarTab("problem")}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${
-                        sidebarTab === "problem"
-                          ? "border-primary text-foreground bg-card"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
+            {/* Activity Bar (VS Code style like Vitarka IDE) */}
+            {!isLandingPage && (
+              <div className="flex w-12 flex-col items-center gap-1 border-r border-border bg-card py-2 text-muted-foreground shrink-0 z-20">
+                {!isPureStudio && (
+                  <button
+                    onClick={() => setActiveSidebarView((v) => (v === "problem" ? null : "problem"))}
+                    title={activeSidebarView === "problem" ? "Hide Problem Statement" : "Show Problem Statement"}
+                    className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView === "problem" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
                       }`}
-                    >
-                      <BookOpen className="h-3.5 w-3.5" />
-                      Problem
-                    </button>
-                    <button
-                      onClick={() => setSidebarTab("hints")}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${
-                        sidebarTab === "hints"
-                          ? "border-primary text-foreground bg-card"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      <Lightbulb className="h-3.5 w-3.5" />
-                      Hints
-                      {hints.length > 0 && (
-                        <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground font-mono">
-                          {hints.length}
-                        </span>
-                      )}
-                    </button>
-                    <button
-                      onClick={() => setSidebarTab("solution")}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${
-                        sidebarTab === "solution"
-                          ? "border-primary text-foreground bg-card"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      <Key className="h-3.5 w-3.5" />
-                      Solution
-                    </button>
-                    <button
-                      onClick={() => setActiveSidebarView(null)}
-                      title="Collapse panel"
-                      className="ml-auto mr-1 grid h-7 w-7 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      <PanelLeftClose className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="flex-1 overflow-y-auto p-4 text-xs space-y-4">
-                    {sidebarTab === "problem" && (
-                      <div className="space-y-4">
-                        <div>
-                          <span className="inline-block rounded bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
-                            {ticketData?.tag || "System Design"}
-                          </span>
-                          <h2 className="text-base font-semibold mt-1.5 text-foreground leading-snug">
-                            {taskTitle}
-                          </h2>
-                        </div>
-
-                        <div className="text-muted-foreground leading-relaxed prose prose-xs dark:prose-invert max-w-none [&>h3]:text-foreground [&>h3]:font-semibold [&>h3]:text-sm [&>h3]:mt-3 [&>h3]:mb-1 [&>p]:mb-2 [&>ul]:list-disc [&>ul]:pl-4 [&>ul]:mb-2 [&>ol]:list-decimal [&>ol]:pl-4 [&>ol]:mb-2 [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[11px] [&_code]:font-mono">
-                          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                            {taskDescription || "Design a robust, scalable system fulfilling the architecture requirements."}
-                          </ReactMarkdown>
-                        </div>
-                      </div>
-                    )}
-
-                    {sidebarTab === "hints" && (
-                      <div className="space-y-3">
-                        <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground">
-                          💡 System Design Hints
-                        </div>
-                        {hints.length === 0 ? (
-                          <p className="text-muted-foreground italic text-xs">No hints available for this lab.</p>
-                        ) : (
-                          hints.map((h: string, idx: number) => (
-                            <div key={idx} className="rounded-md border p-3 bg-muted/20 space-y-1">
-                              <span className="font-semibold text-primary text-[11px]">Hint {idx + 1}</span>
-                              <p className="text-muted-foreground text-xs leading-relaxed">{h}</p>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    )}
-
-                    {sidebarTab === "solution" && (
-                      <div>
-                        {!solutionRevealed ? (
-                          <div className="rounded-md border border-dashed p-4 text-center space-y-3">
-                            <Lock className="h-6 w-6 text-muted-foreground mx-auto" />
-                            <div>
-                              <div className="font-semibold text-foreground">Solution Hidden</div>
-                              <p className="text-muted-foreground text-[11px] mt-1">
-                                Attempt solving the design first. Revealing the solution will mark this ticket as referenced.
-                              </p>
-                            </div>
-                            <Button size="sm" onClick={() => setSolutionRevealed(true)} className="h-7 text-xs">
-                              Reveal Solution
-                            </Button>
-                          </div>
-                        ) : (
-                          <div className="space-y-3">
-                            <div className="rounded-md border bg-muted/20 p-3 space-y-2">
-                              <div className="flex items-center justify-between border-b pb-2">
-                                <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
-                                  <Key className="h-3.5 w-3.5 text-primary" />
-                                  Solution Architecture
-                                </span>
-                                <span className="text-[10px] text-success font-medium">Revealed</span>
-                              </div>
-                              {solutionContent ? (
-                                <div className="prose prose-xs dark:prose-invert max-w-none text-muted-foreground text-[11px]">
-                                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                    {solutionContent}
-                                  </ReactMarkdown>
-                                </div>
-                              ) : (
-                                <div className="text-[11px] text-muted-foreground leading-relaxed">
-                                  Review the reference architecture nodes, database relationships, and sequence flows.
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="rounded-md border p-3 bg-card space-y-2">
-                              <div className="text-xs font-medium text-foreground">Reference Architecture</div>
-                              <p className="text-[11px] text-muted-foreground">
-                                Load the complete system design solution into the canvas tabs (HLD, Sequence, DBML, REST API).
-                              </p>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="w-full text-xs h-7"
-                                onClick={() => apply(referenceDesign ?? scenarioExample(slug))}
-                              >
-                                <Sparkles className="h-3 w-3 mr-1" />
-                                Load Reference Design
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-
-              {/* File Browser (Explorer) */}
-              {activeSidebarView === "explorer" && (
-                <div className="flex flex-col h-full min-h-0">
-                  <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border/40 shrink-0">
-                    <span className="font-semibold">Explorer · System Design</span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        title="New File"
-                        onClick={() => {
-                          setInlineTreeAction({ type: "new-file", folderPath: "" });
-                          setOpenExplorerFolders((o) => ({ ...o, [""]: true, ["__root__"]: true }));
-                        }}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                      >
-                        <FilePlus className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        title="New Folder"
-                        onClick={() => {
-                          setInlineTreeAction({ type: "new-folder", folderPath: "" });
-                          setOpenExplorerFolders((o) => ({ ...o, [""]: true, ["__root__"]: true }));
-                        }}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                      >
-                        <FolderPlus className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        title="Refresh Workspace"
-                        onClick={() => {
-                          toast.success("Workspace files refreshed");
-                        }}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer ml-0.5"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        title="Collapse Sidebar"
-                        onClick={() => setActiveSidebarView(null)}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-1 cursor-pointer"
-                      >
-                        <PanelLeftClose className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex-1 overflow-auto px-1 py-1 min-h-0 text-xs">
-                    <SystemDesignFileTree
-                      rootLabel="system-design"
-                      paths={Object.keys(designFiles)}
-                      activeFile={activeStudioFile || ""}
-                      dirty={{}}
-                      inlineAction={inlineTreeAction}
-                      setInlineAction={setInlineTreeAction}
-                      onOpenFile={(path) => handleOpenStudioFile(path)}
-                      onCreateFile={(path, contents) => handleCreateStudioFile(path, contents)}
-                      onRenameFile={(oldP, newP) => handleRenameStudioFile(oldP, newP)}
-                      onDeleteFile={(p) => handleDeleteStudioFile(p)}
-                      onDeleteFolder={(p) => handleDeleteStudioFolder(p)}
-                      onFormatFile={(p) => handleFormatStudioFile(p)}
-                      onCopyFilePath={(p) => {
-                        if (navigator?.clipboard?.writeText) {
-                          navigator.clipboard.writeText(p);
-                          toast.success(`Copied file path: ${p}`);
-                        }
-                      }}
-                      isFolderOpen={isExplorerFolderOpen}
-                      toggleFolder={toggleExplorerFolder}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Search in Files */}
-              {activeSidebarView === "search" && (
-                <div className="flex flex-col h-full min-h-0">
-                  <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border/40">
-                    <span className="font-semibold">Search in Files</span>
-                    <button
-                      title="Collapse Sidebar"
-                      onClick={() => setActiveSidebarView(null)}
-                      className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      <PanelLeftClose className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <div className="p-3 border-b border-border/40 space-y-2">
-                    <input
-                      type="text"
-                      value={searchInStudioQuery}
-                      onChange={(e) => setSearchInStudioQuery(e.target.value)}
-                      placeholder="Search architecture & plans..."
-                      className="w-full rounded bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </div>
-                  <div className="flex-1 overflow-y-auto p-2 text-xs space-y-1">
-                    {searchInStudioQuery.trim() ? (
-                      Object.entries(designFiles)
-                        .filter(([path, content]) =>
-                          path.toLowerCase().includes(searchInStudioQuery.toLowerCase()) ||
-                          content.toLowerCase().includes(searchInStudioQuery.toLowerCase())
-                        )
-                        .map(([path]) => (
-                          <div
-                            key={path}
-                            onClick={() => {
-                              if (path.includes("architecture")) setTab("hld");
-                              else if (path.includes("sequence")) setTab("sequence");
-                              else if (path.includes("schema")) setTab("schema");
-                              else if (path.includes("api")) setTab("api");
-                            }}
-                            className="p-2 rounded border border-border/60 hover:bg-accent cursor-pointer space-y-0.5"
-                          >
-                            <div className="font-semibold text-foreground flex items-center gap-1.5">
-                              <FileCode2 className="h-3.5 w-3.5 text-[#f7931e]" />
-                              {path}
-                            </div>
-                            <div className="text-[10px] text-muted-foreground truncate">
-                              Matched keyword "{searchInStudioQuery}"
-                            </div>
-                          </div>
-                        ))
-                    ) : (
-                      <div className="text-center text-muted-foreground/60 py-6 text-[11px]">
-                        Type to search components, endpoints, schema and plan markdown
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Source Control (Git) */}
-              {activeSidebarView === "git" && (
-                <div className="flex flex-col h-full min-h-0">
-                  <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border/40">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-semibold">Source Control</span>
-                      <span className="rounded bg-primary/10 text-primary px-1.5 py-0.2 text-[10px] font-semibold">
-                        git
-                      </span>
-                    </div>
-                    <button
-                      title="Collapse Sidebar"
-                      onClick={() => setActiveSidebarView(null)}
-                      className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      <PanelLeftClose className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <div className="p-3 border-b border-border/40 space-y-2">
-                    <button
-                      onClick={() => toast.success("All System Design changes staged and committed to git")}
-                      className="w-full flex items-center justify-center gap-1.5 rounded-md bg-[#f7931e] py-1.5 text-xs font-medium text-white hover:bg-[#e5820f] transition-colors cursor-pointer"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      Commit System Design
-                    </button>
-                  </div>
-                  <div className="p-3 text-xs space-y-2 overflow-y-auto">
-                    <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
-                      Changes (4 tabs)
-                    </div>
-                    {[
-                      { file: "high_level_design.json", status: "M", label: `${nodes.length} nodes` },
-                      { file: "sequence_diagram.mmd", status: "M", label: "Mermaid sequence" },
-                      { file: "db_schema.dbml", status: "M", label: "DBML schema" },
-                      { file: "rest_api.json", status: "M", label: `${apis.length} endpoints` },
-                    ].map((item) => (
-                      <div key={item.file} className="flex items-center justify-between p-1.5 rounded hover:bg-accent text-foreground">
-                        <span className="truncate">{item.file}</span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] text-muted-foreground">{item.label}</span>
-                          <span className="text-amber-500 font-mono font-bold text-[10px]">M</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </aside>
-
-            {/* Draggable resize handle */}
-            <div
-              onMouseDown={startResize}
-              className="w-1 cursor-col-resize hover:bg-primary/50 transition-colors shrink-0 z-10"
-              title="Drag to resize sidebar"
-            />
-          </>
-        )}
-
-        {/* Right side: Studio navigation and canvas/editors */}
-        <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
-          
-
-          {/* Active Tool Area or File Editor */}
-          <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-            {/* If a file tab is opened from Explorer, show file tabs bar */}
-            {openStudioTabs.length > 0 && (
-              <div className="flex items-center gap-1 border-b px-2 py-0.5 bg-muted/20 shrink-0 overflow-x-auto">
-                {openStudioTabs.map((fPath) => {
-                  const fName = fPath.split("/").pop() || fPath;
-                  const isActive = activeStudioFile === fPath;
-                  return (
-                    <ContextMenu key={fPath}>
-                      <ContextMenuTrigger asChild>
-                        <div
-                          onClick={() => setActiveStudioFile(fPath)}
-                          className={`group flex items-center gap-1.5 px-2.5 py-1 rounded text-xs cursor-pointer border transition-colors select-none ${
-                            isActive
-                              ? "bg-card border-border text-foreground font-medium shadow-2xs"
-                              : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                          }`}
-                        >
-                          <FileCode2 className="h-3.5 w-3.5 text-[#f7931e]" />
-                          <span className="truncate max-w-[150px]">{fName}</span>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleCloseStudioTab(fPath);
-                            }}
-                            className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-0.5 cursor-pointer"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </ContextMenuTrigger>
-                      <ContextMenuContent className="w-48 text-xs">
-                        <ContextMenuItem onSelect={() => setActiveStudioFile(fPath)}>
-                          Select Tab
-                        </ContextMenuItem>
-                        <ContextMenuSeparator />
-                        <ContextMenuItem onSelect={() => handleFormatStudioFile(fPath)}>
-                          <Wand2 className="mr-2 h-3.5 w-3.5 text-primary" />
-                          Format Document
-                        </ContextMenuItem>
-                        <ContextMenuItem
-                          onSelect={() => {
-                            if (navigator?.clipboard?.writeText) {
-                              navigator.clipboard.writeText(fPath);
-                              toast.success(`Copied file path: ${fPath}`);
-                            }
-                          }}
-                        >
-                          <Copy className="mr-2 h-3.5 w-3.5" />
-                          Copy File Path
-                        </ContextMenuItem>
-                        <ContextMenuSeparator />
-                        <ContextMenuItem onSelect={() => handleCloseStudioTab(fPath)}>
-                          Close
-                        </ContextMenuItem>
-                        <ContextMenuItem
-                          onSelect={() => {
-                            setOpenStudioTabs([fPath]);
-                            setActiveStudioFile(fPath);
-                          }}
-                        >
-                          Close Others
-                        </ContextMenuItem>
-                        <ContextMenuItem
-                          onSelect={() => {
-                            const idx = openStudioTabs.indexOf(fPath);
-                            if (idx !== -1) {
-                              const remaining = openStudioTabs.slice(0, idx + 1);
-                              setOpenStudioTabs(remaining);
-                              if (!remaining.includes(activeStudioFile || "")) {
-                                setActiveStudioFile(fPath);
-                              }
-                            }
-                          }}
-                        >
-                          Close to the Right
-                        </ContextMenuItem>
-                        <ContextMenuItem
-                          onSelect={() => {
-                            const idx = openStudioTabs.indexOf(fPath);
-                            if (idx !== -1) {
-                              const remaining = openStudioTabs.slice(idx);
-                              setOpenStudioTabs(remaining);
-                              if (!remaining.includes(activeStudioFile || "")) {
-                                setActiveStudioFile(fPath);
-                              }
-                            }
-                          }}
-                        >
-                          Close to the Left
-                        </ContextMenuItem>
-                        <ContextMenuSeparator />
-                        <ContextMenuItem
-                          onSelect={() => {
-                            setOpenStudioTabs([]);
-                            setActiveStudioFile(null);
-                          }}
-                        >
-                          Close All
-                        </ContextMenuItem>
-                      </ContextMenuContent>
-                    </ContextMenu>
-                  );
-                })}
-
-                {/* Right side tab controls: raw / preview or raw / design toggle icon */}
-                <div className="ml-auto flex items-center gap-1.5 pr-2">
-                  {/* For Markdown files: Toggle between Raw and Preview */}
-                  {activeStudioFile && activeStudioFile.endsWith(".md") && (
-                    <button
-                      onClick={() => setFileViewMode((m) => (m === "raw" ? "preview" : "raw"))}
-                      title={fileViewMode === "raw" ? "Switch to Preview" : "Switch to Raw Editor"}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-border/60 hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-                    >
-                      {fileViewMode === "raw" ? (
-                        <>
-                          <Eye className="h-3 w-3 text-[#f7931e]" />
-                          <span>Preview</span>
-                        </>
-                      ) : (
-                        <>
-                          <Code2 className="h-3 w-3 text-[#f7931e]" />
-                          <span>Raw</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-
-                  {/* For HLD, DB Schema, Sequence Diagram, REST API files: Toggle between Raw and Design */}
-                  {activeStudioFile && ["high_level_design.json", "sequence_diagram.mmd", "db_schema.dbml", "rest_api.json"].includes(activeStudioFile) && (
-                    <button
-                      onClick={() => {
-                        if (activeStudioFile === "high_level_design.json") setTab("hld");
-                        else if (activeStudioFile === "sequence_diagram.mmd") setTab("sequence");
-                        else if (activeStudioFile === "db_schema.dbml") setTab("schema");
-                        else if (activeStudioFile === "rest_api.json") setTab("api");
-                        setActiveStudioFile(null);
-                      }}
-                      title="Switch to Visual Design mode"
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-[#f7931e]/40 bg-[#f7931e]/10 hover:bg-[#f7931e]/20 text-[#f7931e] cursor-pointer transition-colors"
-                    >
-                      <Boxes className="h-3 w-3 text-[#f7931e]" />
-                      <span>Design Mode</span>
-                    </button>
-                  )}
-
-                  {/* When viewing visual design mode: Allow switching to Raw code mode */}
-                  {!activeStudioFile && (
-                    <button
-                      onClick={() => {
-                        handleOpenStudioFile(activeDesignFile);
-                      }}
-                      title="Switch to Raw file editor"
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-border/60 hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-                    >
-                      <Code2 className="h-3 w-3 text-[#f7931e]" />
-                      <span>Raw Mode</span>
-                    </button>
-                  )}
-
-                  {activeStudioFile && (
-                    <button
-                      onClick={() => handleCloseStudioTab(activeStudioFile)}
-                      title="Close file viewer"
-                      className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
+                  >
+                    <BookOpen className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  onClick={() => setActiveSidebarView((v) => (v === "explorer" ? null : "explorer"))}
+                  title={activeSidebarView === "explorer" ? "Hide File Explorer (⌘⇧E)" : "Show File Explorer (⌘⇧E)"}
+                  className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView === "explorer" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
+                    }`}
+                >
+                  <FileCode2 className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={() => setActiveSidebarView((v) => (v === "search" ? null : "search"))}
+                  title={activeSidebarView === "search" ? "Hide Search (⌘⇧F)" : "Search in Files (⌘⇧F)"}
+                  className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView === "search" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
+                    }`}
+                >
+                  <Search className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={() => setActiveSidebarView((v) => (v === "git" ? null : "git"))}
+                  title={activeSidebarView === "git" ? "Hide Source Control (⌘⇧G)" : "Source Control / Diff (⌘⇧G)"}
+                  className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView === "git" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
+                    }`}
+                >
+                  <GitBranch className="h-4 w-4" />
+                </button>
               </div>
             )}
 
-            <div className="min-h-0 flex-1 relative flex flex-col">
-              {activeStudioFile ? (
-                /* Raw text/code file editor/viewer for arbitrary files without rendering system design UI */
-                <div className="flex flex-col h-full bg-card min-h-0 overflow-hidden">
-                  <div className="flex-1 min-h-0 overflow-auto">
-                    {activeStudioFile.endsWith(".md") && fileViewMode === "preview" ? (
-                      <div className="p-6 prose prose-sm dark:prose-invert max-w-none leading-relaxed overflow-auto h-full">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {designFiles[activeStudioFile] ?? "(Empty markdown file)"}
-                        </ReactMarkdown>
+            {/* Sidebar Panel */}
+            {!isLandingPage && activeSidebarView !== null && (
+              <>
+                <aside
+                  style={{ width: `${leftWidth}px` }}
+                  className="flex flex-col border-r bg-card shrink-0 min-w-[240px] max-w-[50vw]"
+                >
+                  {/* Problem / Hints / Solution View */}
+                  {activeSidebarView === "problem" && (
+                    <>
+                      <div className="flex items-center border-b text-xs px-1 bg-muted/20">
+                        <button
+                          onClick={() => setSidebarTab("problem")}
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${sidebarTab === "problem"
+                            ? "border-primary text-foreground bg-card"
+                            : "border-transparent text-muted-foreground hover:text-foreground"
+                            }`}
+                        >
+                          <BookOpen className="h-3.5 w-3.5" />
+                          Problem
+                        </button>
+                        <button
+                          onClick={() => setSidebarTab("hints")}
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${sidebarTab === "hints"
+                            ? "border-primary text-foreground bg-card"
+                            : "border-transparent text-muted-foreground hover:text-foreground"
+                            }`}
+                        >
+                          <Lightbulb className="h-3.5 w-3.5" />
+                          Hints
+                          {hints.length > 0 && (
+                            <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground font-mono">
+                              {hints.length}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          onClick={() => setSidebarTab("solution")}
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${sidebarTab === "solution"
+                            ? "border-primary text-foreground bg-card"
+                            : "border-transparent text-muted-foreground hover:text-foreground"
+                            }`}
+                        >
+                          <Key className="h-3.5 w-3.5" />
+                          Solution
+                        </button>
+                        <button
+                          onClick={() => setActiveSidebarView(null)}
+                          title="Collapse panel"
+                          className="ml-auto mr-1 grid h-7 w-7 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <PanelLeftClose className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                    ) : (
-                      <textarea
-                        value={designFiles[activeStudioFile] ?? ""}
-                        onChange={(e) => handleSaveStudioFileContent(activeStudioFile, e.target.value)}
-                        spellCheck={false}
-                        className="h-full w-full resize-none bg-background p-4 font-mono text-[13px] leading-relaxed text-foreground outline-none border-none"
-                        placeholder="Empty file..."
-                      />
-                    )}
-                  </div>
 
-                  
+                      <div className="flex-1 overflow-y-auto p-4 text-xs space-y-4">
+                        {sidebarTab === "problem" && (
+                          <div className="space-y-4">
+                            <div>
+                              <span className="inline-block rounded bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
+                                {ticketData?.tag || "System Design"}
+                              </span>
+                              <h2 className="text-base font-semibold mt-1.5 text-foreground leading-snug">
+                                {taskTitle}
+                              </h2>
+                            </div>
+
+                            <div className="text-muted-foreground leading-relaxed prose prose-xs dark:prose-invert max-w-none [&>h3]:text-foreground [&>h3]:font-semibold [&>h3]:text-sm [&>h3]:mt-3 [&>h3]:mb-1 [&>p]:mb-2 [&>ul]:list-disc [&>ul]:pl-4 [&>ul]:mb-2 [&>ol]:list-decimal [&>ol]:pl-4 [&>ol]:mb-2 [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[11px] [&_code]:font-mono">
+                              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                {taskDescription || "Design a robust, scalable system fulfilling the architecture requirements."}
+                              </ReactMarkdown>
+                            </div>
+                          </div>
+                        )}
+
+                        {sidebarTab === "hints" && (
+                          <div className="space-y-3">
+                            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground">
+                              💡 System Design Hints
+                            </div>
+                            {hints.length === 0 ? (
+                              <p className="text-muted-foreground italic text-xs">No hints available for this lab.</p>
+                            ) : (
+                              hints.map((h: string, idx: number) => (
+                                <div key={idx} className="rounded-md border p-3 bg-muted/20 space-y-1">
+                                  <span className="font-semibold text-primary text-[11px]">Hint {idx + 1}</span>
+                                  <p className="text-muted-foreground text-xs leading-relaxed">{h}</p>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+
+                        {sidebarTab === "solution" && (
+                          <div>
+                            {!solutionRevealed ? (
+                              <div className="rounded-md border border-dashed p-4 text-center space-y-3">
+                                <Lock className="h-6 w-6 text-muted-foreground mx-auto" />
+                                <div>
+                                  <div className="font-semibold text-foreground">Solution Hidden</div>
+                                  <p className="text-muted-foreground text-[11px] mt-1">
+                                    Attempt solving the design first. Revealing the solution will mark this ticket as referenced.
+                                  </p>
+                                </div>
+                                <Button size="sm" onClick={() => setSolutionRevealed(true)} className="h-7 text-xs">
+                                  Reveal Solution
+                                </Button>
+                              </div>
+                            ) : (
+                              <div className="space-y-3">
+                                <div className="rounded-md border bg-muted/20 p-3 space-y-2">
+                                  <div className="flex items-center justify-between border-b pb-2">
+                                    <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
+                                      <Key className="h-3.5 w-3.5 text-primary" />
+                                      Solution Architecture
+                                    </span>
+                                    <span className="text-[10px] text-success font-medium">Revealed</span>
+                                  </div>
+                                  {solutionContent ? (
+                                    <div className="prose prose-xs dark:prose-invert max-w-none text-muted-foreground text-[11px]">
+                                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                        {solutionContent}
+                                      </ReactMarkdown>
+                                    </div>
+                                  ) : (
+                                    <div className="text-[11px] text-muted-foreground leading-relaxed">
+                                      Review the reference architecture nodes, database relationships, and sequence flows.
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="rounded-md border p-3 bg-card space-y-2">
+                                  <div className="text-xs font-medium text-foreground">Reference Architecture</div>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    Load the complete system design solution into the canvas tabs (HLD, Sequence, DBML, REST API).
+                                  </p>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="w-full text-xs h-7"
+                                    onClick={() => apply(referenceDesign ?? scenarioExample(slug))}
+                                  >
+                                    <Sparkles className="h-3 w-3 mr-1" />
+                                    Load Reference Design
+                                  </Button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {/* File Browser (Explorer) */}
+                  {activeSidebarView === "explorer" && (
+                    <div className="flex flex-col h-full min-h-0">
+                      <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border/40 shrink-0">
+                        <span className="font-semibold">Explorer · System Design</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            title="New Folder"
+                            onClick={() => {
+                              setInlineTreeAction({ type: "new-folder", folderPath: "" });
+                              setOpenExplorerFolders((o) => ({ ...o, [""]: true, ["__root__"]: true }));
+                            }}
+                            className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            <FolderPlus className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            title="Refresh Workspace"
+                            onClick={() => {
+                              toast.success("Workspace files refreshed");
+                            }}
+                            className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer ml-0.5"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            title="Collapse Sidebar"
+                            onClick={() => setActiveSidebarView(null)}
+                            className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-1 cursor-pointer"
+                          >
+                            <PanelLeftClose className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 overflow-auto px-1 py-1 min-h-0 text-xs">
+                        <SystemDesignFileTree
+                          rootLabel={currentProjectName}
+                          paths={Object.keys(designFiles)}
+                          activeFile={activeStudioFile || ""}
+                          dirty={{}}
+                          inlineAction={inlineTreeAction}
+                          setInlineAction={setInlineTreeAction}
+                          onOpenFile={(path) => handleOpenStudioFile(path)}
+                          onCreateFile={(path, contents) => handleCreateStudioFile(path, contents)}
+                          onRenameFile={(oldP, newP) => handleRenameStudioFile(oldP, newP)}
+                          onDeleteFile={(p) => handleDeleteStudioFile(p)}
+                          onDeleteFolder={(p) => handleDeleteStudioFolder(p)}
+                          onFormatFile={(p) => handleFormatStudioFile(p)}
+                          onCopyFilePath={(p) => {
+                            if (navigator?.clipboard?.writeText) {
+                              navigator.clipboard.writeText(p);
+                              toast.success(`Copied file path: ${p}`);
+                            }
+                          }}
+                          isFolderOpen={isExplorerFolderOpen}
+                          toggleFolder={toggleExplorerFolder}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Search in Files */}
+                  {activeSidebarView === "search" && (
+                    <div className="flex flex-col h-full min-h-0">
+                      <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border/40">
+                        <span className="font-semibold">Search in Files</span>
+                        <button
+                          title="Collapse Sidebar"
+                          onClick={() => setActiveSidebarView(null)}
+                          className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <PanelLeftClose className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="p-3 border-b border-border/40 space-y-2">
+                        <input
+                          type="text"
+                          value={searchInStudioQuery}
+                          onChange={(e) => setSearchInStudioQuery(e.target.value)}
+                          placeholder="Search architecture & plans..."
+                          className="w-full rounded bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </div>
+                      <div className="flex-1 overflow-y-auto p-2 text-xs space-y-1">
+                        {searchInStudioQuery.trim() ? (
+                          Object.entries(designFiles)
+                            .filter(([path, content]) =>
+                              path.toLowerCase().includes(searchInStudioQuery.toLowerCase()) ||
+                              content.toLowerCase().includes(searchInStudioQuery.toLowerCase())
+                            )
+                            .map(([path]) => (
+                              <div
+                                key={path}
+                                onClick={() => {
+                                  if (path.includes("architecture")) setTab("hld");
+                                  else if (path.includes("sequence")) setTab("sequence");
+                                  else if (path.includes("schema")) setTab("schema");
+                                  else if (path.includes("api")) setTab("api");
+                                }}
+                                className="p-2 rounded border border-border/60 hover:bg-accent cursor-pointer space-y-0.5"
+                              >
+                                <div className="font-semibold text-foreground flex items-center gap-1.5">
+                                  <FileCode2 className="h-3.5 w-3.5 text-[#f7931e]" />
+                                  {path}
+                                </div>
+                                <div className="text-[10px] text-muted-foreground truncate">
+                                  Matched keyword "{searchInStudioQuery}"
+                                </div>
+                              </div>
+                            ))
+                        ) : (
+                          <div className="text-center text-muted-foreground/60 py-6 text-[11px]">
+                            Type to search components, endpoints, schema and plan markdown
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Source Control (Git) */}
+                  {activeSidebarView === "git" && (
+                    <div className="flex flex-col h-full min-h-0">
+                      <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border/40">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold">Source Control</span>
+                          <span className="rounded bg-primary/10 text-primary px-1.5 py-0.2 text-[10px] font-semibold">
+                            git
+                          </span>
+                        </div>
+                        <button
+                          title="Collapse Sidebar"
+                          onClick={() => setActiveSidebarView(null)}
+                          className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <PanelLeftClose className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="p-3 border-b border-border/40 space-y-2">
+                        <button
+                          onClick={() => toast.success("All System Design changes staged and committed to git")}
+                          className="w-full flex items-center justify-center gap-1.5 rounded-md bg-[#f7931e] py-1.5 text-xs font-medium text-white hover:bg-[#e5820f] transition-colors cursor-pointer"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Commit System Design
+                        </button>
+                      </div>
+                      <div className="p-3 text-xs space-y-2 overflow-y-auto">
+                        <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+                          Changes (4 tabs)
+                        </div>
+                        {[
+                          { file: "high_level_design.json", status: "M", label: `${nodes.length} nodes` },
+                          { file: "sequence_diagram.mmd", status: "M", label: "Mermaid sequence" },
+                          { file: "db_schema.dbml", status: "M", label: "DBML schema" },
+                          { file: "rest_api.json", status: "M", label: `${apis.length} endpoints` },
+                        ].map((item) => (
+                          <div key={item.file} className="flex items-center justify-between p-1.5 rounded hover:bg-accent text-foreground">
+                            <span className="truncate">{item.file}</span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] text-muted-foreground">{item.label}</span>
+                              <span className="text-amber-500 font-mono font-bold text-[10px]">M</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </aside>
+
+                {/* Draggable resize handle */}
+                <div
+                  onMouseDown={startResize}
+                  className="w-1 cursor-col-resize hover:bg-primary/50 transition-colors shrink-0 z-10"
+                  title="Drag to resize sidebar"
+                />
+              </>
+            )}
+
+            {/* Right side: Studio navigation and canvas/editors */}
+            <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
+
+
+              {/* Active Tool Area or File Editor */}
+              <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+                {/* If a file tab is opened from Explorer, show file tabs bar */}
+                {openStudioTabs.length > 0 && (
+                  <div className="flex items-center gap-1 border-b px-2 py-0.5 bg-muted/20 shrink-0 overflow-x-auto">
+                    {openStudioTabs.map((fPath) => {
+                      const fName = fPath.split("/").pop() || fPath;
+                      const isActive = activeStudioFile === fPath;
+                      return (
+                        <ContextMenu key={fPath}>
+                          <ContextMenuTrigger asChild>
+                            <div
+                              onClick={() => setActiveStudioFile(fPath)}
+                              className={`group flex items-center gap-1.5 px-2.5 py-1 rounded text-xs cursor-pointer border transition-colors select-none ${isActive
+                                ? "bg-card border-border text-foreground font-medium shadow-2xs"
+                                : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                                }`}
+                            >
+                              <FileCode2 className="h-3.5 w-3.5 text-[#f7931e]" />
+                              <span className="truncate max-w-[150px]">{fName}</span>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCloseStudioTab(fPath);
+                                }}
+                                className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-0.5 cursor-pointer"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </ContextMenuTrigger>
+                          <ContextMenuContent className="w-48 text-xs">
+                            <ContextMenuItem onSelect={() => setActiveStudioFile(fPath)}>
+                              Select Tab
+                            </ContextMenuItem>
+                            <ContextMenuSeparator />
+                            <ContextMenuItem onSelect={() => handleFormatStudioFile(fPath)}>
+                              <Wand2 className="mr-2 h-3.5 w-3.5 text-primary" />
+                              Format Document
+                            </ContextMenuItem>
+                            <ContextMenuItem
+                              onSelect={() => {
+                                if (navigator?.clipboard?.writeText) {
+                                  navigator.clipboard.writeText(fPath);
+                                  toast.success(`Copied file path: ${fPath}`);
+                                }
+                              }}
+                            >
+                              <Copy className="mr-2 h-3.5 w-3.5" />
+                              Copy File Path
+                            </ContextMenuItem>
+                            <ContextMenuSeparator />
+                            <ContextMenuItem onSelect={() => handleCloseStudioTab(fPath)}>
+                              Close
+                            </ContextMenuItem>
+                            <ContextMenuItem
+                              onSelect={() => {
+                                setOpenStudioTabs([fPath]);
+                                setActiveStudioFile(fPath);
+                              }}
+                            >
+                              Close Others
+                            </ContextMenuItem>
+                            <ContextMenuItem
+                              onSelect={() => {
+                                const idx = openStudioTabs.indexOf(fPath);
+                                if (idx !== -1) {
+                                  const remaining = openStudioTabs.slice(0, idx + 1);
+                                  setOpenStudioTabs(remaining);
+                                  if (!remaining.includes(activeStudioFile || "")) {
+                                    setActiveStudioFile(fPath);
+                                  }
+                                }
+                              }}
+                            >
+                              Close to the Right
+                            </ContextMenuItem>
+                            <ContextMenuItem
+                              onSelect={() => {
+                                const idx = openStudioTabs.indexOf(fPath);
+                                if (idx !== -1) {
+                                  const remaining = openStudioTabs.slice(idx);
+                                  setOpenStudioTabs(remaining);
+                                  if (!remaining.includes(activeStudioFile || "")) {
+                                    setActiveStudioFile(fPath);
+                                  }
+                                }
+                              }}
+                            >
+                              Close to the Left
+                            </ContextMenuItem>
+                            <ContextMenuSeparator />
+                            <ContextMenuItem
+                              onSelect={() => {
+                                setOpenStudioTabs([]);
+                                setActiveStudioFile(null);
+                              }}
+                            >
+                              Close All
+                            </ContextMenuItem>
+                          </ContextMenuContent>
+                        </ContextMenu>
+                      );
+                    })}
+
+                    {/* Right side tab controls: raw / preview or raw / design toggle icon */}
+                    <div className="ml-auto flex items-center gap-1.5 pr-2">
+                      {/* For Markdown files: Toggle between Raw and Preview */}
+                      {activeStudioFile && activeStudioFile.endsWith(".md") && (
+                        <button
+                          onClick={() => setFileViewMode((m) => (m === "raw" ? "preview" : "raw"))}
+                          title={fileViewMode === "raw" ? "Switch to Preview" : "Switch to Raw Editor"}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-border/60 hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                        >
+                          {fileViewMode === "raw" ? (
+                            <>
+                              <Eye className="h-3 w-3 text-[#f7931e]" />
+                              <span>Preview</span>
+                            </>
+                          ) : (
+                            <>
+                              <Code2 className="h-3 w-3 text-[#f7931e]" />
+                              <span>Raw</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+
+                      {/* For HLD, DB Schema, Sequence Diagram, REST API files: Toggle between Raw and Design */}
+                      {activeStudioFile && ["high_level_design.json", "sequence_diagram.mmd", "db_schema.dbml", "rest_api.json"].includes(activeStudioFile) && (
+                        <button
+                          onClick={() => {
+                            if (activeStudioFile === "high_level_design.json") setTab("hld");
+                            else if (activeStudioFile === "sequence_diagram.mmd") setTab("sequence");
+                            else if (activeStudioFile === "db_schema.dbml") setTab("schema");
+                            else if (activeStudioFile === "rest_api.json") setTab("api");
+                            setActiveStudioFile(null);
+                          }}
+                          title="Switch to Visual Design mode"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-[#f7931e]/40 bg-[#f7931e]/10 hover:bg-[#f7931e]/20 text-[#f7931e] cursor-pointer transition-colors"
+                        >
+                          <Boxes className="h-3 w-3 text-[#f7931e]" />
+                          <span>Design Mode</span>
+                        </button>
+                      )}
+
+                      {/* When viewing visual design mode: Allow switching to Raw code mode */}
+                      {!activeStudioFile && (
+                        <button
+                          onClick={() => {
+                            handleOpenStudioFile(activeDesignFile);
+                          }}
+                          title="Switch to Raw file editor"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-border/60 hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                        >
+                          <Code2 className="h-3 w-3 text-[#f7931e]" />
+                          <span>Raw Mode</span>
+                        </button>
+                      )}
+
+                      {activeStudioFile && (
+                        <button
+                          onClick={() => handleCloseStudioTab(activeStudioFile)}
+                          title="Close file viewer"
+                          className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="min-h-0 flex-1 relative flex flex-col">
+                  {activeStudioFile ? (
+                    /* Raw text/code file editor/viewer for arbitrary files without rendering system design UI */
+                    <div className="flex flex-col h-full bg-card min-h-0 overflow-hidden">
+                      <div className="flex-1 min-h-0 overflow-auto">
+                        {activeStudioFile.endsWith(".md") && fileViewMode === "preview" ? (
+                          <div className="p-6 prose prose-sm dark:prose-invert max-w-none leading-relaxed overflow-auto h-full">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                              {designFiles[activeStudioFile] ?? "(Empty markdown file)"}
+                            </ReactMarkdown>
+                          </div>
+                        ) : (
+                          <textarea
+                            value={designFiles[activeStudioFile] ?? ""}
+                            onChange={(e) => handleSaveStudioFileContent(activeStudioFile, e.target.value)}
+                            spellCheck={false}
+                            className="h-full w-full resize-none bg-background p-4 font-mono text-[13px] leading-relaxed text-foreground outline-none border-none"
+                            placeholder="Empty file..."
+                          />
+                        )}
+                      </div>
+
+
+                    </div>
+                  ) : (
+                    /* Visual Studio tabs */
+                    <>
+                      {tab === "hld" && (
+                        <HldEditor
+                          nodes={nodes}
+                          edges={edges}
+                          setNodes={setNodes}
+                          setEdges={setEdges}
+                          sel={selectedElement}
+                          setSel={setSelectedElement}
+                          onClearBoard={() => setShowClearBoardDialog(true)}
+                          onOpenExamples={() => setShowEx(true)}
+                        />
+                      )}
+                      {tab === "sequence" && (
+                        <SplitEditor
+                          value={seq}
+                          onChange={setSeq}
+                          hint="Mermaid sequenceDiagram — live preview"
+                          preview={seq.trim() ? <MermaidView code={seq} /> : empty("a sequenceDiagram")}
+                          onOpenExamples={() => setShowEx(true)}
+                        />
+                      )}
+                      {tab === "schema" && (
+                        <SplitEditor
+                          value={schema}
+                          onChange={setSchema}
+                          hint="dbdiagram.io-style DBML: Table name { col type [pk, unique, ref: > other.id] }"
+                          preview={schema.trim() ? <ErdBoard src={schema} /> : empty("tables in DBML")}
+                          onOpenExamples={() => setShowEx(true)}
+                        />
+                      )}
+                      {tab === "api" && (
+                        <ApiDesigner
+                          key={apis.map((a) => a.id).join() ? "has" : "none"}
+                          apis={apis}
+                          setApis={setApis}
+                          onOpenExamples={() => setShowEx(true)}
+                        />
+                      )}
+                    </>
+                  )}
                 </div>
-              ) : (
-                /* Visual Studio tabs */
-                <>
-                  {tab === "hld" && (
-                    <HldEditor
-                      nodes={nodes}
-                      edges={edges}
-                      setNodes={setNodes}
-                      setEdges={setEdges}
-                      sel={selectedElement}
-                      setSel={setSelectedElement}
-                      onClearBoard={() => setShowClearBoardDialog(true)}
-                      onOpenExamples={() => setShowEx(true)}
-                    />
-                  )}
-                  {tab === "sequence" && (
-                    <SplitEditor
-                      value={seq}
-                      onChange={setSeq}
-                      hint="Mermaid sequenceDiagram — live preview"
-                      preview={seq.trim() ? <MermaidView code={seq} /> : empty("a sequenceDiagram")}
-                      onOpenExamples={() => setShowEx(true)}
-                    />
-                  )}
-                  {tab === "schema" && (
-                    <SplitEditor
-                      value={schema}
-                      onChange={setSchema}
-                      hint="dbdiagram.io-style DBML: Table name { col type [pk, unique, ref: > other.id] }"
-                      preview={schema.trim() ? <ErdBoard src={schema} /> : empty("tables in DBML")}
-                      onOpenExamples={() => setShowEx(true)}
-                    />
-                  )}
-                  {tab === "api" && (
-                    <ApiDesigner
-                      key={apis.map((a) => a.id).join() ? "has" : "none"}
-                      apis={apis}
-                      setApis={setApis}
-                      onOpenExamples={() => setShowEx(true)}
-                    />
-                  )}
-                </>
-              )}
+              </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* Bottom Collapsible Solution & AI Mentor Plan Panel (covers entire left area including activity bar & sidebar) */}
-      <SystemDesignBottomPanel
-        isOpen={isBottomPanelOpen}
-        onToggle={() => setIsBottomPanelOpen((v) => !v)}
-        activeTab={tab}
-        notes={notes}
-        onNotesChange={(noteTab, val) => setNotes((prev) => ({ ...prev, [noteTab]: val }))}
-        planContent={sessionPlanFiles[activeSelectedPlanPath] || planContent}
-        onPlanContentChange={(newC) => {
-          setPlanContent(newC);
-          setSessionPlanFiles((prev) => ({ ...prev, [activeSelectedPlanPath]: newC }));
-        }}
-        onStartPlanTask={handleStartPlanTask}
-        taskStatuses={taskStatuses}
-        onTogglePlanCheckbox={handleTogglePlanCheckbox}
-        onRequestGeneratePlan={handleRequestGeneratePlan}
-        planFiles={sessionPlanFiles}
-        activePlanFile={activeSelectedPlanPath}
-        onSelectPlanFile={(path) => {
-          setActiveSelectedPlanPath(path);
-          if (sessionPlanFiles[path]) setPlanContent(sessionPlanFiles[path]);
-          if (path.includes("hld")) setTab("hld");
-          else if (path.includes("sequence")) setTab("sequence");
-          else if (path.includes("schema")) setTab("schema");
-          else if (path.includes("api")) setTab("api");
-        }}
-      />
-    </div>
+          {/* Bottom Collapsible Solution & AI Mentor Plan Panel (covers entire left area including activity bar & sidebar) */}
+          <SystemDesignBottomPanel
+            isOpen={isBottomPanelOpen}
+            onToggle={() => setIsBottomPanelOpen((v) => !v)}
+            activeTab={tab}
+            notes={notes}
+            onNotesChange={(noteTab, val) => setNotes((prev) => ({ ...prev, [noteTab]: val }))}
+            planContent={sessionPlanFiles[activeSelectedPlanPath] || planContent}
+            onPlanContentChange={(newC) => {
+              setPlanContent(newC);
+              setSessionPlanFiles((prev) => ({ ...prev, [activeSelectedPlanPath]: newC }));
+            }}
+            onStartPlanTask={handleStartPlanTask}
+            taskStatuses={taskStatuses}
+            onTogglePlanCheckbox={handleTogglePlanCheckbox}
+            onRequestGeneratePlan={handleRequestGeneratePlan}
+            planFiles={sessionPlanFiles}
+            activePlanFile={activeSelectedPlanPath}
+            defaultSubTab="plan"
+            showTabsInPlanOrder={true}
+            onViewSession={handleViewSession}
+            onSelectPlanFile={(path) => {
+              setActiveSelectedPlanPath(path);
+              if (sessionPlanFiles[path]) setPlanContent(sessionPlanFiles[path]);
+              if (path.includes("hld")) setTab("hld");
+              else if (path.includes("sequence")) setTab("sequence");
+              else if (path.includes("schema")) setTab("schema");
+              else if (path.includes("api")) setTab("api");
+            }}
+          />
+        </div>
 
         {/* AI Mentor side panel */}
         {isAiMentorAllowed && showAiMentor && (
@@ -2966,22 +3410,56 @@ export function SystemDesignStudio({
             >
               <div className="flex-1 overflow-hidden p-0 min-w-0 min-h-0 flex flex-col">
                 <AIMentor
-                  chatTitle={`${taskTitle} - System Design`}
-                  persistenceKey={`sds-${slug}-${ticketId ?? "standalone"}`}
+                  chatTitle={`${currentProjectName || taskTitle || "System Design"} - System Design`}
+                  persistenceKey={`sds-${slug}-${currentProjectId || ticketId || "standalone"}`}
                   planFolder={planFolderForTab}
+                  activePlanFile={activeSelectedPlanPath}
                   activeFile={activeDesignFile}
                   tasks={Array.isArray(ticketData?.tasks) ? ticketData.tasks : []}
                   contextGetter={() => {
-                    return `System Design Lab Ticket: ${taskTitle}\nSubject: ${subject}\nDescription: ${taskDescription || ""}\n\nActive Tab: ${tab.toUpperCase()} (${activeDesignFile})\n\nCurrent Architecture & Files:\n- HLD Nodes: ${nodes.length}, Edges: ${edges.length}\n- Sequence Diagram:\n\`\`\`mermaid\n${seq}\n\`\`\`\n\n- DBML Database Schema:\n\`\`\`dbml\n${schema}\n\`\`\`\n\n- REST APIs:\n${JSON.stringify(apis, null, 2)}\n\n- Notes:\n${JSON.stringify(notes, null, 2)}\n\n- Implementation Plan:\n${planContent}`.trim();
+                    const activeTabName =
+                      tab === "hld"
+                        ? "High Level Architecture (HLD)"
+                        : tab === "sequence"
+                          ? "Sequence Diagram"
+                          : tab === "schema"
+                            ? "Database Schema"
+                            : "REST APIs";
+
+                    return `System Design Studio — Project: ${currentProjectName || "Ecommerce Platform"}
+Selected Active Section: ${activeTabName} (File: ${activeDesignFile})
+
+[CROSS-SECTION DESIGN CONTEXT]:
+The following data reflects the existing state of other sections in the system design. Use this context to inform and align your work, but ONLY generate the implementation plan / changes for the active section "${activeTabName}".
+
+1. HLD Nodes & Edges (${nodes.length} nodes, ${edges.length} connections):
+${nodes.length > 0 ? JSON.stringify({ nodes, edges }, null, 2) : "(Empty HLD)"}
+
+2. Sequence Diagram:
+\`\`\`mermaid
+${seq || "(No sequence diagram yet)"}
+\`\`\`
+
+3. Database Schema (DBML):
+\`\`\`dbml
+${schema || "(No schema tables yet)"}
+\`\`\`
+
+4. REST APIs:
+${apis && apis.length > 0 ? JSON.stringify(apis, null, 2) : "(No API endpoints yet)"}
+
+5. Architectural Notes:
+${JSON.stringify(notes, null, 2)}
+`.trim();
                   }}
                   evalResult={
                     (evaluation as any)?.breakdown
                       ? Object.fromEntries(
-                          (evaluation as any).breakdown.map((b: any) => [
-                            b.title,
-                            { passed: b.score >= b.maxScore, reason: b.feedback },
-                          ])
-                        )
+                        (evaluation as any).breakdown.map((b: any) => [
+                          b.title,
+                          { passed: b.score >= b.maxScore, reason: b.feedback },
+                        ])
+                      )
                       : undefined
                   }
                   files={designFiles}
@@ -2990,14 +3468,12 @@ export function SystemDesignStudio({
                   onSaveFile={handleSaveFile}
                   taskStatuses={taskStatuses as any}
                   onTaskStatusesChange={setTaskStatuses as any}
+                  activeSessionId={activeSessionId}
                   pendingTaskExecution={pendingTaskExecution}
                   requestedMode={requestedMentorMode}
                   onOpenBottomPanel={() => setIsBottomPanelOpen(true)}
                   onOpenFile={(filePath) => {
-                    if (filePath.includes("architecture") || filePath.includes("hld")) setTab("hld");
-                    else if (filePath.includes("sequence") || filePath.endsWith(".mmd")) setTab("sequence");
-                    else if (filePath.includes("schema") || filePath.endsWith(".dbml")) setTab("schema");
-                    else if (filePath.includes("api")) setTab("api");
+                    handleOpenStudioFile(filePath);
                   }}
                   onClose={() => setShowAiMentor(false)}
                 />
@@ -3281,6 +3757,275 @@ export function SystemDesignStudio({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* New Project / Existing Projects Modal for System Design Studio */}
+      {isProjectModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
+          <div className="relative w-full max-w-xl bg-background border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/20">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#f7931e]/15 text-[#f7931e] flex items-center justify-center font-bold">
+                  {projectModalTab === "existing" ? (
+                    <FolderKanban className="w-4 h-4" />
+                  ) : projectModalTab === "git" ? (
+                    <Github className="w-4 h-4 text-primary" />
+                  ) : (
+                    <Boxes className="w-4 h-4" />
+                  )}
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-foreground">
+                    {projectModalTab === "existing"
+                      ? "Existing Projects"
+                      : projectModalTab === "git"
+                        ? "New Git Project"
+                        : "Create New Project"}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {projectModalTab === "existing"
+                      ? "Select or delete your saved architecture projects"
+                      : projectModalTab === "git"
+                        ? "Clone and initialize architecture diagrams from GitHub"
+                        : "Enter a project name to start a new architecture design"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsProjectModalOpen(false)}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {projectModalTab === "git" ? (
+              <div className="p-6 space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <span>Git Repository URL</span>
+                      <span className="text-red-500 font-bold">*</span>
+                    </span>
+                    <span className="text-[10px] text-muted-foreground font-normal">
+                      GitHub repository containing system architecture
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    value={gitStudioRepoUrl}
+                    onChange={(e) => {
+                      setGitStudioRepoUrl(e.target.value);
+                      if (e.target.value.trim()) setProjectError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleCreateGitStudioProject();
+                      }
+                    }}
+                    placeholder="https://github.com/organization/my-architecture.git"
+                    className={`w-full px-3 py-2 text-xs bg-muted/50 border rounded-lg focus:outline-none focus:ring-1 text-foreground placeholder:text-muted-foreground/60 transition-all font-mono ${projectError
+                      ? "border-red-500 focus:ring-red-500 bg-red-500/5"
+                      : "border-border focus:ring-[#f7931e] focus:border-[#f7931e]"
+                      }`}
+                    autoFocus
+                  />
+                  {projectError && (
+                    <span className="text-[11px] text-red-500 font-medium">
+                      {projectError}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                    <span>Default Branch</span>
+                    <span className="text-[10px] text-muted-foreground font-normal">
+                      Branch name
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    value={gitStudioBranch}
+                    onChange={(e) => setGitStudioBranch(e.target.value)}
+                    placeholder="main"
+                    className="w-full px-3 py-1.5 text-xs bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#f7931e] focus:border-[#f7931e] text-foreground font-mono"
+                  />
+                </div>
+
+                <div className="rounded-lg bg-muted/30 border border-border/60 p-3 text-xs space-y-1 text-muted-foreground">
+                  <div className="flex items-center gap-1.5 font-medium text-foreground">
+                    <Github className="w-3.5 h-3.5 text-primary" />
+                    <span>Link Git System Architecture</span>
+                  </div>
+                  <p className="text-[11px]">
+                    Creates a dedicated architecture project linked to this Git repository for version control, commits, and diagram syncing.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => setIsProjectModalOpen(false)}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateGitStudioProject}
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
+                  >
+                    <Github className="w-3.5 h-3.5" />
+                    <span>Initialize Git Project</span>
+                  </button>
+                </div>
+              </div>
+            ) : projectModalTab === "existing" ? (
+              <div className="p-6 max-h-[50vh] overflow-y-auto space-y-3">
+                {savedProjects.length === 0 ? (
+                  <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
+                    <div className="w-12 h-12 rounded-xl bg-muted/60 text-muted-foreground flex items-center justify-center">
+                      <FolderKanban className="w-6 h-6 opacity-60" />
+                    </div>
+                    <div className="space-y-1">
+                      <h4 className="text-sm font-semibold text-foreground">No saved projects yet</h4>
+                      <p className="text-xs text-muted-foreground max-w-sm">
+                        Create your first system design project to switch between architectures seamlessly.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProjectModalTab("new")}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Create Project</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {savedProjects.map((p) => {
+                      const isCurrent = currentProjectId === p.id;
+                      return (
+                        <div
+                          key={p.id}
+                          onClick={() => handleOpenStudioProject(p)}
+                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between group ${isCurrent
+                            ? "border-[#f7931e] bg-[#f7931e]/10 shadow-xs ring-1 ring-[#f7931e]/40"
+                            : "border-border/70 bg-card/60 hover:bg-muted/40 hover:border-border"
+                            }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <span className="text-xs font-semibold text-foreground truncate max-w-[170px]">
+                                {p.name}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteStudioProject(p.id, e)}
+                                className="w-5 h-5 rounded flex items-center justify-center text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
+                                title="Delete project"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">
+                              {p.design?.nodes?.length || 0} nodes · {p.design?.apis?.length || 0} APIs
+                            </p>
+                            <p className="text-[10px] text-muted-foreground/70 font-mono mt-0.5">
+                              {new Date(p.createdAt).toLocaleDateString()}
+                            </p>
+                          </div>
+
+                          <div className="pt-2.5 border-t border-border/40 mt-2.5 flex items-center justify-between text-[11px]">
+                            <span className="text-muted-foreground font-mono text-[10px]">
+                              {isCurrent ? "Active Project" : "Click to load"}
+                            </span>
+                            <span className={`font-semibold text-xs flex items-center gap-1 ${isCurrent ? "text-emerald-500" : "text-[#f7931e]"
+                              }`}>
+                              {isCurrent ? (
+                                <>
+                                  <Check className="w-3 h-3" />
+                                  <span>Active</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span>Open</span>
+                                  <ArrowRight className="w-3 h-3" />
+                                </>
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="p-6 space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <span>Project Name</span>
+                      <span className="text-red-500 font-bold">*</span>
+                    </span>
+                    <span className="text-[10px] text-muted-foreground font-normal">
+                      Name of the system design architecture
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    value={newProjectName}
+                    onChange={(e) => {
+                      setNewProjectName(e.target.value);
+                      if (e.target.value.trim()) setProjectError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleCreateNewStudioProject();
+                      }
+                    }}
+                    placeholder="e.g. ecommerce_order_platform, ride_sharing_system..."
+                    className={`w-full px-3 py-2 text-xs bg-muted/50 border rounded-lg focus:outline-none focus:ring-1 text-foreground placeholder:text-muted-foreground/60 transition-all ${projectError
+                      ? "border-red-500 focus:ring-red-500 bg-red-500/5"
+                      : "border-border focus:ring-[#f7931e] focus:border-[#f7931e]"
+                      }`}
+                    autoFocus
+                  />
+                  {projectError && (
+                    <span className="text-[11px] text-red-500 font-medium">
+                      {projectError}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => setIsProjectModalOpen(false)}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateNewStudioProject}
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Create Project</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
