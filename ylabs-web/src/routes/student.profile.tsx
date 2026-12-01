@@ -8,10 +8,11 @@ import { ProfilePage } from "@/features/profile/components/ProfilePage";
 import { PerformancePage } from "@/features/performance/components/PerformancePage";
 import { ConnectionsTab } from "@/features/settings/components/ConnectionsTab";
 import { SecurityTab } from "@/features/settings/components/SecurityTab";
+import { AIKeysTab } from "@/features/settings/components/AIKeysTab";
 import { ToastContainer } from "@/components/profile-ui/Toast";
 import { ProfilePageSkeleton } from "@/features/profile/components/ProfileSkeleton";
 
-export type ProfileTab = "overview" | "performance" | "connections" | "security";
+export type ProfileTab = "overview" | "performance" | "connections" | "security" | "ai-keys";
 
 const profileSearchSchema = z.object({
   tab: z.string().optional(),
@@ -43,6 +44,8 @@ function StudentProfileRoute() {
     activeTab = "connections";
   } else if (rawTab === "security" || (rawTab === "settings" && rawSection === "security")) {
     activeTab = "security";
+  } else if (rawTab === "ai-keys" || rawTab === "byok" || (rawTab === "settings" && (rawSection === "ai-keys" || rawSection === "byok"))) {
+    activeTab = "ai-keys";
   } else {
     // "profile", "settings", or "overview"
     activeTab = "overview";
@@ -110,6 +113,7 @@ function StudentProfileRoute() {
     { id: "performance", label: "Performance" },
     { id: "connections", label: "Connections" },
     { id: "security", label: "Security" },
+    { id: "ai-keys", label: "AI & API Keys" },
   ];
 
   return (
@@ -174,6 +178,8 @@ function StudentProfileRoute() {
                 {activeTab === "connections" && <ConnectionsTab />}
 
                 {activeTab === "security" && <SecurityTab />}
+
+                {activeTab === "ai-keys" && <AIKeysTab />}
               </div>
             </main>
           </div>

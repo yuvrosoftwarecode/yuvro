@@ -4,11 +4,12 @@ import { ProfilePage } from "./ProfilePage";
 import { PerformancePage } from "@/features/performance/components/PerformancePage";
 import { ConnectionsTab } from "@/features/settings/components/ConnectionsTab";
 import { SecurityTab } from "@/features/settings/components/SecurityTab";
+import { AIKeysTab } from "@/features/settings/components/AIKeysTab";
 import { ToastContainer } from "@/components/profile-ui/Toast";
 import { ProfilePageSkeleton } from "./ProfileSkeleton";
 import { useProfileStore } from "../store/profileStore";
 
-export type ProfileTab = "overview" | "performance" | "connections" | "security";
+export type ProfileTab = "overview" | "performance" | "connections" | "security" | "ai-keys";
 
 export interface ProfileViewProps {
   activeTab: ProfileTab;
@@ -33,6 +34,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         { id: "performance", label: "Performance" },
         { id: "connections", label: "Connections" },
         { id: "security", label: "Security" },
+        { id: "ai-keys", label: "AI & API Keys" },
       ]
     : [
         { id: "overview", label: "Overview" },
@@ -102,6 +104,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {activeTab === "connections" && isOwner && <ConnectionsTab />}
 
                 {activeTab === "security" && isOwner && <SecurityTab />}
+
+                {activeTab === "ai-keys" && isOwner && <AIKeysTab />}
               </div>
             </main>
           </div>

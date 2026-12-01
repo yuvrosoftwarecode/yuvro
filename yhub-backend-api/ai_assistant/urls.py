@@ -10,6 +10,7 @@ from .views import (
     ChatViewSet,
     InterviewSessionViewSet,
     LabScoringViewSet,
+    UserAIKeyViewSet,
 )
 from .lab_task_ai.views import LabTaskAIViewSet
 
@@ -21,6 +22,7 @@ router.register(r"usage", AIAgentUsageViewSet, basename="aiagentusage")
 router.register(
     r"configurations", AIAgentConfigurationViewSet, basename="aiagentconfiguration"
 )
+router.register(r"user-keys", UserAIKeyViewSet, basename="useraikey")
 router.register(r"chat", ChatViewSet, basename="chat")
 router.register(r"interviews", InterviewSessionViewSet, basename="interviewsession")
 router.register(r"scoring", LabScoringViewSet, basename="labscoring")

@@ -8,6 +8,7 @@ from .models import (
     InterviewSession,
     InterviewReport,
     LabScoringEvaluation,
+    UserAIKey,
 )
 
 
@@ -270,4 +271,22 @@ class LabScoringEvaluationAdmin(admin.ModelAdmin):
     search_fields = ["lab_id", "ticket_id", "user__username", "user__email"]
     readonly_fields = ["id", "created_at"]
     ordering = ["-created_at"]
+
+
+@admin.register(UserAIKey)
+class UserAIKeyAdmin(admin.ModelAdmin):
+    list_display = [
+        "id",
+        "user",
+        "provider",
+        "key_hint",
+        "is_active",
+        "is_valid",
+        "last_tested_at",
+        "created_at",
+    ]
+    list_filter = ["provider", "is_active", "is_valid", "created_at"]
+    search_fields = ["user__username", "user__email", "key_hint"]
+    readonly_fields = ["id", "key_hint", "last_tested_at", "created_at", "updated_at"]
+    ordering = ["-updated_at"]
 

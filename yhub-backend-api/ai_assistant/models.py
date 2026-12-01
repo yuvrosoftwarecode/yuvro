@@ -255,3 +255,37 @@ class LabScoringEvaluation(models.Model):
     def __str__(self):
         return f"LabEval {self.lab_type} - Score {self.overall_score} ({self.created_at})"
 
+
+class UserAIKey(models.Model):
+    """
+    Stores Bring Your Own Key (BYOK) configurations encrypted at rest for a user.
+    """
+    PROVIDER_CHOICES = [
+        ("openai", "OpenAI"),
+        ("gemini", "Google Gemini"),
+        ("anthropic", "Anthropic"),
+        ("deepseek", "DeepSeek"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="ai_keys"
+    )
+    provider = models.CharField(max_length=50, choices=PROVIDER_CHOICES)
+    encrypted_key = models.BinaryField()
+    key_hint = models.CharField(max_length=64)
+    is_active = models.BooleanField(default=True)
+    is_valid = models.BooleanField(default=True)
+    last_tested_at = models.DateTimeField(null=True, blank=True)
+    error_message = models.CharField(max_length=255, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        unique_together = ["user", "provider"]
+
+    def __str__(self):
+        return f"{self.user.username} - {self.provider} ({self.key_hint})"
+
+

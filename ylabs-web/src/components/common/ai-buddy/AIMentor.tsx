@@ -27,10 +27,13 @@ import {
   AtSign,
   Pencil,
   SlidersHorizontal,
+  Key,
 } from "lucide-react";
 import useAIChat from "@/components/common/ai-buddy/useAIChat";
 import { yhubApiAuthUtil } from "@/utils/RestApiAuthUtil";
 import { WalletBalanceBadge } from "@/components/credits/WalletBalanceBadge";
+import { BYOKModal } from "@/components/common/ai-buddy/BYOKModal";
+import { userKeysService, UserAIKeyItem, BYOK_KEYS_UPDATED_EVENT } from "@/services/userKeysService";
 import {
   applyDiffOrCode,
   parseMultiFileAgentResponse,
@@ -698,6 +701,85 @@ export function AIMentor({
     }
   }, [contextGetter, activeFile, ticketTasks, evalResult, consoleOutput, outputJson, testResults]);
 
+  const [isBYOKModalOpen, setIsBYOKModalOpen] = useState(false);
+  const [byokModalInitialProvider, setByokModalInitialProvider] = useState<string | null>(null);
+  const [byokKeys, setByokKeys] = useState<UserAIKeyItem[]>([]);
+  const [byokEnabled, setByokEnabled] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("ai-mentor-byok-enabled");
+      if (saved !== null) return saved === "true";
+    }
+    return false;
+  });
+
+  const handleToggleByok = useCallback((next: boolean) => {
+    setByokEnabled(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("ai-mentor-byok-enabled", String(next));
+    }
+  }, []);
+
+  const fetchBYOKKeys = useCallback(async () => {
+    try {
+      const data = await userKeysService.getKeys();
+      setByokKeys(data);
+      // Auto-enable BYOK on first load if user hasn't explicitly set preference and has an active valid key
+      if (typeof window !== "undefined" && localStorage.getItem("ai-mentor-byok-enabled") === null) {
+        const hasValid = data.some((k) => k.is_active && k.is_valid);
+        if (hasValid) {
+          setByokEnabled(true);
+          localStorage.setItem("ai-mentor-byok-enabled", "true");
+        }
+      }
+    } catch {
+      // non-blocking
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchBYOKKeys();
+    const handleKeysUpdated = () => {
+      fetchBYOKKeys();
+    };
+    window.addEventListener(BYOK_KEYS_UPDATED_EVENT, handleKeysUpdated);
+    return () => {
+      window.removeEventListener(BYOK_KEYS_UPDATED_EVENT, handleKeysUpdated);
+    };
+  }, [fetchBYOKKeys]);
+
+  const activeBYOKKeys = useMemo(() => {
+    return byokKeys.filter((k) => k.is_active);
+  }, [byokKeys]);
+
+  const pickDefaultAgentId = useCallback(
+    (agentList: Array<{ id: string; name: string; provider?: string; model_name?: string }>) => {
+      if (agentList.length === 0) return null;
+
+      if (byokEnabled && activeBYOKKeys.length > 0) {
+        const byokAgent = agentList.find((a) =>
+          activeBYOKKeys.some((k) => k.provider === a.provider && k.is_valid)
+        ) || agentList.find((a) =>
+          activeBYOKKeys.some((k) => k.provider === a.provider)
+        );
+        if (byokAgent) return byokAgent.id;
+      }
+
+      const deepseekAgent =
+        agentList.find((a) => a.provider === "deepseek" && (a.model_name === "deepseek-chat" || a.model_name === "deepseek-flash")) ||
+        agentList.find((a) => a.provider === "deepseek");
+      const geminiAgent = agentList.find((a) => a.name.toLowerCase().includes("gemini") || a.model_name?.toLowerCase().includes("gemini") || a.provider?.toLowerCase().includes("google"));
+      const claudeAgent = agentList.find((a) => a.name.toLowerCase().includes("claude") || a.name.toLowerCase().includes("sonnet"));
+
+      if (mentorMode === "agent" || mentorMode === "plan") {
+        const best = deepseekAgent || geminiAgent || claudeAgent || agentList[0];
+        return best?.id || null;
+      }
+      const defaultAgent = deepseekAgent || geminiAgent || agentList[0];
+      return defaultAgent?.id || null;
+    },
+    [byokEnabled, activeBYOKKeys, mentorMode],
+  );
+
   // Selected agent id state that syncs with user choice and mode
   const selectedAgentIdForMode = modeAgents[mentorMode] || null;
 
@@ -725,31 +807,24 @@ export function AIMentor({
     persistenceKey,
     mode: mentorMode,
     selectedAgentId: selectedAgentIdForMode,
+    defaultAgentSelector: pickDefaultAgentId,
+    useByok: byokEnabled,
   });
 
   // Determine current active agent for the current mentor mode
   const currentSelectedAgentId = useMemo(() => {
     if (modeAgents[mentorMode]) return modeAgents[mentorMode];
-    if (agents.length === 0) return null;
-
-    // For Plan and Agent mode, prioritize configured DeepSeek model
-    const deepseekAgent =
-      agents.find((a) => a.provider === "deepseek" && (a.model_name === "deepseek-chat" || a.model_name === "deepseek-flash")) ||
-      agents.find((a) => a.provider === "deepseek");
-    const geminiAgent = agents.find((a) => a.name.toLowerCase().includes("gemini") || a.model_name?.toLowerCase().includes("gemini") || a.provider?.toLowerCase().includes("google"));
-    const claudeAgent = agents.find((a) => a.name.toLowerCase().includes("claude") || a.name.toLowerCase().includes("sonnet"));
-
-    if (mentorMode === "agent" || mentorMode === "plan") {
-      const best = deepseekAgent || geminiAgent || claudeAgent || agents[0];
-      return best?.id || null;
-    }
-    const defaultAgent = deepseekAgent || geminiAgent || agents[0];
-    return defaultAgent?.id || null;
-  }, [modeAgents, mentorMode, agents]);
+    return pickDefaultAgentId(agents);
+  }, [modeAgents, mentorMode, agents, pickDefaultAgentId]);
 
   const activeAgent = useMemo(() => {
     return agents.find((a) => a.id === currentSelectedAgentId) || agents[0] || null;
   }, [agents, currentSelectedAgentId]);
+
+  const activeAgentHasByokKey = useMemo(() => {
+    if (!activeAgent?.provider) return false;
+    return activeBYOKKeys.some((k) => k.provider === activeAgent.provider);
+  }, [activeAgent, activeBYOKKeys]);
 
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
   const modelDropdownRef = useRef<HTMLDivElement>(null);
@@ -1092,6 +1167,8 @@ export function AIMentor({
           page_content: getModeContext("agent"),
           stream: true,
           ai_agent_id: currentSelectedAgentId,
+          use_byok: byokEnabled,
+          ...(byokEnabled && activeAgent?.provider ? { byok_provider: activeAgent.provider } : {}),
         }),
       });
 
@@ -2451,25 +2528,77 @@ export function AIMentor({
                 <button
                   type="button"
                   onClick={() => setModelDropdownOpen((prev) => !prev)}
-                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10.5px] font-medium bg-muted/60 hover:bg-muted text-foreground border border-border/60 transition-all cursor-pointer shadow-2xs max-w-[130px]"
-                  title={`Model for ${currentMode.label} mode: ${activeAgent?.name || "Auto"}`}
+                  className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10.5px] font-medium transition-all cursor-pointer shadow-2xs max-w-[145px] border ${
+                    byokEnabled
+                      ? activeAgentHasByokKey
+                        ? "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                        : "bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                      : "bg-muted/60 hover:bg-muted text-foreground border-border/60"
+                  }`}
+                  title={
+                    byokEnabled
+                      ? activeAgentHasByokKey
+                        ? `BYOK ON · ${activeAgent?.name || "Auto"} (0 credits)`
+                        : `BYOK ON · Add ${activeAgent?.provider?.toUpperCase() || ""} key`
+                      : `Model for ${currentMode.label} mode: ${activeAgent?.name || "Auto"}`
+                  }
                 >
+                  {byokEnabled && (
+                    <Key
+                      size={10}
+                      className={`shrink-0 ${activeAgentHasByokKey ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}
+                    />
+                  )}
                   <span className="truncate">{activeAgent?.name?.replace(/\(.*\)/, "") || "Model"}</span>
                   <ChevronDown size={10} className={`text-muted-foreground shrink-0 transition-transform ${modelDropdownOpen ? "rotate-180" : ""}`} />
                 </button>
 
                 {modelDropdownOpen && (
-                  <div className="absolute right-0 bottom-full mb-1 w-64 rounded-xl bg-popover/95 backdrop-blur-md border border-border shadow-2xl z-50 p-2 space-y-2 animate-in fade-in-50 zoom-in-95">
+                  <div className="absolute right-0 bottom-full mb-1 w-72 rounded-xl bg-popover/95 backdrop-blur-md border border-border shadow-2xl z-50 p-2 space-y-2 animate-in fade-in-50 zoom-in-95">
                     {/* Header info */}
                     <div className="flex items-center justify-between text-[10px] px-1 text-muted-foreground border-b border-border/40 pb-1.5">
                       <span>Model for <strong className="text-foreground">{currentMode.label}</strong> mode:</span>
                       <span className="text-[#f7931e] font-medium">{currentMode.icon}</span>
                     </div>
 
-                    {/* Model List for currently selected mode */}
+                    {/* BYOK ON / OFF Toggle right inside Model Selector */}
+                    <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-muted/60 border border-border/50">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleByok(!byokEnabled)}
+                        className="flex items-center gap-1.5 text-[11px] font-medium text-foreground cursor-pointer flex-1 text-left"
+                        title="Toggle Bring Your Own Key (0 platform credits)"
+                      >
+                        <Key size={11} className={byokEnabled ? "text-emerald-500" : "text-muted-foreground"} />
+                        <span>Use Own Key (BYOK)</span>
+                        <span
+                          className={`ml-auto px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider ${
+                            byokEnabled
+                              ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+                              : "bg-muted text-muted-foreground border border-border/60"
+                          }`}
+                        >
+                          {byokEnabled ? "ON" : "OFF"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setByokModalInitialProvider(activeAgent?.provider || null);
+                          setIsBYOKModalOpen(true);
+                          setModelDropdownOpen(false);
+                        }}
+                        className="text-[10px] font-semibold text-primary hover:underline px-1.5 py-0.5 rounded hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        Keys
+                      </button>
+                    </div>
+
+                    {/* Model List from backend AIAgents */}
                     <div className="max-h-56 overflow-y-auto space-y-0.5" style={{ scrollbarWidth: "thin" }}>
                       {agents.map((ag) => {
                         const isSelected = ag.id === (activeAgent?.id);
+                        const hasKeyForAg = activeBYOKKeys.some((k) => k.provider === ag.provider);
                         return (
                           <button
                             key={ag.id}
@@ -2484,14 +2613,48 @@ export function AIMentor({
                               }`}
                           >
                             <div className="min-w-0 flex-1 pr-1.5">
-                              <div className="truncate font-medium">{ag.name}</div>
+                              <div className="truncate font-medium flex items-center gap-1.5">
+                                <span className="truncate">{ag.name}</span>
+                              </div>
                               {(ag.provider || ag.model_name) && (
                                 <div className={`text-[9.5px] truncate ${isSelected ? "text-white/80" : "text-muted-foreground"}`}>
                                   {ag.provider ? `${ag.provider} · ` : ""}{ag.model_name || ""}
                                 </div>
                               )}
                             </div>
-                            {isSelected && <Check size={12} className="shrink-0" />}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {byokEnabled && (
+                                hasKeyForAg ? (
+                                  <span
+                                    className={`text-[9px] px-1.5 py-0.5 rounded-full font-semibold ${
+                                      isSelected
+                                        ? "bg-white/20 text-white"
+                                        : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                    }`}
+                                  >
+                                    BYOK
+                                  </span>
+                                ) : (
+                                  <span
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setByokModalInitialProvider(ag.provider || null);
+                                      setIsBYOKModalOpen(true);
+                                      setModelDropdownOpen(false);
+                                    }}
+                                    className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium underline cursor-pointer ${
+                                      isSelected
+                                        ? "bg-white/20 text-white"
+                                        : "bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25"
+                                    }`}
+                                    title={`Add ${ag.provider?.toUpperCase()} API key`}
+                                  >
+                                    + Key
+                                  </span>
+                                )
+                              )}
+                              {isSelected && <Check size={12} className="shrink-0" />}
+                            </div>
                           </button>
                         );
                       })}
@@ -2526,6 +2689,24 @@ export function AIMentor({
         onApplySelected={(selectedFiles: Record<string, string>) => {
           if (onApplyFiles) onApplyFiles(selectedFiles);
           setReviewModalOpen(false);
+        }}
+      />
+
+      {/* In-IDE BYOK Modal */}
+      <BYOKModal
+        isOpen={isBYOKModalOpen}
+        onClose={() => setIsBYOKModalOpen(false)}
+        agents={agents}
+        initialProvider={byokModalInitialProvider}
+        onKeysChanged={(savedProvider) => {
+          fetchBYOKKeys();
+          if (savedProvider) {
+            handleToggleByok(true);
+            const matched = agents.find((a) => a.provider === savedProvider);
+            if (matched) {
+              handleSetModeAgent(mentorMode, matched.id);
+            }
+          }
         }}
       />
     </div>

@@ -28,7 +28,10 @@ const useAIChat = (config?: {
   persistenceKey?: string;
   chatTitle?: string;
   selectedAgentId?: string | null;
+  defaultAgentSelector?: (agents: Agent[]) => string | null;
   mode?: string;
+  useByok?: boolean;
+  byokProvider?: string | null;
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -42,7 +45,10 @@ const useAIChat = (config?: {
   const getContext = config?.getContext;
   const persistenceKey = config?.persistenceKey;
   const selectedAgentId = config?.selectedAgentId;
+  const defaultAgentSelector = config?.defaultAgentSelector;
   const mode = config?.mode || "ask";
+  const useByok = config?.useByok;
+  const byokProvider = config?.byokProvider;
 
   const getScopedStorageKey = useCallback(() => {
     const base = persistenceKey || "default";
@@ -132,11 +138,24 @@ const useAIChat = (config?: {
     setSuggestedPrompts(Array.from(new Set(prompts)).slice(0, 3));
   }, []);
 
+  const resolveDefaultAgentId = useCallback(() => {
+    if (selectedAgentId) return selectedAgentId;
+    if (defaultAgentSelector) {
+      const picked = defaultAgentSelector(agents);
+      if (picked) return picked;
+    }
+    if (byokProvider) {
+      const byokAgent = agents.find((a) => a.provider === byokProvider);
+      if (byokAgent?.id) return byokAgent.id;
+    }
+    return agents[0]?.id || null;
+  }, [selectedAgentId, defaultAgentSelector, byokProvider, agents]);
+
   const ensureSession = useCallback(async () => {
     if (sessionId) return sessionId;
 
     try {
-      const agentId = selectedAgentId || agents[0]?.id;
+      const agentId = resolveDefaultAgentId();
       if (!agentId) {
         const localId = `local-${uuidv4()}`;
         setSessionId(localId);
@@ -164,7 +183,7 @@ const useAIChat = (config?: {
     const fallbackSessionId = `local-${uuidv4()}`;
     setSessionId(fallbackSessionId);
     return fallbackSessionId;
-  }, [agents, selectedAgentId, config?.chatTitle, getContext, sessionId, mode, getScopedStorageKey]);
+  }, [resolveDefaultAgentId, config?.chatTitle, getContext, sessionId, mode, getScopedStorageKey]);
 
   const sendMessage = useCallback(
     async (content: string, extraContext?: string) => {
@@ -206,7 +225,9 @@ const useAIChat = (config?: {
           max_tokens: 4096,
           page_content: fullPageContent,
           stream: true,
-          ai_agent_id: selectedAgentId || agents[0]?.id || null,
+          ai_agent_id: resolveDefaultAgentId(),
+          ...(useByok !== undefined ? { use_byok: useByok } : {}),
+          ...(byokProvider ? { byok_provider: byokProvider } : {}),
         };
 
         const streamingBufferRef = { current: "" };
@@ -482,7 +503,7 @@ const useAIChat = (config?: {
         setIsLoading(false);
       }
     },
-    [ensureSession, getContext, agents, selectedAgentId],
+    [ensureSession, getContext, resolveDefaultAgentId, useByok, byokProvider],
   );
 
   const stopGeneration = useCallback(() => {
