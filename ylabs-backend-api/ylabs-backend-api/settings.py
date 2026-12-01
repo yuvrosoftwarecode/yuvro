@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     "allauth.socialaccount",
     "allauth.socialaccount.providers.google",
     "authentication",
+    "clubs",
     "lab",
     "recruiter",
     "skill_evaluation",

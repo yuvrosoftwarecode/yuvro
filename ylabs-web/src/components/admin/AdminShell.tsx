@@ -4,6 +4,7 @@ import { useAuth } from "@/lib/auth";
 import { DeployInfo } from "@/components/common/DeployInfo";
 import {
   Users,
+  UsersRound,
   FlaskConical,
   Briefcase,
   LogOut,
@@ -32,6 +33,7 @@ const NAV: { group: string; items: { to: string; label: string; icon: any }[] }[
     group: "People",
     items: [
       { to: "/admin/users", label: "Users", icon: Users },
+      { to: "/admin/clubs", label: "Student Clubs", icon: UsersRound },
       { to: "/admin/referrals", label: "Referrals", icon: Gift },
       { to: "/admin/recruiters", label: "Recruiters", icon: Briefcase },
     ],

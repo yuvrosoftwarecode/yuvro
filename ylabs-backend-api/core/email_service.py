@@ -435,6 +435,41 @@ class EmailService:
         )
 
     @classmethod
+    def send_club_invitation(
+        cls,
+        to_email: str,
+        club_name: str,
+        invite_token: str,
+        inviter_name: str = "",
+        user_name: str = "",
+        expiry_days: int = 7,
+    ) -> bool:
+        """Send student club invitation email with token-backed acceptance URL."""
+        app_name = cls.get_application_name()
+        frontend_url = cls.get_frontend_url()
+        invite_url = f"{frontend_url}/student/clubs/invite?token={invite_token}"
+        subject = f"Invitation to join {club_name} | {app_name}"
+
+        context = {
+            "user_name": user_name,
+            "organization_name": club_name,
+            "invite_headline": f"You've been invited to join {club_name}",
+            "inviter_name": inviter_name,
+            "invite_url": invite_url,
+            "role": "Student Member",
+            "expiry_days": expiry_days,
+            "category_label": "STUDENT CLUB INVITATION",
+            "footer_reason": f"You are receiving this invitation to join the {club_name} student club on {app_name}.",
+        }
+
+        return cls.send_templated_email(
+            to_email=to_email,
+            subject=subject,
+            template_name="emails/transactional/invitation.html",
+            context=context,
+        )
+
+    @classmethod
     def send_evaluation_invitation(
         cls,
         to_email: str,
