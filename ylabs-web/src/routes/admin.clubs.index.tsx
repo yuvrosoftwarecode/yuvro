@@ -10,10 +10,12 @@ import {
   Users,
   ArrowRight,
   CheckCircle2,
+  Send,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AdminShell, Badge, KpiCard } from "@/components/admin/AdminShell";
+import { InviteClubMemberDialog } from "@/components/admin/InviteClubMemberDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -43,6 +45,7 @@ function AdminClubsPage() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
+  const [inviteClub, setInviteClub] = useState<StudentClub | null>(null);
 
   const loadData = useCallback(async (q: string) => {
     setLoading(true);
@@ -203,6 +206,13 @@ function AdminClubsPage() {
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setInviteClub(club)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#e5e5e5] bg-white px-2.5 py-1 text-xs font-medium text-neutral-800 hover:bg-[#fffbf6]"
+                        >
+                          <Send className="h-3 w-3 text-[#f7931e]" /> Invite
+                        </button>
                         <Link
                           to="/admin/clubs/$id"
                           params={{ id: club.id }}
@@ -227,6 +237,15 @@ function AdminClubsPage() {
           </div>
         )}
       </div>
+
+      <InviteClubMemberDialog
+        club={inviteClub}
+        open={inviteClub !== null}
+        onOpenChange={(open) => {
+          if (!open) setInviteClub(null);
+        }}
+        onInvited={() => loadData(search)}
+      />
     </AdminShell>
   );
 }

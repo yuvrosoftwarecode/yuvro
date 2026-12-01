@@ -93,19 +93,28 @@ export interface AdminStudentListItem {
   role: string;
 }
 
+export interface ApiErrorPayload {
+  detail?: string;
+  code?: string;
+  signup_url?: string;
+  name?: string[];
+}
+
 export interface ApiErrorShape {
-  data?: {
-    detail?: string;
-    code?: string;
-    signup_url?: string;
-    name?: string[];
-  };
+  details?: ApiErrorPayload;
+  data?: ApiErrorPayload;
   message?: string;
 }
 
-export function getApiErrorMessage(err: unknown, fallback: string): string {
+export function getApiErrorPayload(err: unknown): ApiErrorPayload | undefined {
   const e = err as ApiErrorShape | undefined;
-  return e?.data?.name?.[0] || e?.data?.detail || e?.message || fallback;
+  return e?.details ?? e?.data;
+}
+
+export function getApiErrorMessage(err: unknown, fallback: string): string {
+  const payload = getApiErrorPayload(err);
+  const e = err as ApiErrorShape | undefined;
+  return payload?.name?.[0] || payload?.detail || e?.message || fallback;
 }
 
 class ClubService {
