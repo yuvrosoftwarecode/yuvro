@@ -76,6 +76,17 @@ export interface AdminReferrerDetails {
   referrals: AdminReferralDetailItem[];
 }
 
+export interface StudentReferralCountEntry {
+  yhub_user_id: string | null;
+  joined_count: number;
+  pending_count: number;
+  referral_code: string | null;
+}
+
+export interface StudentReferralCountsResponse {
+  counts: Record<string, StudentReferralCountEntry>;
+}
+
 class ReferralService {
   async getMyReferralCode(): Promise<ReferralCodeResponse> {
     return yhubApiAuthUtil.get<ReferralCodeResponse>("/referrals/my-code/");
@@ -133,6 +144,17 @@ class ReferralService {
 
   async getAdminStudentDetails(userId: string): Promise<AdminReferrerDetails> {
     return yhubApiAuthUtil.get<AdminReferrerDetails>(`/referrals/admin/students/${userId}/`);
+  }
+
+  async getAdminStudentReferralCounts(
+    users: Array<{ id: string; email: string }>,
+  ): Promise<Record<string, StudentReferralCountEntry>> {
+    if (users.length === 0) return {};
+    const res = await yhubApiAuthUtil.post<StudentReferralCountsResponse>(
+      "/referrals/admin/student-counts/",
+      { users },
+    );
+    return res?.counts || {};
   }
 }
 

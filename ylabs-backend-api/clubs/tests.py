@@ -7,6 +7,8 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from authentication.models import College
+
 from .models import ClubInvitationStatus, StudentClub, StudentClubInvitation, StudentClubMember
 
 User = get_user_model()
@@ -77,6 +79,83 @@ class StudentClubAPITests(APITestCase):
         list_res = self.client.get("/api/clubs/")
         self.assertEqual(list_res.status_code, status.HTTP_200_OK)
         self.assertEqual(len(list_res.data), 1)
+
+    def test_admin_can_create_update_and_search_club_with_college(self):
+        existing_college = College.objects.create(name="IIT Madras", verification_status="approved")
+        self.client.force_authenticate(user=self.admin)
+
+        # Create club using existing college UUID
+        res1 = self.client.post(
+            "/api/clubs/",
+            {
+                "name": "Madras AI Club",
+                "description": "AI & ML",
+                "college": str(existing_college.id),
+            },
+            format="json",
+        )
+        self.assertEqual(res1.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(str(res1.data["college"]), str(existing_college.id))
+        self.assertEqual(res1.data["college_name"], "IIT Madras")
+
+        # Create club using free-text college_name (creates approved College record)
+        res2 = self.client.post(
+            "/api/clubs/",
+            {
+                "name": "Bombay Systems Club",
+                "description": "Systems",
+                "college_name": "IIT Bombay",
+            },
+            format="json",
+        )
+        self.assertEqual(res2.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res2.data["college_name"], "IIT Bombay")
+        self.assertTrue(College.objects.filter(name="IIT Bombay").exists())
+
+        # List colleges endpoint returns both
+        colleges_res = self.client.get("/api/clubs/colleges/")
+        self.assertEqual(colleges_res.status_code, status.HTTP_200_OK)
+        college_names = [c["name"] for c in colleges_res.data]
+        self.assertIn("IIT Madras", college_names)
+        self.assertIn("IIT Bombay", college_names)
+
+        # Search clubs by college name
+        search_res = self.client.get("/api/clubs/?search=Bombay")
+        self.assertEqual(search_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(search_res.data), 1)
+        self.assertEqual(search_res.data[0]["name"], "Bombay Systems Club")
+
+        # Clear college via PATCH
+        patch_res = self.client.patch(
+            f"/api/clubs/{res2.data['id']}/",
+            {"college": None},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        self.assertIsNone(patch_res.data["college"])
+        self.assertIsNone(patch_res.data["college_name"])
+
+    def test_admin_can_create_college_and_prevent_duplicates(self):
+        self.client.force_authenticate(user=self.admin)
+
+        res = self.client.post(
+            "/api/clubs/colleges/",
+            {"name": "CVR College of Engineering"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data["name"], "CVR College of Engineering")
+        self.assertEqual(res.data["verification_status"], "approved")
+
+        dup = self.client.post(
+            "/api/clubs/colleges/",
+            {"name": "cvr college of engineering"},
+            format="json",
+        )
+        self.assertEqual(dup.status_code, status.HTTP_400_BAD_REQUEST)
+
+        empty = self.client.post("/api/clubs/colleges/", {"name": "   "}, format="json")
+        self.assertEqual(empty.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_admin_can_add_only_student_members(self):
         club = StudentClub.objects.create(

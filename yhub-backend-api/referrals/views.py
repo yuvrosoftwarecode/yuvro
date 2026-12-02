@@ -186,3 +186,25 @@ class AdminReferrerDetailView(APIView):
             )
         serializer = AdminReferrerDetailSerializer(details)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class AdminStudentReferralCountsView(APIView):
+    permission_classes = [IsAdminOrStaff]
+
+    def post(self, request):
+        users_payload = request.data.get("users")
+        if users_payload is None:
+            user_ids = request.data.get("user_ids") or []
+            emails = request.data.get("emails") or []
+            users_payload = [{"id": str(uid)} for uid in user_ids] + [
+                {"email": str(em)} for em in emails
+            ]
+
+        if not isinstance(users_payload, list):
+            return Response(
+                {"detail": "users must be a list of {id, email} objects."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        counts = ReferralService.get_student_referral_counts(users_payload)
+        return Response({"counts": counts}, status=status.HTTP_200_OK)

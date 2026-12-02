@@ -5,6 +5,8 @@ export interface StudentClub {
   name: string;
   slug: string;
   description: string;
+  college: string | null;
+  college_name: string | null;
   is_active: boolean;
   member_count: number;
   pending_invitations_count: number;
@@ -12,6 +14,12 @@ export interface StudentClub {
   created_by_name: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ClubCollegeOption {
+  id: string | null;
+  name: string;
+  verification_status?: string;
 }
 
 export interface ClubSummary {
@@ -47,6 +55,7 @@ export interface ClubInvitation {
   club: string;
   club_name: string;
   club_description: string;
+  club_college_name?: string | null;
   email: string;
   invited_user: string | null;
   invited_user_summary: ClubUserSummary | null;
@@ -80,6 +89,8 @@ export interface MyClubMembership {
     name: string;
     slug: string;
     description: string;
+    college?: string | null;
+    college_name?: string | null;
     member_count: number;
   };
 }
@@ -91,6 +102,7 @@ export interface AdminStudentListItem {
   first_name: string;
   last_name: string;
   role: string;
+  college?: string | null;
 }
 
 export interface ApiErrorPayload {
@@ -131,13 +143,27 @@ class ClubService {
     return restApiAuthUtil.get<StudentClub>(`/clubs/${id}/`);
   }
 
-  async createClub(payload: { name: string; description?: string }): Promise<StudentClub> {
+  async listColleges(search = ""): Promise<ClubCollegeOption[]> {
+    const query = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+    return restApiAuthUtil.get<ClubCollegeOption[]>(`/clubs/colleges/${query}`);
+  }
+
+  async createCollege(payload: { name: string }): Promise<ClubCollegeOption> {
+    return restApiAuthUtil.post<ClubCollegeOption>("/clubs/colleges/", payload);
+  }
+
+  async createClub(payload: {
+    name: string;
+    description?: string;
+    college?: string | null;
+    college_name?: string | null;
+  }): Promise<StudentClub> {
     return restApiAuthUtil.post<StudentClub>("/clubs/", payload);
   }
 
   async updateClub(
     id: string,
-    payload: Partial<Pick<StudentClub, "name" | "description" | "is_active">>,
+    payload: Partial<Pick<StudentClub, "name" | "description" | "is_active" | "college" | "college_name">>,
   ): Promise<StudentClub> {
     return restApiAuthUtil.patch<StudentClub>(`/clubs/${id}/`, payload);
   }

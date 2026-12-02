@@ -12,6 +12,7 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from authentication.models import College, Profile
 from authentication.permissions import IsAdminUser
 
 from .models import ClubInvitationStatus, StudentClub, StudentClubInvitation, StudentClubMember
@@ -46,11 +47,18 @@ class StudentClubViewSet(viewsets.ModelViewSet):
                 filter=Q(invitations__status=ClubInvitationStatus.PENDING),
                 distinct=True,
             ),
-        ).select_related("created_by")
+        ).select_related("created_by", "college")
 
         search = (self.request.query_params.get("search") or "").strip()
         if search:
-            qs = qs.filter(Q(name__icontains=search) | Q(description__icontains=search))
+            qs = qs.filter(
+                Q(name__icontains=search)
+                | Q(description__icontains=search)
+                | Q(college__name__icontains=search)
+            )
+        college_id = (self.request.query_params.get("college") or "").strip()
+        if college_id:
+            qs = qs.filter(college_id=college_id)
         return qs.order_by("-created_at")
 
     def perform_create(self, serializer):
@@ -340,6 +348,94 @@ class StudentClubViewSet(viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated, IsAdminUser])
+def list_club_colleges_view(request):
+    """List verified/existing colleges (plus student-entered college_other suggestions) or create a college."""
+    if request.method == "POST":
+        cleaned_name = (request.data.get("name") or "").strip()
+        if not cleaned_name:
+            return Response(
+                {
+                    "detail": "College name is required.",
+                    "name": ["College name is required."],
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(cleaned_name) > 255:
+            return Response(
+                {
+                    "detail": "College name must be 255 characters or fewer.",
+                    "name": ["College name must be 255 characters or fewer."],
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if College.objects.filter(name__iexact=cleaned_name).exists():
+            return Response(
+                {
+                    "detail": "A college with this name already exists.",
+                    "name": ["A college with this name already exists."],
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        college = College.objects.create(name=cleaned_name, verification_status="approved")
+        return Response(
+            {
+                "id": str(college.id),
+                "name": college.name,
+                "verification_status": college.verification_status,
+                "created_at": college.created_at,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    search = (request.query_params.get("search") or "").strip()
+
+    colleges_qs = College.objects.all().order_by("name")
+    if search:
+        colleges_qs = colleges_qs.filter(name__icontains=search)
+
+    results = []
+    seen_names = set()
+    for college in colleges_qs[:100]:
+        cleaned = (college.name or "").strip()
+        if not cleaned:
+            continue
+        seen_names.add(cleaned.lower())
+        results.append(
+            {
+                "id": str(college.id),
+                "name": cleaned,
+                "verification_status": college.verification_status,
+            }
+        )
+
+    other_qs = (
+        Profile.objects.exclude(college_other__isnull=True)
+        .exclude(college_other__exact="")
+        .values_list("college_other", flat=True)
+        .distinct()
+    )
+    if search:
+        other_qs = other_qs.filter(college_other__icontains=search)
+
+    for raw_name in other_qs[:50]:
+        cleaned = (raw_name or "").strip()
+        if not cleaned or cleaned.lower() in seen_names:
+            continue
+        seen_names.add(cleaned.lower())
+        results.append(
+            {
+                "id": None,
+                "name": cleaned,
+                "verification_status": "other",
+            }
+        )
+
+    results.sort(key=lambda item: item["name"].lower())
+    return Response(results, status=status.HTTP_200_OK)
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated, IsAdminUser])
 def check_invite_email_view(request):
@@ -387,7 +483,7 @@ def my_clubs_view(request):
     """List student clubs the authenticated student belongs to."""
     memberships = (
         StudentClubMember.objects.filter(user=request.user, club__is_active=True)
-        .select_related("club")
+        .select_related("club", "club__college")
         .annotate(club_member_count=Count("club__members", distinct=True))
         .order_by("-joined_at")
     )
@@ -401,6 +497,8 @@ def my_clubs_view(request):
                     "name": m.club.name,
                     "slug": m.club.slug,
                     "description": m.club.description,
+                    "college": str(m.club.college_id) if m.club.college_id else None,
+                    "college_name": m.club.college.name if m.club.college else None,
                     "member_count": m.club_member_count,
                 },
             }
@@ -418,7 +516,7 @@ def my_club_invitations_view(request):
             email__iexact=request.user.email,
             status=ClubInvitationStatus.PENDING,
         )
-        .select_related("club", "invited_by", "invited_user")
+        .select_related("club", "club__college", "invited_by", "invited_user")
         .order_by("-created_at")
     )
     active = []
@@ -433,7 +531,7 @@ def my_club_invitations_view(request):
 def invitation_detail_by_token_view(request, token):
     """Inspect a club invitation by its UUID token."""
     invitation = get_object_or_404(
-        StudentClubInvitation.objects.select_related("club", "invited_by", "invited_user"),
+        StudentClubInvitation.objects.select_related("club", "club__college", "invited_by", "invited_user"),
         token=token,
     )
     invitation.refresh_expiry_if_needed()

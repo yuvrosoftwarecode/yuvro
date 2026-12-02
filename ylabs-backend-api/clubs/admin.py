@@ -11,9 +11,10 @@ class StudentClubMemberInline(admin.TabularInline):
 
 @admin.register(StudentClub)
 class StudentClubAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "is_active", "created_by", "created_at")
-    search_fields = ("name", "description", "slug")
-    list_filter = ("is_active", "created_at")
+    list_display = ("name", "college", "slug", "is_active", "created_by", "created_at")
+    search_fields = ("name", "description", "slug", "college__name")
+    list_filter = ("is_active", "college", "created_at")
+    raw_id_fields = ("college",)
     inlines = [StudentClubMemberInline]
 
 

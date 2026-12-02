@@ -8,6 +8,7 @@ import {
   Loader2,
   AlertTriangle,
   ArrowRight,
+  Building2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -120,6 +121,12 @@ function StudentClubInvitePage() {
                   Student Club Invitation
                 </div>
                 <h1 className="text-xl font-semibold">{invitation.club_name}</h1>
+                {invitation.club_college_name && (
+                  <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground">
+                    <Building2 className="h-3.5 w-3.5" />
+                    <span>{invitation.club_college_name}</span>
+                  </div>
+                )}
               </div>
             </div>
 

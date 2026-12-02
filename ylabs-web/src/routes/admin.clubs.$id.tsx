@@ -13,10 +13,16 @@ import {
   CheckCircle2,
   RefreshCw,
   XCircle,
+  Building2,
+  UserCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AdminShell, Badge, KpiCard } from "@/components/admin/AdminShell";
+import {
+  ClubCollegeSelect,
+  type ClubCollegeSelection,
+} from "@/components/admin/ClubCollegeSelect";
 import { InviteClubMemberDialog } from "@/components/admin/InviteClubMemberDialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -39,6 +45,11 @@ import {
   type ClubMember,
   type StudentClub,
 } from "@/services/clubService";
+import {
+  referralService,
+  type AdminReferrerDetails,
+  type StudentReferralCountEntry,
+} from "@/services/referralService";
 
 export const Route = createFileRoute("/admin/clubs/$id")({
   component: AdminClubDetailPage,
@@ -49,6 +60,8 @@ function AdminClubDetailPage() {
   const [club, setClub] = useState<StudentClub | null>(null);
   const [members, setMembers] = useState<ClubMember[]>([]);
   const [invitations, setInvitations] = useState<ClubInvitation[]>([]);
+  const [referralCounts, setReferralCounts] = useState<Record<string, StudentReferralCountEntry>>({});
+  const [countsLoading, setCountsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"members" | "invitations">("members");
   const [memberSearch, setMemberSearch] = useState("");
@@ -57,6 +70,10 @@ function AdminClubDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [referralDetailTarget, setReferralDetailTarget] = useState<{
+    member: ClubMember;
+    yhubUserId: string;
+  } | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -69,6 +86,21 @@ function AdminClubDetailPage() {
       setClub(clubData);
       setMembers(memberList);
       setInvitations(inviteList);
+
+      if (memberList.length > 0) {
+        setCountsLoading(true);
+        referralService
+          .getAdminStudentReferralCounts(
+            memberList.map((m) => ({ id: m.user.id, email: m.user.email })),
+          )
+          .then((counts) => setReferralCounts(counts))
+          .catch((err) => {
+            console.warn("Failed to load student referral counts:", err);
+          })
+          .finally(() => setCountsLoading(false));
+      } else {
+        setReferralCounts({});
+      }
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, "Failed to load club details"));
     } finally {
@@ -124,7 +156,8 @@ function AdminClubDetailPage() {
     return (
       m.user.full_name.toLowerCase().includes(q) ||
       m.user.email.toLowerCase().includes(q) ||
-      m.user.username.toLowerCase().includes(q)
+      m.user.username.toLowerCase().includes(q) ||
+      (m.user.college || "").toLowerCase().includes(q)
     );
   });
 
@@ -134,6 +167,10 @@ function AdminClubDetailPage() {
 
   const pendingCount = invitations.filter((i) => i.status === "pending").length;
   const acceptedCount = invitations.filter((i) => i.status === "accepted").length;
+  const totalJoinedViaMembers = members.reduce(
+    (sum, m) => sum + (referralCounts[m.user.id]?.joined_count ?? 0),
+    0,
+  );
 
   return (
     <AdminShell
@@ -191,12 +228,18 @@ function AdminClubDetailPage() {
       ) : (
         <>
           <div className="rounded-xl border border-[#e5e5e5] bg-white p-5 mb-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2.5">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-base font-semibold text-neutral-900">{club.name}</h2>
                 <Badge tone={club.is_active ? "success" : "muted"}>
                   {club.is_active ? "Active" : "Inactive"}
                 </Badge>
+                {club.college_name && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[#e5e5e5] bg-neutral-50 px-2 py-0.5 text-xs text-neutral-700">
+                    <Building2 className="h-3 w-3 text-[#f7931e]" />
+                    {club.college_name}
+                  </span>
+                )}
               </div>
               <p className="text-sm text-neutral-600">
                 {club.description || (
@@ -209,8 +252,13 @@ function AdminClubDetailPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 mb-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
             <KpiCard label="Student Members" value={members.length} icon={Users} />
+            <KpiCard
+              label="Joined via Members"
+              value={countsLoading && members.length > 0 ? "-" : totalJoinedViaMembers}
+              icon={UserCheck}
+            />
             <KpiCard label="Pending Invites" value={pendingCount} icon={Mail} />
             <KpiCard label="Accepted Invites" value={acceptedCount} icon={CheckCircle2} />
           </div>
@@ -288,37 +336,64 @@ function AdminClubDetailPage() {
                         <th className="text-left font-medium px-4 py-2.5">Email</th>
                         <th className="text-left font-medium px-4 py-2.5">College</th>
                         <th className="text-left font-medium px-4 py-2.5">Role</th>
+                        <th className="text-center font-medium px-4 py-2.5">Students Joined</th>
                         <th className="text-left font-medium px-4 py-2.5">Joined</th>
                         <th className="text-right font-medium px-4 py-2.5">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredMembers.map((m) => (
-                        <tr key={m.id} className="border-t border-[#e5e5e5]/70 hover:bg-[#fffbf6]">
-                          <td className="px-4 py-2.5 font-medium text-neutral-900">
-                            {m.user.full_name}
-                          </td>
-                          <td className="px-4 py-2.5 text-neutral-600">{m.user.email}</td>
-                          <td className="px-4 py-2.5 text-xs text-neutral-500">
-                            {m.user.college || "-"}
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <Badge tone="primary">Student</Badge>
-                          </td>
-                          <td className="px-4 py-2.5 text-xs text-neutral-500">
-                            {new Date(m.joined_at).toLocaleDateString()}
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveMember(m)}
-                              className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" /> Remove
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                      {filteredMembers.map((m) => {
+                        const refInfo = referralCounts[m.user.id];
+                        const joinedCount = refInfo?.joined_count ?? 0;
+                        const yhubUserId = refInfo?.yhub_user_id;
+                        return (
+                          <tr key={m.id} className="border-t border-[#e5e5e5]/70 hover:bg-[#fffbf6]">
+                            <td className="px-4 py-2.5 font-medium text-neutral-900">
+                              {m.user.full_name}
+                            </td>
+                            <td className="px-4 py-2.5 text-neutral-600">{m.user.email}</td>
+                            <td className="px-4 py-2.5 text-xs text-neutral-500">
+                              {m.user.college || "-"}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <Badge tone="primary">Student</Badge>
+                            </td>
+                            <td className="px-4 py-2.5 text-center">
+                              {countsLoading && !refInfo ? (
+                                <span className="text-xs text-neutral-400">-</span>
+                              ) : joinedCount > 0 && yhubUserId ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReferralDetailTarget({ member: m, yhubUserId })
+                                  }
+                                  title="View students who joined through this student"
+                                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-colors tabular-nums"
+                                >
+                                  <UserCheck className="h-3 w-3" />
+                                  {joinedCount}
+                                </button>
+                              ) : (
+                                <span className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-600 tabular-nums">
+                                  {joinedCount}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-xs text-neutral-500">
+                              {new Date(m.joined_at).toLocaleDateString()}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMember(m)}
+                                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" /> Remove
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -425,6 +500,10 @@ function AdminClubDetailPage() {
               loadAll();
             }}
           />
+          <JoinedStudentsDialog
+            target={referralDetailTarget}
+            onClose={() => setReferralDetailTarget(null)}
+          />
         </>
       )}
     </AdminShell>
@@ -443,12 +522,20 @@ function EditClubDialog({
   onUpdated: () => void;
 }) {
   const [name, setName] = useState(club.name);
+  const [college, setCollege] = useState<ClubCollegeSelection>({
+    collegeId: club.college,
+    collegeName: club.college_name || "",
+  });
   const [description, setDescription] = useState(club.description);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
       setName(club.name);
+      setCollege({
+        collegeId: club.college,
+        collegeName: club.college_name || "",
+      });
       setDescription(club.description);
       setSaving(false);
     }
@@ -462,9 +549,15 @@ function EditClubDialog({
     }
     setSaving(true);
     try {
+      const trimmedCollege = college.collegeName.trim();
       await clubService.updateClub(club.id, {
         name: name.trim(),
         description: description.trim(),
+        ...(college.collegeId
+          ? { college: college.collegeId }
+          : trimmedCollege
+            ? { college: null, college_name: trimmedCollege }
+            : { college: null }),
       });
       toast.success("Club updated");
       onOpenChange(false);
@@ -481,7 +574,7 @@ function EditClubDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Edit Student Club</DialogTitle>
-          <DialogDescription>Update club name and description.</DialogDescription>
+          <DialogDescription>Update club name, college, and description.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 pt-2">
           <div className="space-y-1.5">
@@ -494,6 +587,10 @@ function EditClubDialog({
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="edit-club-college">College</Label>
+            <ClubCollegeSelect id="edit-club-college" value={college} onChange={setCollege} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="edit-club-desc">Description</Label>
@@ -642,7 +739,10 @@ function AddClubMembersDialog({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="font-medium text-neutral-900 truncate">{fullName}</div>
-                      <div className="text-xs text-neutral-500 truncate">{s.email}</div>
+                      <div className="text-xs text-neutral-500 truncate">
+                        {s.email}
+                        {s.college ? ` · ${s.college}` : ""}
+                      </div>
                     </div>
                     {alreadyMember && <Badge tone="muted">Already member</Badge>}
                   </label>
@@ -668,6 +768,95 @@ function AddClubMembersDialog({
             </div>
           </div>
         </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function JoinedStudentsDialog({
+  target,
+  onClose,
+}: {
+  target: { member: ClubMember; yhubUserId: string } | null;
+  onClose: () => void;
+}) {
+  const [details, setDetails] = useState<AdminReferrerDetails | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!target) {
+      setDetails(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    referralService
+      .getAdminStudentDetails(target.yhubUserId)
+      .then((res) => {
+        if (!cancelled) setDetails(res);
+      })
+      .catch((err) => {
+        console.error("Failed to load referred students:", err);
+        if (!cancelled) toast.error("Failed to load referred students");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [target]);
+
+  const acceptedReferrals =
+    details?.referrals.filter((r) => r.status.toLowerCase() === "accepted") || [];
+
+  return (
+    <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Students Joined via {target?.member.user.full_name}</DialogTitle>
+          <DialogDescription>
+            Students who registered on Yuvro through {target?.member.user.email}.
+          </DialogDescription>
+        </DialogHeader>
+
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-10 text-xs text-neutral-500">
+            <Loader2 className="h-4 w-4 animate-spin text-[#f7931e]" />
+            Loading referred students...
+          </div>
+        ) : acceptedReferrals.length === 0 ? (
+          <div className="py-8 text-center text-xs text-neutral-500">
+            No students have joined through this student yet.
+          </div>
+        ) : (
+          <div className="max-h-72 overflow-y-auto rounded-md border border-[#e5e5e5]">
+            <table className="w-full text-xs">
+              <thead className="bg-neutral-50 text-[11px] uppercase tracking-wide text-neutral-500 border-b border-[#e5e5e5]">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium">Student</th>
+                  <th className="px-3 py-2 text-left font-medium">Email</th>
+                  <th className="px-3 py-2 text-right font-medium">Joined</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e5e5e5]/70">
+                {acceptedReferrals.map((ref) => (
+                  <tr key={ref.id} className="hover:bg-[#fffbf6]">
+                    <td className="px-3 py-2 font-medium text-neutral-900">
+                      {ref.referred_name}
+                    </td>
+                    <td className="px-3 py-2 text-neutral-600">{ref.referred_email || "-"}</td>
+                    <td className="px-3 py-2 text-right text-neutral-500">
+                      {ref.registration_date
+                        ? new Date(ref.registration_date).toLocaleDateString()
+                        : "-"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

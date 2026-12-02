@@ -1,9 +1,26 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
+from authentication.models import College
+
 from .models import StudentClub, StudentClubInvitation, StudentClubMember
 
 User = get_user_model()
+_UNSET = object()
+
+
+def _resolve_college_from_name(college_name: str | None) -> College | None:
+    cleaned = (college_name or "").strip()
+    if not cleaned:
+        return None
+    existing = College.objects.filter(name__iexact=cleaned).first()
+    if existing:
+        return existing
+    college_obj, _ = College.objects.get_or_create(
+        name=cleaned,
+        defaults={"verification_status": "approved"},
+    )
+    return college_obj
 
 
 def _format_user_summary(user) -> dict:
@@ -33,6 +50,17 @@ class StudentClubSerializer(serializers.ModelSerializer):
     member_count = serializers.IntegerField(read_only=True, default=0)
     pending_invitations_count = serializers.IntegerField(read_only=True, default=0)
     created_by_name = serializers.SerializerMethodField()
+    college = serializers.PrimaryKeyRelatedField(
+        queryset=College.objects.all(),
+        required=False,
+        allow_null=True,
+    )
+    college_name = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        write_only=True,
+    )
 
     class Meta:
         model = StudentClub
@@ -41,6 +69,8 @@ class StudentClubSerializer(serializers.ModelSerializer):
             "name",
             "slug",
             "description",
+            "college",
+            "college_name",
             "is_active",
             "member_count",
             "pending_invitations_count",
@@ -56,6 +86,25 @@ class StudentClubSerializer(serializers.ModelSerializer):
         if not u:
             return None
         return f"{u.first_name or ''} {u.last_name or ''}".strip() or u.username or u.email
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["college_name"] = instance.college.name if instance.college else None
+        return data
+
+    def _apply_college_input(self, validated_data):
+        college_name = validated_data.pop("college_name", _UNSET)
+        if validated_data.get("college") is None and college_name is not _UNSET:
+            validated_data["college"] = _resolve_college_from_name(college_name)
+        return validated_data
+
+    def create(self, validated_data):
+        self._apply_college_input(validated_data)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        self._apply_college_input(validated_data)
+        return super().update(instance, validated_data)
 
     def validate_name(self, value):
         cleaned = (value or "").strip()
@@ -106,6 +155,9 @@ class AddClubMemberSerializer(serializers.Serializer):
 class StudentClubInvitationSerializer(serializers.ModelSerializer):
     club_name = serializers.CharField(source="club.name", read_only=True)
     club_description = serializers.CharField(source="club.description", read_only=True)
+    club_college_name = serializers.CharField(
+        source="club.college.name", read_only=True, default=None
+    )
     invited_by_name = serializers.SerializerMethodField()
     invited_user_summary = serializers.SerializerMethodField()
     is_expired = serializers.BooleanField(read_only=True)
@@ -117,6 +169,7 @@ class StudentClubInvitationSerializer(serializers.ModelSerializer):
             "club",
             "club_name",
             "club_description",
+            "club_college_name",
             "email",
             "invited_user",
             "invited_user_summary",

@@ -24,6 +24,7 @@ services:
     build:
       context: ./ylabs-backend-api
       dockerfile: Dockerfile
+      target: development
       args:
         - CACHEBUST=${CACHEBUST:-1}
     ports:

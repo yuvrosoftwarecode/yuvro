@@ -1,7 +1,9 @@
 import logging
+import uuid
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Count, Q
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 from .models import Referral, ReferralCode
@@ -254,3 +256,101 @@ class ReferralService:
             "referral_code": ref_code,
             "referrals": referred_list,
         }
+
+    @classmethod
+    def get_student_referral_counts(cls, users_payload):
+        """
+        Batch-resolve referral counts (accepted and pending) for a list of students.
+        Accepts items like {"id": "<uuid>", "email": "student@example.com"}.
+        Matches YHub users by UUID first, falling back to case-insensitive email.
+        """
+        normalized_items = []
+        valid_uuids = []
+        lower_emails = []
+
+        for item in users_payload or []:
+            if not isinstance(item, dict):
+                continue
+            raw_id = str(item.get("id") or "").strip()
+            raw_email = (item.get("email") or "").strip().lower()
+            key = raw_id or raw_email
+            if not key:
+                continue
+
+            if raw_id:
+                try:
+                    valid_uuids.append(uuid.UUID(raw_id))
+                except (ValueError, TypeError):
+                    pass
+            if raw_email:
+                lower_emails.append(raw_email)
+
+            normalized_items.append((key, raw_id, raw_email))
+
+        if not normalized_items:
+            return {}
+
+        filters = Q()
+        if valid_uuids:
+            filters |= Q(id__in=valid_uuids)
+        if lower_emails:
+            filters |= Q(lower_email__in=list(set(lower_emails)))
+
+        matched_users = []
+        if filters:
+            matched_users = list(
+                User.objects.annotate(lower_email=Lower("email")).filter(filters)
+            )
+
+        by_id = {str(u.id): u for u in matched_users}
+        by_email = {(u.email or "").strip().lower(): u for u in matched_users if u.email}
+
+        matched_ids = [u.id for u in matched_users]
+        counts_by_yhub_id = {}
+        codes_by_yhub_id = {}
+
+        if matched_ids:
+            agg_rows = (
+                Referral.objects.filter(referrer_id__in=matched_ids)
+                .values("referrer_id")
+                .annotate(
+                    joined_count=Count("id", filter=Q(status="accepted")),
+                    pending_count=Count("id", filter=Q(status="pending")),
+                )
+            )
+            counts_by_yhub_id = {
+                str(row["referrer_id"]): {
+                    "joined_count": row["joined_count"],
+                    "pending_count": row["pending_count"],
+                }
+                for row in agg_rows
+            }
+
+            code_rows = ReferralCode.objects.filter(user_id__in=matched_ids).values(
+                "user_id", "code"
+            )
+            codes_by_yhub_id = {
+                str(row["user_id"]): row["code"] for row in code_rows
+            }
+
+        result = {}
+        for key, raw_id, raw_email in normalized_items:
+            u = by_id.get(raw_id) or by_email.get(raw_email)
+            if u:
+                uid = str(u.id)
+                counts = counts_by_yhub_id.get(uid, {})
+                result[key] = {
+                    "yhub_user_id": uid,
+                    "joined_count": counts.get("joined_count", 0),
+                    "pending_count": counts.get("pending_count", 0),
+                    "referral_code": codes_by_yhub_id.get(uid),
+                }
+            else:
+                result[key] = {
+                    "yhub_user_id": None,
+                    "joined_count": 0,
+                    "pending_count": 0,
+                    "referral_code": None,
+                }
+
+        return result

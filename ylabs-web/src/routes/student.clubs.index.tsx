@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { UsersRound, Mail, CheckCircle2, XCircle, Loader2, Users } from "lucide-react";
+import { UsersRound, Mail, CheckCircle2, XCircle, Loader2, Users, Building2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -97,6 +97,12 @@ function StudentClubsPage() {
                   >
                     <div className="space-y-1">
                       <div className="font-semibold text-base">{inv.club_name}</div>
+                      {inv.club_college_name && (
+                        <div className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                          <Building2 className="h-3 w-3" />
+                          <span>{inv.club_college_name}</span>
+                        </div>
+                      )}
                       {inv.club_description && (
                         <p className="text-xs text-muted-foreground line-clamp-2">
                           {inv.club_description}
@@ -160,6 +166,12 @@ function StudentClubsPage() {
                   >
                     <div className="space-y-1.5">
                       <h3 className="font-semibold text-base">{m.club.name}</h3>
+                      {m.club.college_name && (
+                        <div className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                          <Building2 className="h-3 w-3" />
+                          <span>{m.club.college_name}</span>
+                        </div>
+                      )}
                       <p className="text-xs text-muted-foreground line-clamp-3">
                         {m.club.description || "No description provided."}
                       </p>

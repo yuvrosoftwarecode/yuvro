@@ -11,10 +11,15 @@ import {
   ArrowRight,
   CheckCircle2,
   Send,
+  Building2,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AdminShell, Badge, KpiCard } from "@/components/admin/AdminShell";
+import {
+  ClubCollegeSelect,
+  type ClubCollegeSelection,
+} from "@/components/admin/ClubCollegeSelect";
 import { InviteClubMemberDialog } from "@/components/admin/InviteClubMemberDialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,6 +49,7 @@ function AdminClubsPage() {
   const [summary, setSummary] = useState<ClubSummary | null>(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [createCollegeOpen, setCreateCollegeOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [inviteClub, setInviteClub] = useState<StudentClub | null>(null);
 
@@ -92,11 +98,17 @@ function AdminClubsPage() {
       title="Student Clubs"
       breadcrumb={["People", "Student Clubs"]}
       right={
-        <CreateClubDialog
-          open={createOpen}
-          onOpenChange={setCreateOpen}
-          onCreated={() => loadData(search)}
-        />
+        <div className="flex items-center gap-2">
+          <CreateCollegeDialog
+            open={createCollegeOpen}
+            onOpenChange={setCreateCollegeOpen}
+          />
+          <CreateClubDialog
+            open={createOpen}
+            onOpenChange={setCreateOpen}
+            onCreated={() => loadData(search)}
+          />
+        </div>
       }
     >
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
@@ -125,7 +137,7 @@ function AdminClubsPage() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search clubs by name or description..."
+              placeholder="Search clubs by name, college, or description..."
               className="bg-transparent outline-none flex-1 text-neutral-900 placeholder:text-neutral-400"
             />
           </div>
@@ -162,6 +174,7 @@ function AdminClubsPage() {
               <thead className="text-[11px] uppercase tracking-wide text-neutral-500 bg-neutral-50 border-b border-[#e5e5e5]">
                 <tr>
                   <th className="text-left font-medium px-4 py-2.5">Club</th>
+                  <th className="text-left font-medium px-4 py-2.5">College</th>
                   <th className="text-left font-medium px-4 py-2.5">Description</th>
                   <th className="text-left font-medium px-4 py-2.5">Members</th>
                   <th className="text-left font-medium px-4 py-2.5">Pending Invites</th>
@@ -184,6 +197,16 @@ function AdminClubsPage() {
                       >
                         {club.name}
                       </Link>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-neutral-600 whitespace-nowrap">
+                      {club.college_name ? (
+                        <span className="inline-flex items-center gap-1.5 text-neutral-700">
+                          <Building2 className="h-3.5 w-3.5 text-neutral-400" />
+                          {club.college_name}
+                        </span>
+                      ) : (
+                        <span className="italic text-neutral-400">-</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-neutral-600 max-w-md">
                       <p className="line-clamp-2 text-xs">
@@ -260,12 +283,17 @@ function CreateClubDialog({
   onCreated: () => void;
 }) {
   const [name, setName] = useState("");
+  const [college, setCollege] = useState<ClubCollegeSelection>({
+    collegeId: null,
+    collegeName: "",
+  });
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setName("");
+      setCollege({ collegeId: null, collegeName: "" });
       setDescription("");
       setSubmitting(false);
     }
@@ -281,9 +309,15 @@ function CreateClubDialog({
 
     setSubmitting(true);
     try {
+      const trimmedCollege = college.collegeName.trim();
       await clubService.createClub({
         name: trimmedName,
         description: description.trim(),
+        ...(college.collegeId
+          ? { college: college.collegeId }
+          : trimmedCollege
+            ? { college_name: trimmedCollege }
+            : {}),
       });
       toast.success(`Club "${trimmedName}" created`);
       onOpenChange(false);
@@ -306,7 +340,7 @@ function CreateClubDialog({
         <DialogHeader>
           <DialogTitle>Create Student Club</DialogTitle>
           <DialogDescription>
-            Create a new student club by entering its name and description.
+            Create a new student club by entering its name, optional college, and description.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 pt-2">
@@ -322,6 +356,10 @@ function CreateClubDialog({
               placeholder="e.g. AI Builders Club"
               maxLength={255}
             />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="club-college">College</Label>
+            <ClubCollegeSelect id="club-college" value={college} onChange={setCollege} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="club-description">Description</Label>
@@ -345,6 +383,91 @@ function CreateClubDialog({
             <Button type="submit" disabled={submitting || !name.trim()}>
               {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Create Club
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CreateCollegeDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+}) {
+  const [name, setName] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setName("");
+      setSubmitting(false);
+    }
+  }, [open]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      toast.error("College name is required");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await clubService.createCollege({ name: trimmedName });
+      toast.success(`College "${trimmedName}" created`);
+      onOpenChange(false);
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, "Failed to create college"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogTrigger asChild>
+        <Button variant="outline" className="gap-1.5" size="sm">
+          <Building2 className="h-4 w-4" /> Create College
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Create College</DialogTitle>
+          <DialogDescription>
+            Add a college so it can be selected when creating or managing student clubs.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4 pt-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="college-name">
+              College Name <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="college-name"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. CVR College of Engineering"
+              maxLength={255}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submitting || !name.trim()}>
+              {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Create College
             </Button>
           </div>
         </form>

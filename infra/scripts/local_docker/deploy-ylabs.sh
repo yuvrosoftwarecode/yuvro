@@ -20,11 +20,15 @@ cd "$PROJECT_ROOT"
 echo "📦 Creating Docker networks..."
 docker network create executor 2>/dev/null || true
 docker network create yuvro_ylabs 2>/dev/null || true
+docker network create yuvro_yuvro-storage 2>/dev/null || true
 
-echo "🔨 Building YLabs services..."
+echo "🔨 Building YLabs services (sequentially to reduce memory pressure)..."
 docker compose \
   -f docker-compose.ylabs.yml \
-  build --build-arg BUILDKIT_INLINE_CACHE=1
+  build ylabs-backend
+docker compose \
+  -f docker-compose.ylabs.yml \
+  build ylabs-frontend
 
 echo "🚀 Starting YLabs services..."
 docker compose \
