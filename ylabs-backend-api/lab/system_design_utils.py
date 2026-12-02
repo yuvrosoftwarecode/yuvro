@@ -471,9 +471,46 @@ def evaluate_system_design(ticket_data, user_design):
     }
 
 
+def _extract_lab_context(ticket):
+    """Extracts a normalized lab_context dict from either a LabSprintTicket model or a dict."""
+    default_constraints = [
+        "High availability with no single point of failure",
+        "Low latency for client reads and writes",
+        "Proper data persistence, caching, and decoupling",
+    ]
+    if isinstance(ticket, dict):
+        constraints = ticket.get("constraints") or default_constraints
+        return {
+            "lab_id": str(ticket.get("lab_id") or ticket.get("evaluation_id") or ""),
+            "lab_title": str(ticket.get("lab_title") or ticket.get("evaluation_title") or "System Design Evaluation"),
+            "sprint_title": str(ticket.get("sprint_title") or ticket.get("section_title") or ""),
+            "ticket_id": str(ticket.get("id") or ticket.get("ticket_id") or ""),
+            "ticket_title": str(ticket.get("title") or ticket.get("ticket_title") or "System Design Challenge"),
+            "ticket_description": str(ticket.get("description") or ticket.get("ticket_description") or ""),
+            "tasks": ticket.get("tasks") or [],
+            "constraints": constraints,
+            "golden_solution": ticket.get("solution") or ticket.get("solution_design") or ticket.get("golden_solution") or {},
+        }
+
+    sprint = getattr(ticket, "sprint", None)
+    lab = getattr(sprint, "lab", None) if sprint else None
+    return {
+        "lab_id": str(lab.id) if lab else "",
+        "lab_title": str(lab.title) if lab else "System Design Lab",
+        "sprint_title": str(sprint.title) if sprint else "",
+        "ticket_id": str(getattr(ticket, "id", "")),
+        "ticket_title": str(getattr(ticket, "title", "System Design Challenge")),
+        "ticket_description": str(getattr(ticket, "description", "") or ""),
+        "tasks": getattr(ticket, "tasks", []) or [],
+        "constraints": getattr(ticket, "constraints", None) or default_constraints,
+        "golden_solution": getattr(ticket, "solution", {}) or {},
+    }
+
+
 def evaluate_system_design_with_ai(ticket, user_design, user=None):
     """
     Evaluates system design using YHub's AI Scoring Layer (DeepSeek / Gemini Flash).
+    Accepts either a LabSprintTicket model instance or a dict context (from skill_evaluation).
     Falls back gracefully to deterministic rule-based evaluation if YHub is unreachable.
     """
     clean_design = normalize_system_design(user_design)
@@ -490,24 +527,7 @@ def evaluate_system_design_with_ai(ticket, user_design, user=None):
         )
         yhub_url = yhub_url.rstrip("/")
 
-        sprint = getattr(ticket, "sprint", None)
-        lab = getattr(sprint, "lab", None) if sprint else None
-
-        lab_context = {
-            "lab_id": str(lab.id) if lab else "",
-            "lab_title": str(lab.title) if lab else "System Design Lab",
-            "sprint_title": str(sprint.title) if sprint else "",
-            "ticket_id": str(ticket.id),
-            "ticket_title": str(ticket.title),
-            "ticket_description": str(ticket.description or ""),
-            "tasks": getattr(ticket, "tasks", []) or [],
-            "constraints": [
-                "High availability with no single point of failure",
-                "Low latency for client reads and writes",
-                "Proper data persistence, caching, and decoupling",
-            ],
-            "golden_solution": getattr(ticket, "solution", {}) or {},
-        }
+        lab_context = _extract_lab_context(ticket)
 
         payload = {
             "lab_context": lab_context,
@@ -521,16 +541,24 @@ def evaluate_system_design_with_ai(ticket, user_design, user=None):
             f"{yhub_url}/api/scoring/system-design/",
             json=payload,
             headers={"Content-Type": "application/json"},
-            timeout=30,
+            timeout=45,
         )
 
         if resp.status_code == 200:
             result = resp.json()
             if isinstance(result, dict) and "overall_score" in result:
-                result["total_score"] = result.get("overall_score", 0)
-                result["percentage"] = result.get("overall_score", 0)
+                pct = result.get("overall_score", 0)
+                result["total_score"] = pct
+                result["totalScore"] = pct
+                result["percentage"] = pct
                 result["tasks"] = result.get("task_breakdown", result.get("tasks", []))
+                if not result.get("ai_feedback") and isinstance(result.get("summary"), str):
+                    result["ai_feedback"] = result["summary"]
                 return result
+        else:
+            logger.warning(
+                f"YHub AI scoring returned status {resp.status_code}: {resp.text[:300]}. Falling back to deterministic rule engine."
+            )
 
     except Exception as e:
         logger.warning(f"YHub AI scoring call failed ({e}). Falling back to deterministic rule engine.")

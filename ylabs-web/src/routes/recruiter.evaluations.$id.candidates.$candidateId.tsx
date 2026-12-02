@@ -71,6 +71,7 @@ import {
   countDistinctSelectedTasks,
 } from "@/lib/recruiter";
 import { yhubApiAuthUtil } from "@/utils/RestApiAuthUtil";
+import { evaluationService } from "@/services/evaluationService";
 import {
   getCandidateDetail,
   loadNotes,
@@ -273,6 +274,7 @@ function CandidateWorkspace() {
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [vitarkaSubmission, setVitarkaSubmission] = useState<any>(null);
   const [generatingReport, setGeneratingReport] = useState(false);
+  const [reevaluatingSD, setReevaluatingSD] = useState(false);
   const [showMissingSessionModal, setShowMissingSessionModal] = useState(false);
 
   useEffect(() => {
@@ -377,6 +379,47 @@ function CandidateWorkspace() {
       notify(err?.response?.data?.error || err?.message || "Failed to generate report");
     } finally {
       setGeneratingReport(false);
+    }
+  };
+
+  const handleReevaluateSystemDesign = async (sub?: any) => {
+    if (!id || !candidate) return;
+    setReevaluatingSD(true);
+    try {
+      const res = await evaluationService.reevaluateSystemDesign(id, {
+        submission_id: sub?.id,
+        user_id: candidate.realUserId || candidate.rawSubmission?.user?.id,
+        candidate_email: candidate.email,
+        section_id: sub?.section,
+      });
+      const updatedSub = res?.submission;
+      const newScore = res?.score ?? updatedSub?.score;
+      setCandidate((prev: any) => {
+        if (!prev) return prev;
+        const existingSubs: any[] = prev.rawSubmission?.system_design_submissions || [];
+        const nextSubs = updatedSub
+          ? existingSubs.length > 0
+            ? existingSubs.map((s: any) => (String(s.id) === String(updatedSub.id) ? updatedSub : s))
+            : [updatedSub]
+          : existingSubs;
+        return {
+          ...prev,
+          systemDesignScore: newScore != null ? Number(newScore) : prev.systemDesignScore,
+          rawSubmission: {
+            ...(prev.rawSubmission || {}),
+            system_design_submissions: nextSubs,
+          },
+        };
+      });
+      setOpenSystemDesign((prev) =>
+        prev && updatedSub ? { ...prev, userSub: updatedSub } : prev
+      );
+      notify("System design re-evaluated with YHub AI");
+    } catch (err: any) {
+      console.error("Failed to re-evaluate system design", err);
+      notify(err?.response?.data?.error || err?.message || "Failed to re-evaluate system design");
+    } finally {
+      setReevaluatingSD(false);
     }
   };
 
@@ -717,6 +760,8 @@ function CandidateWorkspace() {
     labsScore: liveLabsScore,
     assessmentScore: liveAssessmentScore,
     vitarkaScore: liveVitarkaScore,
+    systemDesignScore: liveSystemDesignScore,
+    systemDesignMaxScore,
     totalEarned,
     totalPossible,
     labsMaxScore,
@@ -785,15 +830,17 @@ function CandidateWorkspace() {
         labsScore: displayCandidate.labsScore,
         assessmentScore: displayCandidate.assessmentScore,
         vitarkaScore: displayCandidate.vitarkaScore,
+        systemDesignScore: hasSystemDesign ? displayCandidate.systemDesignScore : undefined,
         labsMaxScore,
         assessmentMaxScore,
         discussionMaxScore,
+        systemDesignMaxScore: hasSystemDesign ? systemDesignMaxScore : undefined,
         strengths: detail.strengths,
         weaknesses: detail.weaknesses,
         aiSummary: detail.aiSummary,
         nextStep: detail.nextStep,
         evaluationTitle: ev?.title || "Evaluation Report",
-        summary: buildEvaluationSummary(displayCandidate, hasLabs, hasAssessment, hasVitarka),
+        summary: buildEvaluationSummary(displayCandidate, hasLabs, hasAssessment, hasVitarka, hasSystemDesign),
       });
       act("download", "Downloaded candidate report (PDF)");
       notify("Report downloaded as PDF");
@@ -972,6 +1019,8 @@ function CandidateWorkspace() {
               candidate={displayCandidate}
               sdMaxScore={systemDesignMaxScore}
               onOpenStudio={setOpenSystemDesign}
+              onReevaluate={handleReevaluateSystemDesign}
+              reevaluating={reevaluatingSD}
             />
           )}
           {tab === "proctoring" && <CandidateAnalyticsViewer candidate={candidate} evaluation={ev} vitarkaSubmission={vitarkaSubmission} />}
@@ -1013,6 +1062,8 @@ function CandidateWorkspace() {
         <SystemDesignDrawer
           data={openSystemDesign}
           onClose={() => setOpenSystemDesign(null)}
+          onReevaluate={handleReevaluateSystemDesign}
+          reevaluating={reevaluatingSD}
         />
       )}
 
@@ -1128,7 +1179,7 @@ export function OverviewPane({
             {hasLabs && <SubMetric label="Engineering Labs" value={candidate.labsScore} maxScore={labsMaxScore} onClick={onGotoLabs} />}
             {hasAssessment && <SubMetric label="Knowledge Assessment" value={candidate.assessmentScore} maxScore={assessmentMaxScore} />}
             {hasVitarka && <SubMetric label="Vitarka Discussion" value={candidate.vitarkaScore} maxScore={discussionMaxScore} onClick={onGotoVit} />}
-            {hasSystemDesign && <SubMetric label="System Design" value={candidate.systemDesignScore} maxScore={systemDesignMaxScore} onClick={onGotoSystemDesign} />}
+            {hasSystemDesign && <SubMetric label="System Design" value={candidate.systemDesignScore ?? 0} maxScore={systemDesignMaxScore} onClick={onGotoSystemDesign} />}
           </div>
         )}
       </div>
@@ -1143,9 +1194,11 @@ export function OverviewPane({
         hasLabs={hasLabs}
         hasAssessment={hasAssessment}
         hasVitarka={hasVitarka}
+        hasSystemDesign={hasSystemDesign}
         labsMaxScore={labsMaxScore}
         assessmentMaxScore={assessmentMaxScore}
         discussionMaxScore={discussionMaxScore}
+        systemDesignMaxScore={systemDesignMaxScore}
       />
     </div>
   );
@@ -1636,11 +1689,13 @@ function EvaluationSummary({
   hasLabs,
   hasAssessment,
   hasVitarka,
+  hasSystemDesign = false,
   labsMaxScore = 80,
   assessmentMaxScore = 30,
   discussionMaxScore = 25,
+  systemDesignMaxScore = 30,
 }: {
-  candidate: { name: string; labsScore: number; assessmentScore: number; vitarkaScore: number; eci: number; recommendation?: string; rawSubmission?: any };
+  candidate: { name: string; labsScore: number; assessmentScore: number; vitarkaScore: number; systemDesignScore?: number; systemDesignMaxScore?: number; eci: number; recommendation?: string; rawSubmission?: any };
   ev?: any;
   vitarkaReport?: any;
   overallReport?: any;
@@ -1648,11 +1703,13 @@ function EvaluationSummary({
   hasLabs: boolean;
   hasAssessment: boolean;
   hasVitarka: boolean;
+  hasSystemDesign?: boolean;
   labsMaxScore?: number;
   assessmentMaxScore?: number;
   discussionMaxScore?: number;
+  systemDesignMaxScore?: number;
 }) {
-  const data = buildEvaluationSummary(candidate, hasLabs, hasAssessment, hasVitarka);
+  const data = buildEvaluationSummary(candidate, hasLabs, hasAssessment, hasVitarka, hasSystemDesign);
   const overall = candidate.eci;
   const labsReport = reportBundle?.engineering_labs_report;
   const knowledgeReport = reportBundle?.knowledge_assessment_report;
@@ -1791,9 +1848,13 @@ function EvaluationSummary({
     ? vitarkaReport.overall_score
     : (candidate.vitarkaScore > 0 ? Number(((candidate.vitarkaScore / (discussionMaxScore || 25)) * 10).toFixed(1)) : 0);
 
-  const activeWeights = (hasLabs ? 0.35 : 0) + (hasAssessment ? 0.25 : 0) + (hasVitarka ? 0.40 : 0);
+  const sd10 = hasSystemDesign && (candidate.systemDesignScore || 0) > 0
+    ? Number((((candidate.systemDesignScore || 0) / (systemDesignMaxScore || 30)) * 10).toFixed(1))
+    : 0;
+
+  const activeWeights = (hasLabs ? 0.35 : 0) + (hasAssessment ? 0.25 : 0) + (hasVitarka ? 0.40 : 0) + (hasSystemDesign ? 0.30 : 0);
   const liveWeighted10 = activeWeights > 0
-    ? Number((((hasLabs ? labs10 * 0.35 : 0) + (hasAssessment ? assessment10 * 0.25 : 0) + (hasVitarka ? vitarka10 * 0.40 : 0)) / activeWeights).toFixed(1))
+    ? Number((((hasLabs ? labs10 * 0.35 : 0) + (hasAssessment ? assessment10 * 0.25 : 0) + (hasVitarka ? vitarka10 * 0.40 : 0) + (hasSystemDesign ? sd10 * 0.30 : 0)) / activeWeights).toFixed(1))
     : (overall > 0 ? Number((overall / 10).toFixed(1)) : 0);
 
   const isOverallReportStale = Boolean(
@@ -1832,7 +1893,8 @@ function EvaluationSummary({
   const isAllZero = overall === 0 || (
     (!hasLabs || candidate.labsScore === 0) &&
     (!hasAssessment || candidate.assessmentScore === 0) &&
-    (!hasVitarka || candidate.vitarkaScore === 0)
+    (!hasVitarka || candidate.vitarkaScore === 0) &&
+    (!hasSystemDesign || (candidate.systemDesignScore || 0) === 0)
   );
 
   const candidateName = candidate.name || "the candidate";
@@ -1847,15 +1909,22 @@ function EvaluationSummary({
       `${totalQuestionsCorrect}/${totalQuestionsCount} questions correct (${assessmentAccuracyPct}%) in knowledge assessment`
     );
   }
+  if (hasSystemDesign) {
+    sectionSummaries.push(
+      `${candidate.systemDesignScore || 0}/${systemDesignMaxScore} in system design`
+    );
+  }
   if (hasVitarka) {
     sectionSummaries.push(`${vitarka10}/10 in Vitarka AI discussion`);
   }
 
   let introPhrase = `Overall evaluation for ${candidateName} reflects overall performance`;
-  if (hasVitarka && (hasLabs || hasAssessment)) {
+  if (hasVitarka && (hasLabs || hasAssessment || hasSystemDesign)) {
     introPhrase = `Overall evaluation for ${candidateName} synthesizes Vitarka AI interview results with practical performance`;
   } else if (hasLabs && hasAssessment) {
     introPhrase = `Overall evaluation for ${candidateName} reflects performance across engineering labs and knowledge assessment`;
+  } else if (hasSystemDesign) {
+    introPhrase = `Overall evaluation for ${candidateName} reflects system design and engineering performance`;
   } else if (hasLabs) {
     introPhrase = `Overall evaluation for ${candidateName} reflects practical engineering labs performance`;
   } else if (hasAssessment) {
@@ -1870,6 +1939,7 @@ function EvaluationSummary({
   const zeroDetails: string[] = [];
   if (hasLabs) zeroDetails.push("0 passing tests and no submitted code");
   if (hasAssessment) zeroDetails.push("no correct assessment answers");
+  if (hasSystemDesign) zeroDetails.push("no system design architecture submitted");
   if (hasVitarka) zeroDetails.push("no interview responses");
   const zeroDetailsText = zeroDetails.length > 0 ? zeroDetails.join(", ") : "no completed activity";
 
@@ -1987,13 +2057,44 @@ function EvaluationSummary({
             title="Vitarka AI"
             score={vitarka10}
             maxScore={10}
-            summary={vitarkaReport?.executive_summary || (candidate.vitarkaScore === 0 ? "Candidate did not provide responses during the Vitarka AI technical discussion." : data.blocks[data.blocks.length - 1]?.summary || "AI technical discussion evaluation.")}
-            strengths={vitarkaReport ? (vitarkaReport.strengths || []) : (candidate.vitarkaScore === 0 ? [] : data.blocks[data.blocks.length - 1]?.strengths || [])}
-            explore={vitarkaReport?.risks?.[0] || data.blocks[data.blocks.length - 1]?.explore || "Detailed technical probing"}
+            summary={vitarkaReport?.executive_summary || (candidate.vitarkaScore === 0 ? "Candidate did not provide responses during the Vitarka AI technical discussion." : data.blocks.find((b) => b.title === "AI Technical Interview")?.summary || "AI technical discussion evaluation.")}
+            strengths={vitarkaReport ? (vitarkaReport.strengths || []) : (candidate.vitarkaScore === 0 ? [] : data.blocks.find((b) => b.title === "AI Technical Interview")?.strengths || [])}
+            explore={vitarkaReport?.risks?.[0] || data.blocks.find((b) => b.title === "AI Technical Interview")?.explore || "Detailed technical probing"}
             fullWidth
           />
         </div>
       )}
+
+      {/* System Design Summary */}
+      {hasSystemDesign && (() => {
+        const sdSub = candidate.rawSubmission?.system_design_submissions?.[0];
+        const sdOut = sdSub?.solution_output || {};
+        const sdSummaryText =
+          sdOut.ai_feedback ||
+          (typeof sdOut.summary === "string" ? sdOut.summary : Array.isArray(sdOut.summary) ? sdOut.summary.join(" ") : null) ||
+          data.blocks.find((b) => b.title === "System Design")?.summary ||
+          "System design evaluation summary.";
+        const sdStrengths = Array.isArray(sdOut.strengths) && sdOut.strengths.length > 0
+          ? sdOut.strengths
+          : (data.blocks.find((b) => b.title === "System Design")?.strengths || []);
+        const sdExplore = (Array.isArray(sdOut.weaknesses) && sdOut.weaknesses[0]) ||
+          (Array.isArray(sdOut.recommendations) && sdOut.recommendations[0]) ||
+          data.blocks.find((b) => b.title === "System Design")?.explore ||
+          "Distributed system scalability and failure handling";
+        return (
+          <div className="grid grid-cols-1 gap-4">
+            <SummaryBlock
+              title="System Design"
+              score={sd10}
+              maxScore={10}
+              summary={sdSummaryText}
+              strengths={sdStrengths}
+              explore={sdExplore}
+              fullWidth
+            />
+          </div>
+        );
+      })()}
 
       <div className="rounded-2xl border border-white/10 bg-white/[0.035] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2969,24 +3070,195 @@ export function SystemDesignStudioViewer({
   );
 }
 
+function parseSystemDesignEvaluation(
+  evaluationOutput: any,
+  challenge: any,
+  hasAttempted: boolean,
+  scorePct: number
+) {
+  const out =
+    typeof evaluationOutput === "string"
+      ? (() => {
+          try {
+            return JSON.parse(evaluationOutput);
+          } catch {
+            return {};
+          }
+        })()
+      : evaluationOutput || {};
+
+  const summaryText =
+    out.ai_feedback ||
+    (typeof out.summary === "string" && out.summary.trim() ? out.summary.trim() : null) ||
+    (Array.isArray(out.summary) && out.summary.length > 0 ? out.summary.join(" ") : null) ||
+    (!hasAttempted
+      ? "The candidate did not submit an architectural design or solutions for this section."
+      : "System design submission recorded and reviewed.");
+
+  const rawTasks = Array.isArray(out.task_breakdown)
+    ? out.task_breakdown
+    : Array.isArray(out.tasks)
+    ? out.tasks
+    : [];
+  const rawBreakdown = Array.isArray(out.breakdown) ? out.breakdown : [];
+
+  const breakdown =
+    rawBreakdown.length > 0
+      ? rawBreakdown
+      : rawTasks.length > 0
+      ? rawTasks.map((t: any, idx: number) => ({
+          task: t.title || t.task_title || t.id || `Task ${idx + 1}`,
+          score: Number(t.score ?? 0),
+          max_score: Number(t.max_score ?? t.maxScore ?? 0),
+          feedback: t.feedback || "",
+          status: t.status,
+        }))
+      : (challenge?.tasks || []).map((t: any) => ({
+          task: t.title || t.description || "Task",
+          score: hasAttempted ? Math.round((t.marks || 10) * (scorePct / 100)) : 0,
+          max_score: t.marks || 10,
+          feedback: hasAttempted ? "" : "Not attempted.",
+          status: undefined,
+        }));
+
+  const rubricScores: Record<string, number> | null =
+    out.rubric_scores && typeof out.rubric_scores === "object" ? out.rubric_scores : null;
+  const strengths: string[] = Array.isArray(out.strengths) ? out.strengths.filter(Boolean) : [];
+  const weaknesses: string[] = Array.isArray(out.weaknesses) ? out.weaknesses.filter(Boolean) : [];
+  const recommendations: string[] = Array.isArray(out.recommendations) ? out.recommendations.filter(Boolean) : [];
+  const modelMeta = out.model_meta && typeof out.model_meta === "object" ? out.model_meta : null;
+
+  return {
+    aiFeedback: summaryText,
+    breakdown,
+    rubricScores,
+    strengths,
+    weaknesses,
+    recommendations,
+    modelMeta,
+  };
+}
+
+function SystemDesignAiDetails({
+  rubricScores,
+  strengths,
+  weaknesses,
+  recommendations,
+}: {
+  rubricScores: Record<string, number> | null;
+  strengths: string[];
+  weaknesses: string[];
+  recommendations: string[];
+}) {
+  const rubricEntries = rubricScores
+    ? [
+        { label: "Architectural Soundness", value: rubricScores.architectural_soundness },
+        { label: "Scalability & Resilience", value: rubricScores.scalability_and_resilience },
+        { label: "Data Modeling", value: rubricScores.data_modeling },
+        { label: "API Design", value: rubricScores.api_design },
+        { label: "Completeness", value: rubricScores.completeness },
+      ].filter((e) => typeof e.value === "number")
+    : [];
+
+  if (rubricEntries.length === 0 && strengths.length === 0 && weaknesses.length === 0 && recommendations.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-4 pt-2 border-t border-neutral-200 dark:border-white/5">
+      {rubricEntries.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          {rubricEntries.map((item) => (
+            <div
+              key={item.label}
+              className="rounded-lg border border-neutral-200 dark:border-white/5 bg-neutral-50/70 dark:bg-white/[0.02] p-2.5"
+            >
+              <div className="text-[10px] uppercase tracking-wider text-neutral-500 truncate">
+                {item.label}
+              </div>
+              <div className={`mt-1 text-[15px] font-semibold font-mono ${eciColor(item.value)}`}>
+                {Math.round(item.value)}%
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {(strengths.length > 0 || weaknesses.length > 0 || recommendations.length > 0) && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {strengths.length > 0 && (
+            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                Strengths
+              </div>
+              <ul className="space-y-1">
+                {strengths.map((s, i) => (
+                  <li key={i} className="flex items-start gap-1.5 text-[11.5px] text-neutral-700 dark:text-neutral-300">
+                    <span className="mt-1.5 h-1 w-1 rounded-full bg-emerald-400 shrink-0" />
+                    <span>{s}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {weaknesses.length > 0 && (
+            <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                Weaknesses / Risks
+              </div>
+              <ul className="space-y-1">
+                {weaknesses.map((w, i) => (
+                  <li key={i} className="flex items-start gap-1.5 text-[11.5px] text-neutral-700 dark:text-neutral-300">
+                    <span className="mt-1.5 h-1 w-1 rounded-full bg-amber-400 shrink-0" />
+                    <span>{w}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {recommendations.length > 0 && (
+            <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-3 space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                Recommendations
+              </div>
+              <ul className="space-y-1">
+                {recommendations.map((rec, i) => (
+                  <li key={i} className="flex items-start gap-1.5 text-[11.5px] text-neutral-700 dark:text-neutral-300">
+                    <span className="mt-1.5 h-1 w-1 rounded-full bg-blue-400 shrink-0" />
+                    <span>{rec}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SystemDesignReportPane({
   ev,
   candidate,
   sdMaxScore = 30,
   onOpenStudio,
+  onReevaluate,
+  reevaluating = false,
 }: {
   ev: any;
   candidate: any;
   sdMaxScore?: number;
   onOpenStudio?: (data: { challenge: any; userSub: any; candidate: any; sdMaxScore: number }) => void;
+  onReevaluate?: (userSub?: any) => void;
+  reevaluating?: boolean;
 }) {
   const sdSections = ev?.sections?.filter(
     (s: any) => s.kind === "system_design" || s.type === "SYSTEM_DESIGN"
   ) || [];
   const activeSection = sdSections[0];
   const challenge =
-    activeSection?.challenges?.[0] ||
-    activeSection?.questions?.[0] ||
+    (typeof activeSection?.challenges?.[0] === "object" ? activeSection.challenges[0] : null) ||
+    (typeof activeSection?.questions?.[0] === "object" ? activeSection.questions[0] : null) ||
     (candidate?.rawSubmission?.system_design_submissions?.[0]?.system_design_question) ||
     {
       title: "Distributed System Design Challenge",
@@ -3070,33 +3342,15 @@ export function SystemDesignReportPane({
 
   const scorePct = sdMaxScore > 0 ? Math.round((scoreEarned / sdMaxScore) * 100) : 0;
 
-  const evaluationOutput = userSub?.solution_output || {};
-  const aiFeedback =
-    evaluationOutput.ai_feedback ||
-    (Array.isArray(evaluationOutput.summary) ? evaluationOutput.summary.join(" ") : null) ||
-    (!hasAttempted
-      ? "The candidate did not submit an architectural design or solutions for this section."
-      : "System design submission recorded and reviewed.");
-
-  const rawTasks = Array.isArray(evaluationOutput.tasks) ? evaluationOutput.tasks : [];
-  const rawBreakdown = Array.isArray(evaluationOutput.breakdown) ? evaluationOutput.breakdown : [];
-
-  const breakdown =
-    rawBreakdown.length > 0
-      ? rawBreakdown
-      : rawTasks.length > 0
-      ? rawTasks.map((t: any) => ({
-          task: t.title || t.id,
-          score: t.score ?? 0,
-          max_score: t.max_score ?? 0,
-          feedback: t.feedback || "",
-        }))
-      : (challenge.tasks || []).map((t: any) => ({
-          task: t.title || t.description || "Task",
-          score: hasAttempted ? Math.round((t.marks || 10) * (scorePct / 100)) : 0,
-          max_score: t.marks || 10,
-          feedback: hasAttempted ? "" : "Not attempted.",
-        }));
+  const {
+    aiFeedback,
+    breakdown,
+    rubricScores,
+    strengths,
+    weaknesses,
+    recommendations,
+    modelMeta,
+  } = parseSystemDesignEvaluation(userSub?.solution_output, challenge, hasAttempted, scorePct);
 
   const rawSecs = typeof userSub?.time_taken === "number"
     ? userSub.time_taken
@@ -3178,6 +3432,21 @@ export function SystemDesignReportPane({
             </div>
           </div>
           <div className="flex items-center gap-4">
+            {onReevaluate && userSub && (
+              <button
+                type="button"
+                onClick={() => onReevaluate(userSub)}
+                disabled={reevaluating}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 dark:border-white/10 bg-neutral-100 dark:bg-white/5 px-3 py-1.5 text-[12px] font-medium text-neutral-700 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-white/10 transition disabled:opacity-50"
+              >
+                {reevaluating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                <span>{reevaluating ? "Evaluating…" : "Re-evaluate with AI"}</span>
+              </button>
+            )}
             <div className="text-right">
               <div className={`text-[24px] font-semibold leading-none ${eciColor(scorePct)}`}>
                 {scorePct}
@@ -3215,8 +3484,36 @@ export function SystemDesignReportPane({
 
       {/* AI Architectural Evaluation */}
       <div className="rounded-2xl border border-neutral-200 bg-white shadow-sm dark:border-white/5 dark:bg-white/[0.02] dark:shadow-none p-5 space-y-4">
-        <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-          <Sparkles className="h-4 w-4" /> AI Architectural Evaluation
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+            <Sparkles className="h-4 w-4" /> AI Architectural Evaluation
+            {modelMeta?.provider && modelMeta.provider !== "fallback_engine" && (
+              <span className="rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-mono normal-case text-emerald-600 dark:text-emerald-300">
+                YHub AI · {modelMeta.model || modelMeta.provider}
+              </span>
+            )}
+            {modelMeta?.provider === "fallback_engine" && (
+              <span className="rounded-full bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 text-[10px] font-mono normal-case text-amber-600 dark:text-amber-300">
+                Deterministic Fallback
+              </span>
+            )}
+          </div>
+          {onReevaluate && userSub && (
+            <button
+              type="button"
+              onClick={() => onReevaluate(userSub)}
+              disabled={reevaluating}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 dark:border-white/10 bg-neutral-100 dark:bg-white/5 px-3 py-1.5 text-[11.5px] font-medium text-neutral-700 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-white/10 transition disabled:opacity-50"
+              title="Re-evaluate this submission using YHub AI"
+            >
+              {reevaluating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              <span>{reevaluating ? "Evaluating with AI…" : "Re-evaluate with AI"}</span>
+            </button>
+          )}
         </div>
         <p className="text-[13px] text-neutral-700 dark:text-neutral-300 leading-relaxed">
           {aiFeedback}
@@ -3248,6 +3545,12 @@ export function SystemDesignReportPane({
             );
           })}
         </div>
+        <SystemDesignAiDetails
+          rubricScores={rubricScores}
+          strengths={strengths}
+          weaknesses={weaknesses}
+          recommendations={recommendations}
+        />
       </div>
 
       {/* The System Design Studio Viewer */}
@@ -3268,9 +3571,13 @@ export function SystemDesignReportPane({
 export function SystemDesignDrawer({
   data,
   onClose,
+  onReevaluate,
+  reevaluating = false,
 }: {
   data: { challenge: any; userSub: any; candidate: any; sdMaxScore: number };
   onClose: () => void;
+  onReevaluate?: (userSub?: any) => void;
+  reevaluating?: boolean;
 }) {
   const { challenge, userSub, candidate, sdMaxScore } = data;
   const design = userSub?.design || {};
@@ -3281,11 +3588,6 @@ export function SystemDesignDrawer({
       ? Number(candidate.systemDesignScore)
       : 0;
   const scorePct = sdMaxScore > 0 ? Math.round((scoreEarned / sdMaxScore) * 100) : 0;
-  const evaluationOutput = userSub?.solution_output || {};
-  const aiFeedback =
-    evaluationOutput.ai_feedback ||
-    (Array.isArray(evaluationOutput.summary) ? evaluationOutput.summary.join(" ") : null) ||
-    "System design submission recorded.";
 
   const timeTaken = typeof userSub?.time_taken === "string"
     ? userSub.time_taken
@@ -3295,24 +3597,14 @@ export function SystemDesignDrawer({
     ? formatDurationSecs(Math.round((new Date(userSub.submitted_at).getTime() - new Date(userSub.started_at).getTime()) / 1000))
     : `${challenge?.duration_minutes || 45}m allowed`;
 
-  const rawTasks = Array.isArray(evaluationOutput.tasks) ? evaluationOutput.tasks : [];
-  const rawBreakdown = Array.isArray(evaluationOutput.breakdown) ? evaluationOutput.breakdown : [];
-  const breakdown =
-    rawBreakdown.length > 0
-      ? rawBreakdown
-      : rawTasks.length > 0
-      ? rawTasks.map((t: any) => ({
-          task: t.title || t.id,
-          score: t.score ?? 0,
-          max_score: t.max_score ?? 0,
-          feedback: t.feedback || "",
-        }))
-      : (challenge.tasks || []).map((t: any) => ({
-          task: t.title || t.description || "Task",
-          score: Math.round((t.marks || 10) * (scorePct / 100)),
-          max_score: t.marks || 10,
-          feedback: "",
-        }));
+  const {
+    aiFeedback,
+    breakdown,
+    rubricScores,
+    strengths,
+    weaknesses,
+    recommendations,
+  } = parseSystemDesignEvaluation(userSub?.solution_output, challenge, Boolean(userSub), scorePct);
 
   const canvasNodes = Array.isArray(design.nodes)
     ? design.nodes
@@ -3354,6 +3646,21 @@ export function SystemDesignDrawer({
             </div>
           </div>
           <div className="flex items-center gap-4">
+            {onReevaluate && userSub && (
+              <button
+                type="button"
+                onClick={() => onReevaluate(userSub)}
+                disabled={reevaluating}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 dark:border-white/10 bg-neutral-100 dark:bg-white/5 px-3 py-1.5 text-[12px] font-medium text-neutral-700 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-white/10 transition disabled:opacity-50"
+              >
+                {reevaluating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                <span>{reevaluating ? "Evaluating…" : "Re-evaluate with AI"}</span>
+              </button>
+            )}
             <div className="text-right">
               <div className={`text-[26px] font-semibold leading-none ${eciColor(scorePct)}`}>
                 {scorePct}
@@ -3410,11 +3717,11 @@ export function SystemDesignDrawer({
 
         {/* AI Review & Feedback */}
         <Block title="AI Architectural Review & Rubric" icon={<Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />}>
-          <div className="rounded-xl border border-neutral-200 dark:border-white/10 bg-neutral-50/70 dark:bg-white/[0.02] p-4 space-y-3">
+          <div className="rounded-xl border border-neutral-200 dark:border-white/10 bg-neutral-50/70 dark:bg-white/[0.02] p-4 space-y-4">
             <p className="text-[13px] text-neutral-700 dark:text-neutral-300 leading-relaxed">
               {aiFeedback}
             </p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
               {breakdown.map((item: any, idx: number) => {
                 const pct = item.max_score > 0 ? Math.round((item.score / item.max_score) * 100) : 100;
                 return (
@@ -3431,10 +3738,19 @@ export function SystemDesignDrawer({
                         style={{ width: `${Math.min(100, pct)}%` }}
                       />
                     </div>
+                    {item.feedback && (
+                      <p className="mt-2 text-[11px] text-neutral-500 leading-normal">{item.feedback}</p>
+                    )}
                   </div>
                 );
               })}
             </div>
+            <SystemDesignAiDetails
+              rubricScores={rubricScores}
+              strengths={strengths}
+              weaknesses={weaknesses}
+              recommendations={recommendations}
+            />
           </div>
         </Block>
 

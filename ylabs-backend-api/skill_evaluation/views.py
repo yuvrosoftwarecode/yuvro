@@ -59,6 +59,8 @@ from lab.system_design_utils import (
 from .utils import is_database_lab
 import json
 
+logger = logging.getLogger(__name__)
+
 def get_emails_list(emails):
     if not emails:
         return []
@@ -1071,6 +1073,196 @@ class EvaluationViewSet(viewsets.ModelViewSet):
         
         return Response({"status": "success"})
 
+    def _resolve_system_design_context(self, evaluation, section, question_id=None):
+        """
+        Resolves SystemDesignQuestionBank / section metadata, aligns task rubric marks
+        to section max_marks, and returns (sd_question, ticket_context, max_marks).
+        """
+        sec_meta = {}
+        raw_sec_desc = getattr(section, "description", "") or ""
+        is_sec_desc_json = False
+        if isinstance(raw_sec_desc, str) and raw_sec_desc.strip().startswith("{"):
+            try:
+                parsed_meta = json.loads(raw_sec_desc)
+                if isinstance(parsed_meta, dict):
+                    sec_meta = parsed_meta
+                    is_sec_desc_json = True
+            except Exception:
+                pass
+
+        sd_question = None
+        q_meta = None
+        if question_id:
+            try:
+                if is_valid_uuid(question_id):
+                    sd_question = SystemDesignQuestionBank.objects.filter(id=question_id).first()
+                if not sd_question:
+                    sd_question = SystemDesignQuestionBank.objects.filter(system_slug=question_id).first()
+            except Exception as e:
+                logger.warning(f"Error querying SystemDesignQuestionBank for question_id {question_id}: {e}")
+                sd_question = None
+
+        if section.questions:
+            for q_item in section.questions:
+                if isinstance(q_item, dict):
+                    if question_id and str(q_item.get("id")) == str(question_id):
+                        q_meta = q_item
+                        break
+                    elif not q_meta:
+                        q_meta = q_item
+                elif isinstance(q_item, str) and not sd_question:
+                    try:
+                        if is_valid_uuid(q_item):
+                            sd_question = SystemDesignQuestionBank.objects.filter(id=q_item).first()
+                        if not sd_question:
+                            sd_question = SystemDesignQuestionBank.objects.filter(system_slug=q_item).first()
+                    except Exception as e:
+                        logger.warning(f"Error querying SystemDesignQuestionBank for q_item {q_item}: {e}")
+                        sd_question = None
+
+        if not sd_question and q_meta:
+            q_meta_id = q_meta.get("id")
+            q_meta_slug = q_meta.get("system_slug")
+            try:
+                if q_meta_id and is_valid_uuid(q_meta_id):
+                    sd_question = SystemDesignQuestionBank.objects.filter(id=q_meta_id).first()
+                if not sd_question and q_meta_slug:
+                    sd_question = SystemDesignQuestionBank.objects.filter(system_slug=q_meta_slug).first()
+            except Exception as e:
+                logger.warning(f"Error resolving q_meta SystemDesignQuestionBank: {e}")
+
+        raw_max_marks = (
+            sec_meta.get("marks")
+            or (q_meta.get("marks") if q_meta else None)
+            or (sd_question.marks if sd_question else None)
+            or getattr(section, "marks", None)
+            or 30
+        )
+        try:
+            max_marks = max(1, int(raw_max_marks))
+        except (ValueError, TypeError):
+            max_marks = 30
+
+        raw_tasks = (
+            (q_meta.get("tasks") if q_meta and q_meta.get("tasks") else None)
+            or (sd_question.tasks if sd_question and sd_question.tasks else None)
+            or []
+        )
+        if not raw_tasks:
+            raw_tasks = [
+                {
+                    "id": "sd_task_1",
+                    "title": "HLD Architecture Canvas",
+                    "description": "Add and connect the core architectural components, gateways, services, caching, and persistence tiers.",
+                },
+                {
+                    "id": "sd_task_2",
+                    "title": "Sequence Diagram",
+                    "description": "Model end-to-end request flow, caching hit/miss paths, and error handling in Mermaid sequenceDiagram.",
+                },
+                {
+                    "id": "sd_task_3",
+                    "title": "Database Schema (DBML)",
+                    "description": "Define tables, primary keys, foreign key relationships, and indexes in DBML.",
+                },
+                {
+                    "id": "sd_task_4",
+                    "title": "REST API Contracts & Architecture Notes",
+                    "description": "Specify REST API endpoints, payloads, status codes, and architectural trade-offs.",
+                },
+            ]
+
+        # Normalize and align task marks proportionally so their sum equals section max_marks
+        normalized_tasks = []
+        raw_weights = []
+        for idx, t in enumerate(raw_tasks):
+            if isinstance(t, str):
+                t_obj = {"id": f"sd_task_{idx + 1}", "title": t, "description": t}
+                w = 1.0
+            elif isinstance(t, dict):
+                t_obj = {
+                    "id": t.get("id") or f"sd_task_{idx + 1}",
+                    "title": t.get("title") or t.get("description") or f"Task {idx + 1}",
+                    "description": t.get("description") or t.get("criteria") or t.get("title") or "",
+                }
+                if t.get("criteria"):
+                    t_obj["criteria"] = t["criteria"]
+                try:
+                    w = float(t.get("marks")) if t.get("marks") is not None else 0.0
+                except (ValueError, TypeError):
+                    w = 0.0
+            else:
+                continue
+            normalized_tasks.append(t_obj)
+            raw_weights.append(w)
+
+        if normalized_tasks:
+            has_all_weights = all(w > 0 for w in raw_weights)
+            weights = raw_weights if has_all_weights else [1.0] * len(normalized_tasks)
+            weight_sum = sum(weights) or float(len(normalized_tasks))
+            if abs(weight_sum - max_marks) < 0.01 and has_all_weights:
+                for t_obj, w in zip(normalized_tasks, weights):
+                    t_obj["marks"] = round(w, 1)
+            else:
+                allocated = 0.0
+                for idx, (t_obj, w) in enumerate(zip(normalized_tasks, weights)):
+                    if idx == len(normalized_tasks) - 1:
+                        t_obj["marks"] = round(max(0.5, max_marks - allocated), 1)
+                    else:
+                        part = round((w / weight_sum) * max_marks, 1)
+                        t_obj["marks"] = part
+                        allocated += part
+
+        plain_description = (
+            (q_meta.get("description") if q_meta else None)
+            or (sd_question.description if sd_question else None)
+            or ("" if is_sec_desc_json else raw_sec_desc)
+            or ""
+        )
+
+        ticket_context = {
+            "id": str((q_meta.get("id") if q_meta else None) or (sd_question.id if sd_question else None) or section.id),
+            "lab_id": str(evaluation.id),
+            "lab_title": evaluation.title or "Skill Evaluation",
+            "sprint_title": section.title or "System Design",
+            "title": (q_meta.get("title") if q_meta else None) or (sd_question.title if sd_question else None) or section.title or "System Design Challenge",
+            "description": plain_description,
+            "tasks": normalized_tasks,
+            "constraints": (q_meta.get("constraints") if q_meta and q_meta.get("constraints") else None) or (sd_question.constraints if sd_question and sd_question.constraints else None) or [],
+            "solution": (q_meta.get("solution_design") if q_meta and q_meta.get("solution_design") else None) or (sd_question.solution_design if sd_question and sd_question.solution_design else None) or {},
+            "max_marks": max_marks,
+        }
+        return sd_question, ticket_context, max_marks
+
+    def _run_system_design_evaluation(self, ticket_context, normalized_design, max_marks, user=None):
+        """Runs YHub AI evaluation (with deterministic fallback) and scales score to max_marks."""
+        if is_design_empty(normalized_design):
+            eval_result = evaluate_system_design(ticket_context, normalized_design)
+            score_val = 0
+        else:
+            try:
+                eval_result = evaluate_system_design_with_ai(ticket_context, normalized_design, user=user)
+            except Exception as e:
+                logger.warning(f"AI scoring failed or unreachable: {e}. Falling back to deterministic evaluation.")
+                eval_result = evaluate_system_design(ticket_context, normalized_design)
+
+            pct = 0.0
+            if isinstance(eval_result, dict):
+                raw_pct = eval_result.get("percentage", eval_result.get("totalScore", eval_result.get("overall_score", 0)))
+                try:
+                    pct = max(0.0, min(100.0, float(raw_pct or 0)))
+                except (ValueError, TypeError):
+                    pct = 0.0
+            score_val = max(0, min(max_marks, round((pct / 100.0) * max_marks))) if max_marks > 0 else max(0, round(pct))
+
+        if isinstance(eval_result, dict):
+            eval_result["max_marks"] = max_marks
+            eval_result["score_earned"] = score_val
+            if not eval_result.get("ai_feedback") and isinstance(eval_result.get("summary"), str):
+                eval_result["ai_feedback"] = eval_result["summary"]
+
+        return eval_result, score_val
+
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
     def submit_system_design(self, request, pk=None):
         evaluation = self.get_object()
@@ -1114,70 +1306,25 @@ class EvaluationViewSet(viewsets.ModelViewSet):
         if not started_at:
             started_at = existing.created_at if existing and existing.created_at else now
 
-        sd_question = None
-        q_meta = None
-        if question_id:
-            try:
-                if is_valid_uuid(question_id):
-                    sd_question = SystemDesignQuestionBank.objects.filter(id=question_id).first()
-                if not sd_question:
-                    sd_question = SystemDesignQuestionBank.objects.filter(system_slug=question_id).first()
-            except Exception as e:
-                logger.warning(f"Error querying SystemDesignQuestionBank for question_id {question_id}: {e}")
-                sd_question = None
-        if not sd_question and section.questions:
-            for q_item in section.questions:
-                if isinstance(q_item, dict):
-                    if question_id and str(q_item.get('id')) == str(question_id):
-                        q_meta = q_item
-                        break
-                    elif not q_meta:
-                        q_meta = q_item
-                elif isinstance(q_item, str) and not sd_question:
-                    try:
-                        if is_valid_uuid(q_item):
-                            sd_question = SystemDesignQuestionBank.objects.filter(id=q_item).first()
-                        if not sd_question:
-                            sd_question = SystemDesignQuestionBank.objects.filter(system_slug=q_item).first()
-                    except Exception as e:
-                        logger.warning(f"Error querying SystemDesignQuestionBank for q_item {q_item}: {e}")
-                        sd_question = None
-
-        ticket_context = {
-            "title": (sd_question.title if sd_question else None) or (q_meta.get('title') if q_meta else section.title) or "System Design Challenge",
-            "description": (sd_question.description if sd_question else None) or (q_meta.get('description') if q_meta else section.description) or "",
-            "tasks": (sd_question.tasks if sd_question else None) or (q_meta.get('tasks') if q_meta else None) or [],
-            "constraints": (sd_question.constraints if sd_question else None) or (q_meta.get('constraints') if q_meta else None) or [],
-            "solution": (sd_question.solution_design if sd_question else None) or (q_meta.get('solution_design') if q_meta else None) or {},
-        }
+        sd_question, ticket_context, max_marks = self._resolve_system_design_context(
+            evaluation, section, question_id=question_id
+        )
 
         eval_result = request.data.get('solution_output')
         score_val = request.data.get('score')
 
         if action_type in ['evaluate', 'submit'] or status_val in ['submitted', 'done']:
-            if is_design_empty(normalized_design):
-                eval_result = evaluate_system_design(ticket_context, normalized_design)
-                score_val = 0
-            elif not eval_result or not isinstance(eval_result, dict) or ('totalScore' not in eval_result and 'percentage' not in eval_result):
-                try:
-                    eval_result = evaluate_system_design_with_ai(ticket_context, normalized_design, user=request.user)
-                except Exception as e:
-                    logger.warning(f"AI scoring failed or unreachable: {e}. Falling back to deterministic evaluation.")
-                    eval_result = evaluate_system_design(ticket_context, normalized_design)
-
-            pct = 0
-            if isinstance(eval_result, dict):
-                pct = eval_result.get('percentage', eval_result.get('totalScore', eval_result.get('overall_score', 0)))
-
-            max_marks = (sd_question.marks if sd_question else None) or (q_meta.get('marks') if q_meta else None) or getattr(section, 'marks', None) or 100
-            try:
-                max_marks = int(max_marks)
-            except (ValueError, TypeError):
-                max_marks = 100
-
-            computed_score = round((float(pct) / 100.0) * max_marks) if max_marks > 0 else int(pct)
-            if score_val is None:
+            has_ai_meta = isinstance(eval_result, dict) and isinstance(eval_result.get('model_meta'), dict) and eval_result.get('model_meta', {}).get('provider') not in (None, 'fallback_engine')
+            if is_design_empty(normalized_design) or not has_ai_meta:
+                eval_result, computed_score = self._run_system_design_evaluation(
+                    ticket_context, normalized_design, max_marks, user=request.user
+                )
                 score_val = computed_score
+            else:
+                pct = eval_result.get('percentage', eval_result.get('totalScore', eval_result.get('overall_score', 0)))
+                computed_score = max(0, min(max_marks, round((float(pct) / 100.0) * max_marks))) if max_marks > 0 else int(pct)
+                if score_val is None:
+                    score_val = computed_score
         else:
             if score_val is None:
                 score_val = existing.score if existing else 0
@@ -1231,6 +1378,59 @@ class EvaluationViewSet(viewsets.ModelViewSet):
             "submission": serializer.data,
             "evaluation": eval_result,
             "score": score_val
+        })
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def reevaluate_system_design(self, request, pk=None):
+        """
+        Re-evaluates a candidate's System Design submission using YHub's AI Scoring Layer
+        (DeepSeek / Gemini Flash) and persists the updated score and rubric breakdown.
+        """
+        evaluation = self.get_object()
+        submission_id = request.data.get('submission_id')
+        user_id = request.data.get('user_id')
+        candidate_email = request.data.get('candidate_email')
+        section_id = request.data.get('section_id')
+
+        qs = UserSystemDesignEvaluationSubmission.objects.filter(evaluation=evaluation).select_related('section', 'system_design_question', 'user')
+        submission = None
+        if submission_id:
+            submission = qs.filter(id=submission_id).first()
+        else:
+            if section_id:
+                qs = qs.filter(section_id=section_id)
+            if user_id:
+                qs = qs.filter(user_id=user_id)
+            elif candidate_email:
+                qs = qs.filter(user__email__iexact=candidate_email)
+            submission = qs.first()
+
+        if not submission:
+            return Response({"error": "System design submission not found"}, status=status.HTTP_404_NOT_FOUND)
+
+        normalized_design = normalize_system_design(submission.design)
+        q_ref = submission.question_id or (str(submission.system_design_question_id) if submission.system_design_question_id else None)
+        sd_question, ticket_context, max_marks = self._resolve_system_design_context(
+            evaluation, submission.section, question_id=q_ref
+        )
+
+        eval_result, score_val = self._run_system_design_evaluation(
+            ticket_context, normalized_design, max_marks, user=submission.user
+        )
+
+        submission.solution_output = eval_result or {}
+        submission.score = int(score_val)
+        if sd_question and not submission.system_design_question_id:
+            submission.system_design_question = sd_question
+        submission.save(update_fields=['solution_output', 'score', 'system_design_question', 'updated_at'])
+
+        serializer = UserSystemDesignEvaluationSubmissionSerializer(submission)
+        return Response({
+            "status": "success",
+            "submission": serializer.data,
+            "evaluation": eval_result,
+            "score": score_val,
+            "max_marks": max_marks,
         })
 
     @action(detail=True, methods=['get'], permission_classes=[AllowAny])

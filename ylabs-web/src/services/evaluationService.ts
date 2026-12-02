@@ -149,6 +149,15 @@ export const evaluationService = {
     return restApiAuthUtil.post(`/skill_evaluation/evaluations/${evaluationId}/submit_system_design/`, payload);
   },
 
+  async reevaluateSystemDesign(evaluationId: string, payload: {
+    submission_id?: string;
+    user_id?: string;
+    candidate_email?: string;
+    section_id?: string;
+  }): Promise<any> {
+    return restApiAuthUtil.post(`/skill_evaluation/evaluations/${evaluationId}/reevaluate_system_design/`, payload);
+  },
+
   async provisionLabs(evaluationId: string): Promise<any> {
     return restApiAuthUtil.post(`/skill_evaluation/evaluations/${evaluationId}/provision_labs/`, {});
   },
