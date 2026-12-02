@@ -1,4 +1,5 @@
 import React from "react";
+import { useNavigate } from "@tanstack/react-router";
 import {
   Dialog,
   DialogContent,
@@ -7,11 +8,12 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useCreditWallet } from "@/context/CreditWalletContext";
-import { Coins, AlertCircle, ShoppingCart } from "lucide-react";
+import { Coins, AlertCircle, ShoppingCart, Key } from "lucide-react";
 
 export const InsufficientCreditsModal: React.FC = () => {
   const { isInsufficientModalOpen, closeInsufficientModal, insufficientInfo, openPurchaseModal } =
     useCreditWallet();
+  const navigate = useNavigate();
 
   const formatNumber = (num: number): string => {
     return new Intl.NumberFormat("en-IN").format(num);
@@ -20,6 +22,11 @@ export const InsufficientCreditsModal: React.FC = () => {
   const handleOpenPurchase = () => {
     closeInsufficientModal();
     openPurchaseModal();
+  };
+
+  const handleOpenBYOK = () => {
+    closeInsufficientModal();
+    navigate({ to: "/student/profile", search: { tab: "ai-keys" } });
   };
 
   const hasAvailable =
@@ -101,6 +108,16 @@ export const InsufficientCreditsModal: React.FC = () => {
           >
             Cancel
           </button>
+          {!isDeficit && (
+            <button
+              type="button"
+              onClick={handleOpenBYOK}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-primary/30 bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors shadow-xs"
+            >
+              <Key className="w-3.5 h-3.5" />
+              <span>Use Own Key (Free)</span>
+            </button>
+          )}
           {isDeficit ? (
             <a
               href="mailto:support@yuvro.com?subject=AI%20Credits%20Deficit%20Reconciliation"

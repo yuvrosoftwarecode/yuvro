@@ -2,9 +2,10 @@ import time
 import json
 import logging
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, AsyncGenerator
 from django.conf import settings
 from decouple import config
+from .types import AIStreamChunk, AIResponse
 
 logger = logging.getLogger(__name__)
 
@@ -58,13 +59,49 @@ def _apply_page_content_grounding(
     return messages
 
 
-class AIServiceError(Exception):
+def normalize_stream_chunk(chunk: Any, provider: str = "") -> AIStreamChunk:
+    """
+    Standardize raw chunks from any AI provider (or mock) into an AIStreamChunk.
+    """
+    if isinstance(chunk, AIStreamChunk):
+        return chunk
 
+    text = ""
+    tokens_used = None
+
+    # Google Gemini
+    if hasattr(chunk, "text"):
+        try:
+            text = chunk.text or ""
+        except (ValueError, AttributeError):
+            text = ""
+    # Anthropic
+    elif hasattr(chunk, "type"):
+        if chunk.type == "content_block_delta" and hasattr(chunk, "delta"):
+            text = getattr(chunk.delta, "text", "") or ""
+    # OpenAI / DeepSeek
+    elif hasattr(chunk, "choices") and chunk.choices:
+        delta = getattr(chunk.choices[0], "delta", None)
+        if delta and hasattr(delta, "content") and delta.content:
+            text = delta.content
+    elif isinstance(chunk, dict):
+        text = chunk.get("text") or chunk.get("chunk") or chunk.get("content") or ""
+        tokens_used = chunk.get("tokens_used")
+    elif isinstance(chunk, str):
+        text = chunk
+
+    if hasattr(chunk, "usage") and chunk.usage:
+        tokens_used = getattr(chunk.usage, "total_tokens", None)
+
+    return AIStreamChunk(text=text, tokens_used=tokens_used)
+
+
+class AIServiceError(Exception):
     pass
 
 
 class BaseAIService(ABC):
- 
+
     def __init__(self, api_key: str, model_name: str):
         self.api_key = api_key
         self.model_name = model_name
@@ -78,19 +115,46 @@ class BaseAIService(ABC):
         stream: bool = False,
         **kwargs,
     ) -> Dict[str, Any]:
-
         pass
+
+    async def stream_response(
+        self,
+        messages: List[Dict[str, str]],
+        temperature: float = 0.7,
+        max_tokens: int = 4096,
+        **kwargs,
+    ) -> AsyncGenerator[AIStreamChunk, None]:
+        """
+        Yield standardized AIStreamChunks across all providers.
+        Default implementation wraps generate_response(stream=True).
+        """
+        resp_data = await self.generate_response(
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            stream=True,
+            **kwargs,
+        )
+        stream_obj = resp_data.get("stream")
+        if stream_obj is None:
+            text = resp_data.get("response", "")
+            yield AIStreamChunk(text=text, tokens_used=resp_data.get("tokens_used"), is_final=True)
+            return
+
+        async for raw_chunk in stream_obj:
+            yield normalize_stream_chunk(raw_chunk)
 
 
 class OpenAIService(BaseAIService):
-
 
     def __init__(self, api_key: str, model_name: str = "gpt-3.5-turbo"):
         super().__init__(api_key, model_name)
         try:
             import openai
+            from openai import AsyncOpenAI
 
             self.client = openai.OpenAI(api_key=api_key)
+            self.async_client = AsyncOpenAI(api_key=api_key)
         except ImportError:
             raise AIServiceError(
                 "OpenAI library not installed. Run: pip install openai"
@@ -108,13 +172,27 @@ class OpenAIService(BaseAIService):
         messages = _apply_page_content_grounding(messages, kwargs)
 
         try:
+            if stream:
+                response = await self.async_client.chat.completions.create(
+                    model=self.model_name,
+                    messages=messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    stream=True,
+                    **kwargs,
+                )
+                return {
+                    "stream": response,
+                    "metadata": {"model": self.model_name},
+                }
+
             response = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
                 **kwargs,
-            )  
+            )
 
             end_time = time.time()
             response_time_ms = int((end_time - start_time) * 1000)
@@ -632,21 +710,25 @@ class AIServiceFactory:
     }
 
     @classmethod
-    def create_service(cls, provider: str, model_name: str) -> BaseAIService:
+    def create_service(
+        cls, provider: str, model_name: str, api_key: Optional[str] = None
+    ) -> BaseAIService:
 
         if provider not in cls._services:
             raise AIServiceError(f"Unsupported AI provider: {provider}")
 
-        api_key_var = f"{provider.upper()}_API_KEY"
-        api_key = config(api_key_var, default=None)
+        resolved_api_key = api_key
+        if not resolved_api_key:
+            api_key_var = f"{provider.upper()}_API_KEY"
+            resolved_api_key = config(api_key_var, default=None)
 
-        if not api_key:
+        if not resolved_api_key:
             raise AIServiceError(
-                f"API key not found for {provider}. Set {api_key_var} in environment."
+                f"API key not found for {provider}. Set {provider.upper()}_API_KEY in environment or configure BYOK key."
             )
 
         service_class = cls._services[provider]
-        return service_class(api_key, model_name)
+        return service_class(resolved_api_key, model_name)
 
     @classmethod
     def get_supported_providers(cls) -> List[str]:

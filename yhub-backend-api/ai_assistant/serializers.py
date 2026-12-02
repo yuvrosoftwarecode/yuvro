@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from django.utils import timezone
 from django.core.validators import MinValueValidator, MaxValueValidator
 from .models import (
     AIAgent,
@@ -9,7 +10,10 @@ from .models import (
     InterviewSession,
     InterviewReport,
     LabScoringEvaluation,
+    UserAIKey,
 )
+from .encryption import encrypt_api_key, mask_api_key
+from .validator import validate_provider_api_key
 
 
 class AIAgentSerializer(serializers.ModelSerializer):
@@ -207,6 +211,8 @@ class ChatRequestSerializer(serializers.Serializer):
         max_length=100000, required=False, allow_blank=True
     )
     stream = serializers.BooleanField(required=False, default=False)
+    use_byok = serializers.BooleanField(required=False, default=None, allow_null=True)
+    byok_provider = serializers.CharField(max_length=50, required=False, allow_blank=True, allow_null=True)
 
     def validate_message(self, value):
         if not value.strip():
@@ -217,11 +223,12 @@ class ChatRequestSerializer(serializers.Serializer):
 class ChatResponseSerializer(serializers.Serializer):
 
 
-    chat_session_id = serializers.UUIDField()
-    message_id = serializers.UUIDField()
+    chat_session_id = serializers.UUIDField(required=False, allow_null=True)
+    message_id = serializers.UUIDField(required=False, allow_null=True)
     response = serializers.CharField()
-    tokens_used = serializers.IntegerField(required=False)
+    tokens_used = serializers.IntegerField(required=False, allow_null=True)
     credits_used = serializers.IntegerField(required=False, allow_null=True)
+    is_byok = serializers.BooleanField(required=False, default=False)
     response_time_ms = serializers.IntegerField(required=False)
     metadata = serializers.JSONField(required=False, default=dict)
 
@@ -337,4 +344,81 @@ class LabScoringEvaluationSerializer(serializers.ModelSerializer):
             "user",
             "created_at",
         ]
+
+
+class UserAIKeySerializer(serializers.ModelSerializer):
+    """
+    Serializer for managing user-configured BYOK API keys.
+    The raw API key is write-only and encrypted before storage.
+    """
+    api_key = serializers.CharField(write_only=True, required=False, allow_blank=True)
+
+    class Meta:
+        model = UserAIKey
+        fields = [
+            "id",
+            "provider",
+            "api_key",
+            "key_hint",
+            "is_active",
+            "is_valid",
+            "last_tested_at",
+            "error_message",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "key_hint",
+            "is_valid",
+            "last_tested_at",
+            "error_message",
+            "created_at",
+            "updated_at",
+        ]
+
+    def create(self, validated_data):
+        raw_key = validated_data.pop("api_key", "").strip()
+        if not raw_key:
+            raise serializers.ValidationError({"api_key": "API key is required."})
+
+        request = self.context.get("request")
+        user = request.user if request else validated_data.pop("user", None)
+        if not user:
+            raise serializers.ValidationError("User is required.")
+
+        provider = validated_data["provider"]
+        is_valid, err_msg = validate_provider_api_key(provider, raw_key)
+        encrypted = encrypt_api_key(raw_key)
+        hint = mask_api_key(raw_key)
+
+        key_obj, _ = UserAIKey.objects.update_or_create(
+            user=user,
+            provider=provider,
+            defaults={
+                "encrypted_key": encrypted,
+                "key_hint": hint,
+                "is_active": validated_data.get("is_active", True),
+                "is_valid": is_valid,
+                "error_message": err_msg,
+                "last_tested_at": timezone.now(),
+            },
+        )
+        return key_obj
+
+    def update(self, instance, validated_data):
+        raw_key = validated_data.pop("api_key", "").strip()
+        if raw_key:
+            is_valid, err_msg = validate_provider_api_key(instance.provider, raw_key)
+            instance.encrypted_key = encrypt_api_key(raw_key)
+            instance.key_hint = mask_api_key(raw_key)
+            instance.is_valid = is_valid
+            instance.error_message = err_msg
+            instance.last_tested_at = timezone.now()
+
+        if "is_active" in validated_data:
+            instance.is_active = validated_data["is_active"]
+
+        instance.save()
+        return instance
 

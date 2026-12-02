@@ -46,6 +46,8 @@ function PublicUserProfileRoute() {
       activeTab = "connections";
     } else if (rawTab === "security" || (rawTab === "settings" && rawSection === "security")) {
       activeTab = "security";
+    } else if (rawTab === "ai-keys" || rawTab === "byok" || (rawTab === "settings" && (rawSection === "ai-keys" || rawSection === "byok"))) {
+      activeTab = "ai-keys";
     } else {
       activeTab = "overview";
     }

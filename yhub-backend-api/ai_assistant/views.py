@@ -22,6 +22,7 @@ from .models import (
     InterviewSession,
     InterviewReport,
     LabScoringEvaluation,
+    UserAIKey,
 )
 
 from .serializers import (
@@ -37,9 +38,13 @@ from .serializers import (
     InterviewReportSerializer,
     LabScoringRequestSerializer,
     LabScoringEvaluationSerializer,
+    UserAIKeySerializer,
 )
 from .scoring import LabScoreEvaluatorFactory
 from .services import AIServiceFactory, AIServiceError, InterviewReportGenerator, GeminiService
+from .orchestrator import AIResponseService
+from .validator import validate_provider_api_key
+from .encryption import decrypt_api_key
 from ai_credits.metering import CreditMeteringManager
 from ai_credits.exceptions import InsufficientCreditsError
 
@@ -546,7 +551,8 @@ class ChatSessionViewSet(ChatServiceMixin, viewsets.ModelViewSet):
         serializer = ChatRequestSerializer(data=request.data)
 
         if serializer.is_valid():
-            return async_to_sync(self._process_chat_message)(chat_session, serializer.validated_data)
+            orchestrator = AIResponseService(user=request.user, chat_session=chat_session)
+            return async_to_sync(orchestrator.execute)(serializer.validated_data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=["post"], url_path=r"messages/(?P<message_id>[^/.]+)/feedback")
@@ -896,6 +902,56 @@ class AIAgentConfigurationViewSet(viewsets.ModelViewSet):
         """Set the user to the current user."""
         serializer.save(user=self.request.user)
 
+
+class UserAIKeyViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing Bring Your Own Key (BYOK) configurations.
+    """
+
+    serializer_class = UserAIKeySerializer
+    permission_classes = [IsAuthenticatedUser]
+
+    def get_queryset(self):
+        return UserAIKey.objects.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    @action(detail=True, methods=["post"])
+    def test(self, request, pk=None):
+        """Re-test an existing stored key against its provider."""
+        key_obj = self.get_object()
+        decrypted = decrypt_api_key(bytes(key_obj.encrypted_key))
+        if not decrypted:
+            return Response(
+                {"error": "Could not decrypt API key"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        is_valid, err_msg = validate_provider_api_key(key_obj.provider, decrypted)
+        key_obj.is_valid = is_valid
+        key_obj.error_message = err_msg
+        key_obj.last_tested_at = timezone.now()
+        key_obj.save()
+
+        serializer = self.get_serializer(key_obj)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=["post"])
+    def test_key(self, request):
+        """Test a raw key before saving."""
+        provider = request.data.get("provider")
+        api_key = request.data.get("api_key")
+        if not provider or not api_key:
+            return Response(
+                {"error": "Both 'provider' and 'api_key' are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        is_valid, err_msg = validate_provider_api_key(provider, api_key)
+        return Response({"is_valid": is_valid, "error_message": err_msg})
+
+
 class ChatViewSet(ChatServiceMixin, viewsets.ViewSet):
     """
     ViewSet for chat operations that don't require a session.
@@ -906,7 +962,11 @@ class ChatViewSet(ChatServiceMixin, viewsets.ViewSet):
     @action(detail=False, methods=["post"])
     def quick_chat(self, request):
         """Send a quick message without creating a persistent session."""
-        return async_to_sync(self._async_quick_chat)(request)
+        serializer = ChatRequestSerializer(data=request.data)
+        if serializer.is_valid():
+            orchestrator = AIResponseService(user=request.user, chat_session=None)
+            return async_to_sync(orchestrator.execute)(serializer.validated_data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     async def _async_quick_chat(self, request):
         serializer = ChatRequestSerializer(data=request.data)
