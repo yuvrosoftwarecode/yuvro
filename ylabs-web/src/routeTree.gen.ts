@@ -73,14 +73,17 @@ import { Route as AdminRecruitersRouteImport } from './routes/admin.recruiters'
 import { Route as AdminQuestionsRouteImport } from './routes/admin.questions'
 import { Route as AdminMockInterviewsRouteImport } from './routes/admin.mock-interviews'
 import { Route as AdminLabsRouteImport } from './routes/admin.labs'
+import { Route as StudentClubsIndexRouteImport } from './routes/student.clubs.index'
 import { Route as RecruiterQuestionsIndexRouteImport } from './routes/recruiter.questions.index'
 import { Route as RecruiterEvaluationsIndexRouteImport } from './routes/recruiter.evaluations.index'
 import { Route as AdminWeeklyTasksIndexRouteImport } from './routes/admin.weekly-tasks.index'
 import { Route as AdminUsersIndexRouteImport } from './routes/admin.users.index'
 import { Route as AdminMockInterviewsIndexRouteImport } from './routes/admin.mock-interviews.index'
 import { Route as AdminLabsIndexRouteImport } from './routes/admin.labs.index'
+import { Route as AdminClubsIndexRouteImport } from './routes/admin.clubs.index'
 import { Route as StudentProfileConnectionsRouteImport } from './routes/student.profile.connections'
 import { Route as StudentLabSlugRouteImport } from './routes/student.lab.$slug'
+import { Route as StudentClubsInviteRouteImport } from './routes/student.clubs.invite'
 import { Route as SharedReportTokenRouteImport } from './routes/shared.report.$token'
 import { Route as ResetPasswordUidb64TokenRouteImport } from './routes/reset-password.$uidb64.$token'
 import { Route as RecruiterQuestionsNewRouteImport } from './routes/recruiter.questions.new'
@@ -89,6 +92,7 @@ import { Route as AdminWeeklyTasksNewRouteImport } from './routes/admin.weekly-t
 import { Route as AdminUsersIdRouteImport } from './routes/admin.users.$id'
 import { Route as AdminMockInterviewsNewRouteImport } from './routes/admin.mock-interviews.new'
 import { Route as AdminLabsNewRouteImport } from './routes/admin.labs.new'
+import { Route as AdminClubsIdRouteImport } from './routes/admin.clubs.$id'
 import { Route as StudentLabSlugReportRouteImport } from './routes/student.lab.$slug.report'
 import { Route as StudentCollaborationSprintIdRouteImport } from './routes/student.collaboration.sprint.$id'
 import { Route as RecruiterQuestionsIdEditRouteImport } from './routes/recruiter.questions.$id.edit'
@@ -433,6 +437,11 @@ const AdminLabsRoute = AdminLabsRouteImport.update({
   path: '/labs',
   getParentRoute: () => AdminRoute,
 } as any)
+const StudentClubsIndexRoute = StudentClubsIndexRouteImport.update({
+  id: '/clubs/',
+  path: '/clubs/',
+  getParentRoute: () => StudentRoute,
+} as any)
 const RecruiterQuestionsIndexRoute = RecruiterQuestionsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -465,6 +474,11 @@ const AdminLabsIndexRoute = AdminLabsIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminLabsRoute,
 } as any)
+const AdminClubsIndexRoute = AdminClubsIndexRouteImport.update({
+  id: '/clubs/',
+  path: '/clubs/',
+  getParentRoute: () => AdminRoute,
+} as any)
 const StudentProfileConnectionsRoute =
   StudentProfileConnectionsRouteImport.update({
     id: '/connections',
@@ -474,6 +488,11 @@ const StudentProfileConnectionsRoute =
 const StudentLabSlugRoute = StudentLabSlugRouteImport.update({
   id: '/lab/$slug',
   path: '/lab/$slug',
+  getParentRoute: () => StudentRoute,
+} as any)
+const StudentClubsInviteRoute = StudentClubsInviteRouteImport.update({
+  id: '/clubs/invite',
+  path: '/clubs/invite',
   getParentRoute: () => StudentRoute,
 } as any)
 const SharedReportTokenRoute = SharedReportTokenRouteImport.update({
@@ -516,6 +535,11 @@ const AdminLabsNewRoute = AdminLabsNewRouteImport.update({
   id: '/new',
   path: '/new',
   getParentRoute: () => AdminLabsRoute,
+} as any)
+const AdminClubsIdRoute = AdminClubsIdRouteImport.update({
+  id: '/clubs/$id',
+  path: '/clubs/$id',
+  getParentRoute: () => AdminRoute,
 } as any)
 const StudentLabSlugReportRoute = StudentLabSlugReportRouteImport.update({
   id: '/report',
@@ -716,6 +740,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AdminIndexRoute
   '/evaluation/': typeof EvaluationIndexRoute
   '/recruiter/': typeof RecruiterIndexRoute
+  '/admin/clubs/$id': typeof AdminClubsIdRoute
   '/admin/labs/new': typeof AdminLabsNewRoute
   '/admin/mock-interviews/new': typeof AdminMockInterviewsNewRoute
   '/admin/users/$id': typeof AdminUsersIdRouteWithChildren
@@ -724,14 +749,17 @@ export interface FileRoutesByFullPath {
   '/recruiter/questions/new': typeof RecruiterQuestionsNewRoute
   '/reset-password/$uidb64/$token': typeof ResetPasswordUidb64TokenRoute
   '/shared/report/$token': typeof SharedReportTokenRoute
+  '/student/clubs/invite': typeof StudentClubsInviteRoute
   '/student/lab/$slug': typeof StudentLabSlugRouteWithChildren
   '/student/profile/connections': typeof StudentProfileConnectionsRoute
+  '/admin/clubs/': typeof AdminClubsIndexRoute
   '/admin/labs/': typeof AdminLabsIndexRoute
   '/admin/mock-interviews/': typeof AdminMockInterviewsIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
   '/admin/weekly-tasks/': typeof AdminWeeklyTasksIndexRoute
   '/recruiter/evaluations/': typeof RecruiterEvaluationsIndexRoute
   '/recruiter/questions/': typeof RecruiterQuestionsIndexRoute
+  '/student/clubs/': typeof StudentClubsIndexRoute
   '/admin/labs/$id/analytics': typeof AdminLabsIdAnalyticsRoute
   '/admin/labs/$id/edit': typeof AdminLabsIdEditRoute
   '/admin/labs/$id/sprints': typeof AdminLabsIdSprintsRouteWithChildren
@@ -814,6 +842,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminIndexRoute
   '/evaluation': typeof EvaluationIndexRoute
   '/recruiter': typeof RecruiterIndexRoute
+  '/admin/clubs/$id': typeof AdminClubsIdRoute
   '/admin/labs/new': typeof AdminLabsNewRoute
   '/admin/mock-interviews/new': typeof AdminMockInterviewsNewRoute
   '/admin/users/$id': typeof AdminUsersIdRouteWithChildren
@@ -822,14 +851,17 @@ export interface FileRoutesByTo {
   '/recruiter/questions/new': typeof RecruiterQuestionsNewRoute
   '/reset-password/$uidb64/$token': typeof ResetPasswordUidb64TokenRoute
   '/shared/report/$token': typeof SharedReportTokenRoute
+  '/student/clubs/invite': typeof StudentClubsInviteRoute
   '/student/lab/$slug': typeof StudentLabSlugRouteWithChildren
   '/student/profile/connections': typeof StudentProfileConnectionsRoute
+  '/admin/clubs': typeof AdminClubsIndexRoute
   '/admin/labs': typeof AdminLabsIndexRoute
   '/admin/mock-interviews': typeof AdminMockInterviewsIndexRoute
   '/admin/users': typeof AdminUsersIndexRoute
   '/admin/weekly-tasks': typeof AdminWeeklyTasksIndexRoute
   '/recruiter/evaluations': typeof RecruiterEvaluationsIndexRoute
   '/recruiter/questions': typeof RecruiterQuestionsIndexRoute
+  '/student/clubs': typeof StudentClubsIndexRoute
   '/admin/labs/$id/analytics': typeof AdminLabsIdAnalyticsRoute
   '/admin/labs/$id/edit': typeof AdminLabsIdEditRoute
   '/admin/labs/$id/sprints': typeof AdminLabsIdSprintsRouteWithChildren
@@ -920,6 +952,7 @@ export interface FileRoutesById {
   '/admin/': typeof AdminIndexRoute
   '/evaluation/': typeof EvaluationIndexRoute
   '/recruiter/': typeof RecruiterIndexRoute
+  '/admin/clubs/$id': typeof AdminClubsIdRoute
   '/admin/labs/new': typeof AdminLabsNewRoute
   '/admin/mock-interviews/new': typeof AdminMockInterviewsNewRoute
   '/admin/users/$id': typeof AdminUsersIdRouteWithChildren
@@ -928,14 +961,17 @@ export interface FileRoutesById {
   '/recruiter/questions/new': typeof RecruiterQuestionsNewRoute
   '/reset-password/$uidb64/$token': typeof ResetPasswordUidb64TokenRoute
   '/shared/report/$token': typeof SharedReportTokenRoute
+  '/student/clubs/invite': typeof StudentClubsInviteRoute
   '/student/lab/$slug': typeof StudentLabSlugRouteWithChildren
   '/student/profile/connections': typeof StudentProfileConnectionsRoute
+  '/admin/clubs/': typeof AdminClubsIndexRoute
   '/admin/labs/': typeof AdminLabsIndexRoute
   '/admin/mock-interviews/': typeof AdminMockInterviewsIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
   '/admin/weekly-tasks/': typeof AdminWeeklyTasksIndexRoute
   '/recruiter/evaluations/': typeof RecruiterEvaluationsIndexRoute
   '/recruiter/questions/': typeof RecruiterQuestionsIndexRoute
+  '/student/clubs/': typeof StudentClubsIndexRoute
   '/admin/labs/$id/analytics': typeof AdminLabsIdAnalyticsRoute
   '/admin/labs/$id/edit': typeof AdminLabsIdEditRoute
   '/admin/labs/$id/sprints': typeof AdminLabsIdSprintsRouteWithChildren
@@ -1027,6 +1063,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/evaluation/'
     | '/recruiter/'
+    | '/admin/clubs/$id'
     | '/admin/labs/new'
     | '/admin/mock-interviews/new'
     | '/admin/users/$id'
@@ -1035,14 +1072,17 @@ export interface FileRouteTypes {
     | '/recruiter/questions/new'
     | '/reset-password/$uidb64/$token'
     | '/shared/report/$token'
+    | '/student/clubs/invite'
     | '/student/lab/$slug'
     | '/student/profile/connections'
+    | '/admin/clubs/'
     | '/admin/labs/'
     | '/admin/mock-interviews/'
     | '/admin/users/'
     | '/admin/weekly-tasks/'
     | '/recruiter/evaluations/'
     | '/recruiter/questions/'
+    | '/student/clubs/'
     | '/admin/labs/$id/analytics'
     | '/admin/labs/$id/edit'
     | '/admin/labs/$id/sprints'
@@ -1125,6 +1165,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/evaluation'
     | '/recruiter'
+    | '/admin/clubs/$id'
     | '/admin/labs/new'
     | '/admin/mock-interviews/new'
     | '/admin/users/$id'
@@ -1133,14 +1174,17 @@ export interface FileRouteTypes {
     | '/recruiter/questions/new'
     | '/reset-password/$uidb64/$token'
     | '/shared/report/$token'
+    | '/student/clubs/invite'
     | '/student/lab/$slug'
     | '/student/profile/connections'
+    | '/admin/clubs'
     | '/admin/labs'
     | '/admin/mock-interviews'
     | '/admin/users'
     | '/admin/weekly-tasks'
     | '/recruiter/evaluations'
     | '/recruiter/questions'
+    | '/student/clubs'
     | '/admin/labs/$id/analytics'
     | '/admin/labs/$id/edit'
     | '/admin/labs/$id/sprints'
@@ -1230,6 +1274,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/evaluation/'
     | '/recruiter/'
+    | '/admin/clubs/$id'
     | '/admin/labs/new'
     | '/admin/mock-interviews/new'
     | '/admin/users/$id'
@@ -1238,14 +1283,17 @@ export interface FileRouteTypes {
     | '/recruiter/questions/new'
     | '/reset-password/$uidb64/$token'
     | '/shared/report/$token'
+    | '/student/clubs/invite'
     | '/student/lab/$slug'
     | '/student/profile/connections'
+    | '/admin/clubs/'
     | '/admin/labs/'
     | '/admin/mock-interviews/'
     | '/admin/users/'
     | '/admin/weekly-tasks/'
     | '/recruiter/evaluations/'
     | '/recruiter/questions/'
+    | '/student/clubs/'
     | '/admin/labs/$id/analytics'
     | '/admin/labs/$id/edit'
     | '/admin/labs/$id/sprints'
@@ -1757,6 +1805,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminLabsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/student/clubs/': {
+      id: '/student/clubs/'
+      path: '/clubs'
+      fullPath: '/student/clubs/'
+      preLoaderRoute: typeof StudentClubsIndexRouteImport
+      parentRoute: typeof StudentRoute
+    }
     '/recruiter/questions/': {
       id: '/recruiter/questions/'
       path: '/'
@@ -1799,6 +1854,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminLabsIndexRouteImport
       parentRoute: typeof AdminLabsRoute
     }
+    '/admin/clubs/': {
+      id: '/admin/clubs/'
+      path: '/clubs'
+      fullPath: '/admin/clubs/'
+      preLoaderRoute: typeof AdminClubsIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/student/profile/connections': {
       id: '/student/profile/connections'
       path: '/connections'
@@ -1811,6 +1873,13 @@ declare module '@tanstack/react-router' {
       path: '/lab/$slug'
       fullPath: '/student/lab/$slug'
       preLoaderRoute: typeof StudentLabSlugRouteImport
+      parentRoute: typeof StudentRoute
+    }
+    '/student/clubs/invite': {
+      id: '/student/clubs/invite'
+      path: '/clubs/invite'
+      fullPath: '/student/clubs/invite'
+      preLoaderRoute: typeof StudentClubsInviteRouteImport
       parentRoute: typeof StudentRoute
     }
     '/shared/report/$token': {
@@ -1868,6 +1937,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/labs/new'
       preLoaderRoute: typeof AdminLabsNewRouteImport
       parentRoute: typeof AdminLabsRoute
+    }
+    '/admin/clubs/$id': {
+      id: '/admin/clubs/$id'
+      path: '/clubs/$id'
+      fullPath: '/admin/clubs/$id'
+      preLoaderRoute: typeof AdminClubsIdRouteImport
+      parentRoute: typeof AdminRoute
     }
     '/student/lab/$slug/report': {
       id: '/student/lab/$slug/report'
@@ -2131,7 +2207,9 @@ interface AdminRouteChildren {
   AdminVitarkaIdeRoute: typeof AdminVitarkaIdeRoute
   AdminWeeklyTasksRoute: typeof AdminWeeklyTasksRouteWithChildren
   AdminIndexRoute: typeof AdminIndexRoute
+  AdminClubsIdRoute: typeof AdminClubsIdRoute
   AdminUsersIdRoute: typeof AdminUsersIdRouteWithChildren
+  AdminClubsIndexRoute: typeof AdminClubsIndexRoute
   AdminUsersIndexRoute: typeof AdminUsersIndexRoute
   AdminStudentReportUserIdLabIdRoute: typeof AdminStudentReportUserIdLabIdRouteWithChildren
 }
@@ -2146,7 +2224,9 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminVitarkaIdeRoute: AdminVitarkaIdeRoute,
   AdminWeeklyTasksRoute: AdminWeeklyTasksRouteWithChildren,
   AdminIndexRoute: AdminIndexRoute,
+  AdminClubsIdRoute: AdminClubsIdRoute,
   AdminUsersIdRoute: AdminUsersIdRouteWithChildren,
+  AdminClubsIndexRoute: AdminClubsIndexRoute,
   AdminUsersIndexRoute: AdminUsersIndexRoute,
   AdminStudentReportUserIdLabIdRoute:
     AdminStudentReportUserIdLabIdRouteWithChildren,
@@ -2320,7 +2400,9 @@ interface StudentRouteChildren {
   StudentStoreRoute: typeof StudentStoreRoute
   StudentVitarkaIdeRoute: typeof StudentVitarkaIdeRoute
   StudentWeeklyTaskRoute: typeof StudentWeeklyTaskRoute
+  StudentClubsInviteRoute: typeof StudentClubsInviteRoute
   StudentLabSlugRoute: typeof StudentLabSlugRouteWithChildren
+  StudentClubsIndexRoute: typeof StudentClubsIndexRoute
   StudentCollaborationSprintIdRoute: typeof StudentCollaborationSprintIdRouteWithChildren
 }
 
@@ -2336,7 +2418,9 @@ const StudentRouteChildren: StudentRouteChildren = {
   StudentStoreRoute: StudentStoreRoute,
   StudentVitarkaIdeRoute: StudentVitarkaIdeRoute,
   StudentWeeklyTaskRoute: StudentWeeklyTaskRoute,
+  StudentClubsInviteRoute: StudentClubsInviteRoute,
   StudentLabSlugRoute: StudentLabSlugRouteWithChildren,
+  StudentClubsIndexRoute: StudentClubsIndexRoute,
   StudentCollaborationSprintIdRoute:
     StudentCollaborationSprintIdRouteWithChildren,
 }
