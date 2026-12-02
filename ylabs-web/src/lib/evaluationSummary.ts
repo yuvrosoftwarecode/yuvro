@@ -22,6 +22,7 @@ export function buildEvaluationSummary(
     assessmentScore: number;
     vitarkaScore: number;
     systemDesignScore?: number;
+    systemDesignMaxScore?: number;
     eci: number;
   },
   hasLabs: boolean = true,
@@ -87,15 +88,17 @@ export function buildEvaluationSummary(
   }
   if (hasSystemDesign) {
     const sdScore = candidate.systemDesignScore || 0;
+    const sdMax = candidate.systemDesignMaxScore || 30;
+    const sdPct = sdMax > 0 ? Math.round((sdScore / sdMax) * 100) : sdScore;
     blocks.push({
       title: "System Design",
       score: sdScore,
       summary: sdScore === 0
         ? `${first} did not submit architecture diagrams, database schemas, or API contracts for the system design challenge.`
-        : `${first} designed a distributed architecture solution with an evaluated score of ${sdScore}/100.`,
+        : `${first} designed a distributed architecture solution with an evaluated score of ${sdScore}/${sdMax} (${sdPct}%).`,
       strengths: sdScore === 0
         ? []
-        : sdScore >= 75
+        : sdPct >= 75
           ? ["Scalable architecture design", "Clear data modeling and API contracts", "System bottleneck identification"]
           : ["High-level component breakdown", "Basic database schema design"],
       explore: sdScore === 0

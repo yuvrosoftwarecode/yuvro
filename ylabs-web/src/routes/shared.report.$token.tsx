@@ -26,6 +26,8 @@ import {
   LabsPane,
   AssessmentPane,
   VitarkaPane,
+  SystemDesignReportPane,
+  SystemDesignDrawer,
   ResumePane,
   TimelinePane,
   Avatar,
@@ -49,6 +51,7 @@ type Tab =
   | "labs"
   | "assessment"
   | "vitarka"
+  | "system_design"
   | "resume"
   | "timeline"
   | "proctoring";
@@ -64,6 +67,7 @@ function SharedReportWorkspace() {
   const [timelineEvents, setTimelineEvents] = useState<TimelineEvent[]>([]);
   const [tab, setTab] = useState<Tab>("overview");
   const [openLab, setOpenLab] = useState<any | null>(null);
+  const [openSystemDesign, setOpenSystemDesign] = useState<any | null>(null);
   const [isLightMode, setIsLightMode] = useState(true); // Default to light mode (recruiter theme)
   const [vitarkaSubmission, setVitarkaSubmission] = useState<any>(null);
 
@@ -171,6 +175,11 @@ function SharedReportWorkspace() {
   const hasLabs = hasSections ? ev.sections.some((s: any) => s.kind === "labs" || s.kind === "lab" || s.type === "LAB" || s.type === "ENGINEERING_LABS") : false;
   const hasAssessment = hasSections ? ev.sections.some((s: any) => s.kind === "assessment" || s.kind === "knowledge" || s.type === "KNOWLEDGE_ASSESSMENT") : false;
   const hasVitarka = hasSections ? ev.sections.some((s: any) => s.kind === "discussion" || s.kind === "vitarka" || s.type === "VITARKA_AI_INTERVIEW") : false;
+  const hasSystemDesign = hasSections ? ev.sections.some((s: any) => s.kind === "system_design" || s.type === "SYSTEM_DESIGN") : false;
+
+  const sdSec = ev?.sections?.find((s: any) => s.kind === "system_design" || s.type === "SYSTEM_DESIGN");
+  const systemDesignMaxScore = hasSystemDesign ? (sdSec?.marks ?? 30) : 0;
+  const liveSystemDesignScore = hasSystemDesign ? (candidate?.systemDesignScore || 0) : 0;
 
   const labsMaxScore = (ev?.sections || []).filter((s: any) => s.kind === "labs" || s.kind === "lab" || s.type === "LAB" || s.type === "ENGINEERING_LABS").reduce((acc: number, sec: any) => {
     const secSum = (sec.labs || sec.questions || []).reduce((subAcc: number, item: any) => subAcc + (Number(item.marks) || 0), 0);
@@ -313,11 +322,11 @@ function SharedReportWorkspace() {
                   : Math.round(((candidate?.vitarkaScore || 0) / 100) * discussionMaxScore))))
   );
 
-  const rawTotalEarned = (hasLabs ? liveLabsScore : 0) + (hasAssessment ? liveAssessmentScore : 0) + (hasVitarka ? liveVitarkaScore : 0);
+  const rawTotalEarned = (hasLabs ? liveLabsScore : 0) + (hasAssessment ? liveAssessmentScore : 0) + (hasVitarka ? liveVitarkaScore : 0) + (hasSystemDesign ? liveSystemDesignScore : 0);
   const totalEarned = Math.abs(Math.round(rawTotalEarned) - rawTotalEarned) < 0.15
     ? Math.round(rawTotalEarned)
     : Math.round(rawTotalEarned * 10) / 10;
-  const totalPossible = (hasLabs ? labsMaxScore : 0) + (hasAssessment ? assessmentMaxScore : 0) + (hasVitarka ? discussionMaxScore : 0);
+  const totalPossible = (hasLabs ? labsMaxScore : 0) + (hasAssessment ? assessmentMaxScore : 0) + (hasVitarka ? discussionMaxScore : 0) + (hasSystemDesign ? systemDesignMaxScore : 0);
 
   const scorePct = totalPossible > 0 ? (totalEarned / totalPossible) * 100 : (candidate?.eci ?? 0);
   const scoreRec = scorePct >= 75 ? "Strong Hire" : scorePct >= 60 ? "Hire" : scorePct >= 45 ? "Maybe" : "Reject";
@@ -355,6 +364,8 @@ function SharedReportWorkspace() {
     labsScore: liveLabsScore,
     assessmentScore: liveAssessmentScore,
     vitarkaScore: liveVitarkaScore,
+    systemDesignScore: liveSystemDesignScore,
+    systemDesignMaxScore,
     totalEarned,
     totalPossible,
     labsMaxScore,
@@ -386,15 +397,17 @@ function SharedReportWorkspace() {
         labsScore: displayCandidate.labsScore,
         assessmentScore: displayCandidate.assessmentScore,
         vitarkaScore: displayCandidate.vitarkaScore,
+        systemDesignScore: hasSystemDesign ? displayCandidate.systemDesignScore : undefined,
         labsMaxScore,
         assessmentMaxScore,
         discussionMaxScore,
+        systemDesignMaxScore: hasSystemDesign ? systemDesignMaxScore : undefined,
         strengths: detail.strengths,
         weaknesses: detail.weaknesses,
         aiSummary: detail.aiSummary,
         nextStep: detail.nextStep,
         evaluationTitle: ev?.title || "Evaluation Report",
-        summary: buildEvaluationSummary(displayCandidate, hasLabs, hasAssessment, hasVitarka),
+        summary: buildEvaluationSummary(displayCandidate, hasLabs, hasAssessment, hasVitarka, hasSystemDesign),
       });
     } catch (err) {
       console.error("Failed to generate PDF report:", err);
@@ -405,6 +418,7 @@ function SharedReportWorkspace() {
   if (hasLabs) tabsToDisplay.push("labs");
   if (hasAssessment) tabsToDisplay.push("assessment");
   if (hasVitarka) tabsToDisplay.push("vitarka");
+  if (hasSystemDesign) tabsToDisplay.push("system_design");
   tabsToDisplay.push("resume", "timeline");
 
   return (
@@ -492,12 +506,15 @@ function SharedReportWorkspace() {
               reportBundle={liveBundle}
               onGotoLabs={() => setTab("labs")}
               onGotoVit={() => setTab("vitarka")}
+              onGotoSystemDesign={() => setTab("system_design")}
               hasLabs={hasLabs}
               hasAssessment={hasAssessment}
               hasVitarka={hasVitarka}
+              hasSystemDesign={hasSystemDesign}
               labsMaxScore={labsMaxScore}
               assessmentMaxScore={assessmentMaxScore}
               discussionMaxScore={discussionMaxScore}
+              systemDesignMaxScore={systemDesignMaxScore}
               ev={ev}
             />
           )}
@@ -522,6 +539,14 @@ function SharedReportWorkspace() {
               }}
             />
           )}
+          {tab === "system_design" && (
+            <SystemDesignReportPane
+              ev={ev}
+              candidate={displayCandidate}
+              sdMaxScore={systemDesignMaxScore}
+              onOpenStudio={setOpenSystemDesign}
+            />
+          )}
           {tab === "resume" && (
             <ResumePane candidate={displayCandidate} detail={detail} onDownload={() => alert("Resume downloaded")} />
           )}
@@ -530,6 +555,7 @@ function SharedReportWorkspace() {
       </main>
 
       {openLab && <LabDrawer data={openLab} evaluationId={ev?.id} onClose={() => setOpenLab(null)} />}
+      {openSystemDesign && <SystemDesignDrawer data={openSystemDesign} onClose={() => setOpenSystemDesign(null)} />}
     </div>
   );
 }

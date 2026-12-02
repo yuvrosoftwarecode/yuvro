@@ -30,9 +30,9 @@ You must evaluate the architecture across 5 key pillars:
 5. API Contract Design: RESTful standards, appropriate HTTP methods, request/response bodies, status codes.
 
 GRADING INSTRUCTIONS:
-- You will be given a list of specific tasks and their maximum marks. You MUST grade EACH task individually.
+- You will be given a list of specific tasks and their maximum marks. You MUST grade EACH task individually from 0 up to its max_score.
 - Award partial credit where work is partially correct or demonstrated.
-- Total score must be between 0 and 100, exactly matching the sum of task scores.
+- Set overall_score and percentage to the percentage (0 to 100) matching (sum of task scores / sum of task max_scores) * 100.
 - Return ONLY a valid JSON object matching the requested schema. No prose outside the JSON."""
 
     def __init__(
@@ -166,8 +166,8 @@ GRADING INSTRUCTIONS:
                     tasks.append({"title": t, "marks": default_marks, "criteria": t})
                 elif isinstance(t, dict):
                     title = t.get("title") or t.get("description") or f"Task {i + 1}"
-                    marks = float(t.get("marks", default_marks))
-                    criteria = t.get("criteria", title)
+                    marks = float(t.get("marks") if t.get("marks") is not None else default_marks)
+                    criteria = t.get("criteria") or t.get("description") or title
                     tasks.append({"title": title, "marks": marks, "criteria": criteria})
         else:
             tasks = [
@@ -177,11 +177,11 @@ GRADING INSTRUCTIONS:
                 {"title": "Database Schema & REST API Specifications", "marks": 25.0, "criteria": "Provide clean DDL table definitions with indexes, and documented REST endpoints."},
             ]
 
-        constraints = ctx.get("constraints", [
+        constraints = ctx.get("constraints") or [
             "High availability with no single point of failure",
             "Low latency read/write operations",
             "Decoupled microservice workloads",
-        ])
+        ]
 
         return {
             "lab_title": lab_title,
@@ -198,8 +198,13 @@ GRADING INSTRUCTIONS:
             f"- Task {i + 1}: {t['title']} (Max marks: {t['marks']})\n  Criteria: {t['criteria']}"
             for i, t in enumerate(context["tasks"])
         )
+        total_task_marks = round(sum(float(t.get("marks", 0)) for t in context["tasks"]) or 100.0, 1)
 
         constraints_text = "\n".join(f"- {c}" for c in context["constraints"])
+        golden = context.get("golden_solution")
+        golden_section = ""
+        if golden and isinstance(golden, dict) and any(bool(v) for v in golden.values()):
+            golden_section = f"\nREFERENCE / GOLDEN SOLUTION (for grading guidance):\n{json.dumps(golden, indent=2)}\n"
 
         return f"""LAB CONTEXT:
 Lab: {context['lab_title']}
@@ -210,9 +215,9 @@ Objective / Description:
 CONSTRAINTS & SYSTEM REQUIREMENTS:
 {constraints_text}
 
-TASKS & RUBRIC TO GRADE:
+TASKS & RUBRIC TO GRADE (Total Task Marks: {total_task_marks}):
 {tasks_text}
-
+{golden_section}
 CANDIDATE SUBMISSION JSON:
 1. High-Level Design (Nodes):
 {json.dumps(work['nodes'], indent=2)}
@@ -307,12 +312,25 @@ REQUIRED JSON OUTPUT SCHEMA:
                     "feedback": f"Evaluated under general architectural rubric ({rt_title}).",
                 })
 
+        # Align task max_score with context rubric when available and clamp scores
+        rubric_by_title = {
+            str(rt["title"]).lower(): float(rt["marks"])
+            for rt in rubric_tasks
+        }
+
         formatted_tasks = []
         for idx, t in enumerate(raw_tasks):
             t_title = t.get("task_title", t.get("title", f"Task {idx + 1}"))
-            t_max = float(t.get("max_score", t.get("maxScore", 25.0)))
-            t_score = round(min(t_max, max(0.0, float(t.get("score", 0.0)))), 1)
-            is_task_passed = bool(t.get("passed", t_score >= t_max * 0.75))
+            fallback_max = rubric_tasks[idx]["marks"] if idx < len(rubric_tasks) else 25.0
+            expected_max = rubric_by_title.get(str(t_title).lower(), float(t.get("max_score", t.get("maxScore", fallback_max))))
+            t_max = float(expected_max if expected_max > 0 else fallback_max)
+            raw_t_score = float(t.get("score", 0.0))
+            llm_t_max = float(t.get("max_score", t.get("maxScore", t_max)) or t_max)
+            # If LLM scored on a different scale (e.g. 0-25 instead of 0-8), rescale proportionally
+            if llm_t_max > 0 and abs(llm_t_max - t_max) > 0.01:
+                raw_t_score = (raw_t_score / llm_t_max) * t_max
+            t_score = round(min(t_max, max(0.0, raw_t_score)), 1)
+            is_task_passed = bool(t.get("passed", t_score >= t_max * 0.7))
             t_status = t.get("status", "passed" if is_task_passed else ("partial" if t_score > 0 else "failed"))
             t_feedback = t.get("feedback", "")
 
@@ -328,9 +346,15 @@ REQUIRED JSON OUTPUT SCHEMA:
                 "feedback": t_feedback,
             })
 
+        # Ensure overall_score is always an accurate 0-100 percentage consistent with task_breakdown
+        total_task_max = sum(t["max_score"] for t in formatted_tasks)
+        if total_task_max > 0:
+            total_task_earned = sum(t["score"] for t in formatted_tasks)
+            overall_score = round(max(0.0, min(100.0, (total_task_earned / total_task_max) * 100.0)), 1)
+
         passed_count = sum(1 for t in formatted_tasks if t["passed"])
         total_count = len(formatted_tasks)
-        passed = bool(parsed.get("passed", overall_score >= 70.0))
+        passed = overall_score >= 70.0
 
         rubric_scores = parsed.get("rubric_scores", {})
         if not isinstance(rubric_scores, dict):
@@ -362,6 +386,7 @@ REQUIRED JSON OUTPUT SCHEMA:
             "hasNotes": any(bool(v.strip()) for v in notes.values()) if isinstance(notes, dict) else False,
         }
 
+        summary_text = parsed.get("summary", "System design evaluated successfully.")
         return {
             "overall_score": overall_score,
             "total_score": overall_score,
@@ -372,7 +397,8 @@ REQUIRED JSON OUTPUT SCHEMA:
             "passedCount": passed_count,
             "total_count": total_count,
             "totalCount": total_count,
-            "summary": parsed.get("summary", "System design evaluated successfully."),
+            "summary": summary_text,
+            "ai_feedback": summary_text,
             "task_breakdown": formatted_tasks,
             "tasks": formatted_tasks,
             "rubric_scores": rubric_scores,
@@ -450,8 +476,8 @@ REQUIRED JSON OUTPUT SCHEMA:
                     earned = 0.0
                     feedback = "Add asynchronous message broker and worker components."
 
-            # 4. Core Component placement (e.g. "Add Web Client, Load Balancer, URL Service, and PostgreSQL")
-            elif any(k in t_lower for k in ["component", "tier", "node", "service", "storage", "load balancer"]):
+            # 4. Core Component placement (e.g. "Add Web Client, Load Balancer, URL Service, and PostgreSQL" or "HLD Architecture Canvas")
+            elif any(k in t_lower for k in ["component", "tier", "node", "service", "storage", "load balancer", "hld", "architecture", "canvas"]):
                 has_client = any(re.search(r"client|app|web|mobile", f"{n.get('label')} {n.get('kind')}", re.I) for n in nodes)
                 has_gateway = any(re.search(r"gateway|load balancer|balancer|proxy", f"{n.get('label')} {n.get('kind')}", re.I) for n in nodes)
                 has_service = any(re.search(r"service|worker|app|shortener", f"{n.get('label')} {n.get('kind')}", re.I) for n in nodes)
@@ -528,7 +554,8 @@ REQUIRED JSON OUTPUT SCHEMA:
                 "feedback": feedback,
             })
 
-        overall_score = round(min(100.0, total_earned), 1)
+        total_possible = sum(float(t.get("marks", 25.0)) for t in tasks) or 100.0
+        overall_score = round(min(100.0, max(0.0, (total_earned / total_possible) * 100.0)), 1)
         passed = overall_score >= 70.0
         passed_count = sum(1 for t in task_breakdown if t.get("status") == "passed")
         total_count = len(task_breakdown)
@@ -548,6 +575,7 @@ REQUIRED JSON OUTPUT SCHEMA:
             "hasNotes": any(bool(v.strip()) for v in notes.values()) if isinstance(notes, dict) else False,
         }
 
+        summary_text = "Design evaluated via deterministic architectural validator."
         return {
             "overall_score": overall_score,
             "total_score": overall_score,
@@ -558,7 +586,8 @@ REQUIRED JSON OUTPUT SCHEMA:
             "passedCount": passed_count,
             "total_count": total_count,
             "totalCount": total_count,
-            "summary": "Design evaluated via deterministic architectural validator.",
+            "summary": summary_text,
+            "ai_feedback": summary_text,
             "task_breakdown": task_breakdown,
             "tasks": task_breakdown,
             "metrics": metrics,

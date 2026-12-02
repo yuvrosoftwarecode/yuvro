@@ -136,6 +136,64 @@ class SystemDesignLabEvaluatorTests(unittest.TestCase):
             self.assertEqual(result["rubric_scores"]["architectural_soundness"], 95)
             self.assertEqual(result["model_meta"]["provider"], "deepseek")
 
+    def test_recruiter_evaluation_non_100_task_marks_and_description_criteria(self):
+        recruiter_context = {
+            "lab_title": "Senior Backend Assessment",
+            "ticket_title": "URL Shortener System Design",
+            "ticket_description": "Design a URL shortener with caching and analytics.",
+            "tasks": [
+                {"id": "sd_task_1", "title": "Core Components", "description": "Place gateway, URL service, Redis, PostgreSQL.", "marks": 8},
+                {"id": "sd_task_2", "title": "Routing & Cache", "description": "Route through gateway and configure cache-aside.", "marks": 8},
+                {"id": "sd_task_3", "title": "Database Schema", "description": "Define DBML tables with unique short_code index.", "marks": 7},
+                {"id": "sd_task_4", "title": "REST APIs & Notes", "description": "Define POST/GET endpoints and trade-off notes.", "marks": 7},
+            ],
+            "constraints": ["100M URLs/month", "p99 < 50ms"],
+            "golden_solution": {"notes": {"hld": "Use cache-aside with Redis"}},
+        }
+        norm_ctx = self.evaluator._normalize_lab_context(recruiter_context)
+        self.assertEqual(norm_ctx["tasks"][0]["criteria"], "Place gateway, URL service, Redis, PostgreSQL.")
+        prompt = self.evaluator._build_prompt(norm_ctx, self.evaluator._normalize_user_submission(self.sample_submission))
+        self.assertIn("Total Task Marks: 30.0", prompt)
+        self.assertIn("REFERENCE / GOLDEN SOLUTION", prompt)
+
+        # Fallback deterministic evaluation must compute percentage out of 30, not raw 30/100
+        fallback_res = self.evaluator._fallback_deterministic_evaluation(
+            context=norm_ctx,
+            work=self.evaluator._normalize_user_submission(self.sample_submission),
+            error_msg="Simulated offline",
+        )
+        self.assertGreaterEqual(fallback_res["overall_score"], 70.0)
+        self.assertEqual(sum(t["max_score"] for t in fallback_res["tasks"]), 30.0)
+
+        # Mocked LLM returning raw sum (24) in overall_score should still post-process to 80.0%
+        mock_ai_response = {
+            "content": """{
+                "overall_score": 24.0,
+                "percentage": 24.0,
+                "passed": false,
+                "summary": "Solid design with minor gaps.",
+                "task_breakdown": [
+                    {"task_title": "Core Components", "score": 8.0, "max_score": 8.0, "status": "passed", "feedback": "Good."},
+                    {"task_title": "Routing & Cache", "score": 6.0, "max_score": 8.0, "status": "passed", "feedback": "Good."},
+                    {"task_title": "Database Schema", "score": 5.0, "max_score": 7.0, "status": "passed", "feedback": "Good."},
+                    {"task_title": "REST APIs & Notes", "score": 5.0, "max_score": 7.0, "status": "passed", "feedback": "Good."}
+                ],
+                "rubric_scores": {"architectural_soundness": 85},
+                "strengths": ["Clear caching"],
+                "weaknesses": ["Missing DLQ"],
+                "recommendations": ["Add async analytics worker"]
+            }""",
+            "provider": "deepseek",
+            "model": "deepseek-chat",
+            "latency_ms": 950,
+        }
+        with patch.object(self.evaluator.client, "agenerate", return_value=mock_ai_response):
+            result = self.evaluator.evaluate(recruiter_context, self.sample_submission)
+            self.assertEqual(result["overall_score"], 80.0)
+            self.assertEqual(result["percentage"], 80.0)
+            self.assertTrue(result["passed"])
+            self.assertEqual(result["ai_feedback"], "Solid design with minor gaps.")
+
 
 if __name__ == "__main__":
     unittest.main()
