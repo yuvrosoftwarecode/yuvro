@@ -10,6 +10,7 @@ interface RequestOptions extends RequestInit {
 
 class RestApiAuthUtil extends RestApiUtil {
   private token: string | null = null;
+  private includeSessionId: boolean;
   private static instances: Set<RestApiAuthUtil> = new Set();
   private static refreshPromise: Promise<boolean> | null = null;
   private static refreshSubscribers: Array<{
@@ -17,8 +18,9 @@ class RestApiAuthUtil extends RestApiUtil {
     reject: (err: any) => void;
   }> = [];
 
-  constructor(baseURL: string) {
+  constructor(baseURL: string, includeSessionId: boolean = true) {
     super(baseURL);
+    this.includeSessionId = includeSessionId;
     RestApiAuthUtil.instances.add(this);
   }
 
@@ -202,15 +204,17 @@ class RestApiAuthUtil extends RestApiUtil {
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
-    try {
-      let sessId = localStorage.getItem("yuvro_session_id");
-      if (!sessId) {
-        sessId = "sess_" + Math.random().toString(36).substring(2) + Date.now().toString(36);
-        localStorage.setItem("yuvro_session_id", sessId);
+    if (this.includeSessionId) {
+      try {
+        let sessId = localStorage.getItem("yuvro_session_id");
+        if (!sessId) {
+          sessId = "sess_" + Math.random().toString(36).substring(2) + Date.now().toString(36);
+          localStorage.setItem("yuvro_session_id", sessId);
+        }
+        headers["X-Session-Id"] = sessId;
+      } catch {
+        /* storage unavailable */
       }
-      headers["X-Session-Id"] = sessId;
-    } catch {
-      /* storage unavailable */
     }
     return headers;
   }
@@ -290,5 +294,6 @@ export const yhubApiAuthUtil = new RestApiAuthUtil(
 export const ycodeApiAuthUtil = new RestApiAuthUtil(
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_YCODE_BACKEND_API_BASE_URL) ||
     "http://localhost:8000/api",
+  false,
 );
 export default restApiAuthUtil;

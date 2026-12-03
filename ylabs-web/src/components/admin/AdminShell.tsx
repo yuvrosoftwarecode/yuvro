@@ -20,6 +20,7 @@ import {
   Layers,
   LayoutDashboard,
   Bot,
+  Trophy,
 } from "lucide-react";
 
 const NAV: { group: string; items: { to: string; label: string; icon: any }[] }[] = [
@@ -43,6 +44,7 @@ const NAV: { group: string; items: { to: string; label: string; icon: any }[] }[
     items: [
       { to: "/admin/labs", label: "Labs", icon: FlaskConical },
       { to: "/admin/mock-interviews", label: "Mock Interviews", icon: Bot },
+      { to: "/admin/contests", label: "Contests", icon: Trophy },
       { to: "/admin/weekly-tasks", label: "Recurring Tasks", icon: CalendarDays },
       { to: "/admin/research", label: "AI Research Papers", icon: Sparkles },
     ],
