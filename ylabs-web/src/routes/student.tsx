@@ -26,6 +26,7 @@ function StudentLayout() {
   const isWorkspace =
     (pathname.includes("/ticket/") && !pathname.includes("/review")) ||
     (pathname.includes("/collaboration/") && pathname.includes("/workspace")) ||
+    (pathname.includes("/contests/") && pathname.includes("/attempt")) ||
     pathname.includes("/vitarka-ide");
 
   useEffect(() => {

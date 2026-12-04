@@ -27,6 +27,7 @@ urlpatterns = [
     path("api/recruiter/", include("recruiter.urls")),
     path("api/mock/", include("mock_apis.urls")),
     path("api/research/", include("research.urls")),
+    path("api/assessment/", include("assessment.urls")),
 ]
 
 if settings.DEBUG:
