@@ -1,4 +1,4 @@
-import { ycodeApiAuthUtil } from "@/utils/RestApiAuthUtil";
+import { restApiAuthUtil } from "@/utils/RestApiAuthUtil";
 
 export interface QuestionsConfig {
   mcq_single: string[];
@@ -228,58 +228,51 @@ export function extractContestApiError(err: any, fallback: string): string {
 
 export function getPublicContestUrl(contestId: string): string {
   const configured =
-    typeof import.meta !== "undefined" ? import.meta.env?.VITE_YCODE_FRONTEND_URL : undefined;
+    typeof import.meta !== "undefined" ? import.meta.env?.VITE_YLABS_FRONTEND_URL : undefined;
   if (configured) {
     return `${String(configured).replace(/\/$/, "")}/public/contests/${contestId}`;
   }
   if (typeof window !== "undefined") {
-    const { hostname, protocol } = window.location;
-    if (hostname === "localhost" || hostname === "127.0.0.1") {
-      return `${protocol}//${hostname}:3000/public/contests/${contestId}`;
-    }
-    if (hostname.includes("dev")) {
-      return `https://code-dev.yuvro.ai/public/contests/${contestId}`;
-    }
-    return `https://code.yuvro.ai/public/contests/${contestId}`;
+    return `${window.location.origin}/public/contests/${contestId}`;
   }
   return `/public/contests/${contestId}`;
 }
 
 export const contestService = {
   async getAllContests(): Promise<BackendContest[]> {
-    const res = await ycodeApiAuthUtil.get<any>("/assessment/contests/");
+    const res = await restApiAuthUtil.get<any>("/assessment/contests/");
     return normalizeListResponse<BackendContest>(res);
   },
 
   async getContest(contestId: string): Promise<BackendContest> {
-    return ycodeApiAuthUtil.get<BackendContest>(`/assessment/contests/${contestId}/`);
+    return restApiAuthUtil.get<BackendContest>(`/assessment/contests/${contestId}/`);
   },
 
   async createContest(data: ContestPayload): Promise<BackendContest> {
-    return ycodeApiAuthUtil.post<BackendContest>("/assessment/contests/", data);
+    return restApiAuthUtil.post<BackendContest>("/assessment/contests/", data);
   },
 
   async updateContest(contestId: string, data: ContestPayload): Promise<BackendContest> {
-    return ycodeApiAuthUtil.patch<BackendContest>(`/assessment/contests/${contestId}/`, data);
+    return restApiAuthUtil.patch<BackendContest>(`/assessment/contests/${contestId}/`, data);
   },
 
   async deleteContest(contestId: string): Promise<void> {
-    await ycodeApiAuthUtil.delete(`/assessment/contests/${contestId}/`);
+    await restApiAuthUtil.delete(`/assessment/contests/${contestId}/`);
   },
 
   async getContestSubmissions(contestId: string): Promise<any[]> {
-    const res = await ycodeApiAuthUtil.get<any>(
+    const res = await restApiAuthUtil.get<any>(
       `/assessment/contest/submissions/?contest=${encodeURIComponent(contestId)}`,
     );
     return normalizeListResponse<any>(res);
   },
 
   async getContestSubmission(submissionId: string): Promise<any> {
-    return ycodeApiAuthUtil.get<any>(`/assessment/contest/submissions/${submissionId}/`);
+    return restApiAuthUtil.get<any>(`/assessment/contest/submissions/${submissionId}/`);
   },
 
   async getContestParticipants(contestId: string): Promise<any[]> {
-    const res = await ycodeApiAuthUtil.get<any>(
+    const res = await restApiAuthUtil.get<any>(
       `/assessment/contests/${contestId}/participants/`,
     );
     return normalizeListResponse<any>(res);
@@ -288,7 +281,7 @@ export const contestService = {
   async getContestReport(contestId: string, includeAI: boolean = true): Promise<any> {
     const params = new URLSearchParams();
     params.set("include_ai_insights", String(includeAI));
-    return ycodeApiAuthUtil.get<any>(
+    return restApiAuthUtil.get<any>(
       `/assessment/contests/${contestId}/report/?${params.toString()}`,
     );
   },
@@ -301,7 +294,7 @@ export const contestService = {
     const params = new URLSearchParams();
     params.set("include_ai_insights", String(includeAI));
     if (userId) params.set("user_id", userId);
-    return ycodeApiAuthUtil.get<any>(
+    return restApiAuthUtil.get<any>(
       `/assessment/contests/${contestId}/student_analytics/?${params.toString()}`,
     );
   },
@@ -314,20 +307,20 @@ export const contestService = {
     const params = new URLSearchParams();
     params.set("college_id", collegeId);
     params.set("include_ai_insights", String(includeAI));
-    return ycodeApiAuthUtil.get<any>(
+    return restApiAuthUtil.get<any>(
       `/assessment/contests/${contestId}/college_analytics/?${params.toString()}`,
     );
   },
 
   async getColleges(status: string = "approved"): Promise<CollegeOption[]> {
     const qs = status ? `?verification_status=${encodeURIComponent(status)}` : "";
-    const res = await ycodeApiAuthUtil.get<any>(`/auth/colleges/${qs}`);
+    const res = await restApiAuthUtil.get<any>(`/auth/colleges/${qs}`);
     return normalizeListResponse<CollegeOption>(res);
   },
 
   async getDepartments(status: string = "approved"): Promise<DepartmentOption[]> {
     const qs = status ? `?verification_status=${encodeURIComponent(status)}` : "";
-    const res = await ycodeApiAuthUtil.get<any>(`/auth/departments/${qs}`);
+    const res = await restApiAuthUtil.get<any>(`/auth/departments/${qs}`);
     return normalizeListResponse<DepartmentOption>(res);
   },
 
@@ -345,16 +338,18 @@ export const contestService = {
       params.set("difficulty", filters.difficulty);
     }
     const qs = params.toString();
-    const res = await ycodeApiAuthUtil.get<any>(qs ? `/course/questions/?${qs}` : "/course/questions/");
+    const res = await restApiAuthUtil.get<any>(
+      qs ? `/assessment/questions/?${qs}` : "/assessment/questions/",
+    );
     return normalizeListResponse<YCodeQuestion>(res);
   },
 
   async getQuestionById(id: string): Promise<YCodeQuestion> {
-    return ycodeApiAuthUtil.get<YCodeQuestion>(`/course/questions/${id}/`);
+    return restApiAuthUtil.get<YCodeQuestion>(`/assessment/questions/${id}/`);
   },
 
   async getCourses(): Promise<{ id: string; name?: string; title?: string }[]> {
-    const res = await ycodeApiAuthUtil.get<any>("/course/courses/?basic=true");
+    const res = await restApiAuthUtil.get<any>("/assessment/courses/");
     return normalizeListResponse<{ id: string; name?: string; title?: string }>(res);
   },
 };

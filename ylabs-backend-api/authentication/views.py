@@ -1,10 +1,11 @@
-from rest_framework import status
+from rest_framework import status, viewsets, permissions
 from rest_framework.response import Response
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, action
 from rest_framework.permissions import IsAuthenticated
 from .permissions import IsAdminUser
 from django.contrib.auth import get_user_model
-from .serializers import UserSerializer
+from .models import College, Department
+from .serializers import UserSerializer, CollegeSerializer, DepartmentSerializer
 
 User = get_user_model()
 
@@ -143,3 +144,79 @@ def get_all_users(request):
     }
     
     return response
+
+
+class CollegeViewSet(viewsets.ModelViewSet):
+    queryset = College.objects.all().order_by("name")
+    serializer_class = CollegeSerializer
+
+    def get_permissions(self):
+        if self.action in ["list", "retrieve", "create"]:
+            return [permissions.IsAuthenticated()]
+        return [IsAdminUser()]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        verification_status = self.request.query_params.get("verification_status")
+        if verification_status:
+            queryset = queryset.filter(verification_status=verification_status)
+        return queryset
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.is_staff or getattr(user, "role", "") == "admin":
+            serializer.save(verification_status="approved")
+        else:
+            serializer.save(verification_status="pending")
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdminUser])
+    def approve(self, request, pk=None):
+        college = self.get_object()
+        college.verification_status = "approved"
+        college.save()
+        return Response({"status": "approved"})
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdminUser])
+    def reject(self, request, pk=None):
+        college = self.get_object()
+        college.verification_status = "rejected"
+        college.save()
+        return Response({"status": "rejected"})
+
+
+class DepartmentViewSet(viewsets.ModelViewSet):
+    queryset = Department.objects.all().order_by("name")
+    serializer_class = DepartmentSerializer
+
+    def get_permissions(self):
+        if self.action in ["list", "retrieve", "create"]:
+            return [permissions.IsAuthenticated()]
+        return [IsAdminUser()]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        verification_status = self.request.query_params.get("verification_status")
+        if verification_status:
+            queryset = queryset.filter(verification_status=verification_status)
+        return queryset
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.is_staff or getattr(user, "role", "") == "admin":
+            serializer.save(verification_status="approved")
+        else:
+            serializer.save(verification_status="pending")
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdminUser])
+    def approve(self, request, pk=None):
+        dept = self.get_object()
+        dept.verification_status = "approved"
+        dept.save()
+        return Response({"status": "approved"})
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdminUser])
+    def reject(self, request, pk=None):
+        dept = self.get_object()
+        dept.verification_status = "rejected"
+        dept.save()
+        return Response({"status": "rejected"})

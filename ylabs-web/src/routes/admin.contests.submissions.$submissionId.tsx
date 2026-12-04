@@ -22,7 +22,7 @@ export const Route = createFileRoute("/admin/contests/submissions/$submissionId"
   component: ContestSubmissionPage,
 });
 
-function resolveYcodeMediaUrl(imgUrl?: string): string {
+function resolveContestMediaUrl(imgUrl?: string): string {
   if (!imgUrl) return "";
   let processed = imgUrl;
   if (processed.includes("minio:9000") || processed.includes("http://minio/")) {
@@ -35,10 +35,10 @@ function resolveYcodeMediaUrl(imgUrl?: string): string {
   if (cleanPath.startsWith("uploads/")) cleanPath = cleanPath.slice("uploads/".length);
   else if (cleanPath.startsWith("/uploads/")) cleanPath = cleanPath.slice("/uploads/".length);
   if (cleanPath.startsWith("/")) cleanPath = cleanPath.slice(1);
-  const ycodeBase = (
-    import.meta.env.VITE_YCODE_BACKEND_API_BASE_URL || "http://localhost:8000/api"
+  const apiBase = (
+    import.meta.env.VITE_BACKEND_API_BASE_URL || "http://localhost:8002/api"
   ).replace(/\/$/, "");
-  const rootUrl = ycodeBase.replace(/\/api\/?$/, "");
+  const rootUrl = apiBase.replace(/\/api\/?$/, "");
   return `${rootUrl}/media/${cleanPath}`;
 }
 
@@ -194,7 +194,7 @@ function ContestSubmissionPage() {
                     {ev.image_path && (
                       <button
                         type="button"
-                        onClick={() => setLightboxImg(resolveYcodeMediaUrl(ev.image_path))}
+                        onClick={() => setLightboxImg(resolveContestMediaUrl(ev.image_path))}
                         className="text-[#f7931e] hover:underline inline-flex items-center gap-1"
                       >
                         <Camera className="h-3 w-3" /> View Snapshot
@@ -264,7 +264,7 @@ function ContestSubmissionPage() {
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {allSnapshots.map((snap: any, idx: number) => {
-                const url = resolveYcodeMediaUrl(snap.image_path || snap.screen_path);
+                const url = resolveContestMediaUrl(snap.image_path || snap.screen_path);
                 return (
                   <button
                     key={idx}
