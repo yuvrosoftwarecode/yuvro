@@ -5,6 +5,7 @@ from .models import (
     User,
     College,
     Department,
+    Profile,
 )
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -19,6 +20,29 @@ class CollegeSerializer(serializers.ModelSerializer):
         model = College
         fields = ["id", "name", "verification_status", "created_at"]
         read_only_fields = ["id", "created_at", "verification_status"]
+
+
+class ProfileDetailSerializer(serializers.ModelSerializer):
+    college_name = serializers.CharField(source="college.name", read_only=True, default=None)
+    department_name = serializers.CharField(source="department.name", read_only=True, default=None)
+
+    class Meta:
+        model = Profile
+        fields = [
+            "id",
+            "full_name",
+            "title",
+            "location",
+            "college",
+            "college_name",
+            "college_other",
+            "department",
+            "department_name",
+            "department_other",
+            "student_id",
+            "about",
+        ]
+        read_only_fields = ["id", "college_name", "department_name"]
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):    

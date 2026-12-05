@@ -43,6 +43,7 @@ const NAV: { group: string; items: { to: string; label: string; icon: any }[] }[
     group: "Developer",
     items: [
       { to: "/admin/labs", label: "Labs", icon: FlaskConical },
+      { to: "/admin/contests", label: "Contests", icon: Trophy },
       { to: "/admin/mock-interviews", label: "Mock Interviews", icon: Bot },
       { to: "/admin/contests", label: "Contests", icon: Trophy },
       { to: "/admin/weekly-tasks", label: "Recurring Tasks", icon: CalendarDays },

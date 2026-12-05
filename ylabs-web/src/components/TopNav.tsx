@@ -15,6 +15,7 @@ import YuvroLogo from "@/assets/YuvroLogo.png";
 
 const primaryLinks = [
   { to: "/student/dashboard", label: "Simulation Labs" },
+  { to: "/student/contests", label: "Contests" },
   { to: "/vitarka-ide", label: "Vitarka IDE" },
   { to: "/system-design-studio", label: "System Design Studio" },
   { to: "/mock-interviews", label: "Mock Interviews" },
@@ -87,6 +88,12 @@ export function TopNav({
         activePath.startsWith("/student/lab")
       );
     }
+    if (to === "/student/contests") {
+      return (
+        activePath.startsWith("/student/contests") ||
+        activePath.startsWith("/student/contest-analytics")
+      );
+    }
     if (to === "/vitarka-ide") {
       return (
         activePath.startsWith("/vitarka-ide") ||
@@ -127,7 +134,9 @@ export function TopNav({
             const action =
               l.to === "/student/dashboard"
                 ? "nav_simulation_labs"
-                : l.to === "/vitarka-ide"
+                : l.to === "/student/contests"
+                  ? "nav_contests"
+                  : l.to === "/vitarka-ide"
                   ? "nav_vitarka_ide"
                   : l.to === "/system-design-studio"
                     ? "nav_system_design_studio"

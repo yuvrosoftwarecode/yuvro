@@ -1,11 +1,16 @@
-from rest_framework import status, viewsets, permissions
+from rest_framework import generics, status, viewsets, permissions
 from rest_framework.response import Response
 from rest_framework.decorators import api_view, permission_classes, action
 from rest_framework.permissions import IsAuthenticated
 from .permissions import IsAdminUser
 from django.contrib.auth import get_user_model
-from .models import College, Department
-from .serializers import UserSerializer, CollegeSerializer, DepartmentSerializer
+from .models import College, Department, Profile
+from .serializers import (
+    UserSerializer,
+    CollegeSerializer,
+    DepartmentSerializer,
+    ProfileDetailSerializer,
+)
 
 User = get_user_model()
 
@@ -144,6 +149,16 @@ def get_all_users(request):
     }
     
     return response
+
+
+class ProfileDetailView(generics.RetrieveUpdateAPIView):
+    queryset = Profile.objects.all()
+    serializer_class = ProfileDetailSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_object(self):
+        profile, _ = Profile.objects.get_or_create(user=self.request.user)
+        return profile
 
 
 class CollegeViewSet(viewsets.ModelViewSet):

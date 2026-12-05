@@ -44,6 +44,10 @@ export interface BackendContest {
   unique_candidates_count?: number;
   completed_count?: number;
   attempted_count?: number;
+  is_registered?: boolean;
+  my_submission_status?: string | null;
+  my_submission_id?: string | null;
+  my_submission_marks?: number | null;
   open_for_all_colleges?: boolean;
   allowed_colleges?: string[];
   allowed_colleges_details?: { id: string; name: string }[];
@@ -226,16 +230,78 @@ export function extractContestApiError(err: any, fallback: string): string {
   return err?.message || fallback;
 }
 
+export interface RegisterContestResponse {
+  status: string;
+  registered: boolean;
+  created?: boolean;
+  is_late_entry?: boolean;
+  remaining_time_minutes?: number | null;
+  registration?: any;
+}
+
+export interface StartContestQuestion {
+  id: string;
+  type: "mcq_single" | "mcq_multiple" | "coding" | "descriptive";
+  title: string;
+  content: string;
+  difficulty: string;
+  marks: number;
+  duration: number;
+  course?: string;
+  topic?: string;
+  mcq_options?: { text: string }[];
+  test_cases?: Array<{ input?: string; expected_output?: string; description?: string }>;
+  hints?: any[];
+}
+
+export interface StartContestResponse {
+  submission_id: string;
+  contest_title?: string;
+  duration: number;
+  remaining_seconds: number;
+  questions: StartContestQuestion[];
+  answers?: Record<string, any>;
+  is_late_entry?: boolean;
+  enable_proctoring: boolean;
+  tab_switch_threshold?: number;
+  violation_threshold?: number;
+  violation_count?: number;
+  tab_switch_count?: number;
+  started_at?: string;
+  submission?: any;
+}
+
+export interface ContestLeaderboardEntry {
+  rank: number;
+  user_id: string;
+  user: string;
+  user_name?: string;
+  avatar: string | null;
+  college?: string;
+  score: number;
+  marks?: number;
+  time_taken: string | null;
+  status?: string;
+  submitted_at?: string | null;
+}
+
+export interface ContestLeaderboardResponse {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: ContestLeaderboardEntry[];
+}
+
 export function getPublicContestUrl(contestId: string): string {
   const configured =
     typeof import.meta !== "undefined" ? import.meta.env?.VITE_YLABS_FRONTEND_URL : undefined;
   if (configured) {
-    return `${String(configured).replace(/\/$/, "")}/public/contests/${contestId}`;
+    return `${String(configured).replace(/\/$/, "")}/student/contests/${contestId}`;
   }
   if (typeof window !== "undefined") {
-    return `${window.location.origin}/public/contests/${contestId}`;
+    return `${window.location.origin}/student/contests/${contestId}`;
   }
-  return `/public/contests/${contestId}`;
+  return `/student/contests/${contestId}`;
 }
 
 export const contestService = {
@@ -258,6 +324,67 @@ export const contestService = {
 
   async deleteContest(contestId: string): Promise<void> {
     await restApiAuthUtil.delete(`/assessment/contests/${contestId}/`);
+  },
+
+  async registerContest(
+    contestId: string,
+    payload?: { student_id?: string; payment_confirmed?: boolean; payment_id?: string },
+  ): Promise<RegisterContestResponse> {
+    return restApiAuthUtil.post<RegisterContestResponse>(
+      `/assessment/contests/${contestId}/register/`,
+      payload || {},
+    );
+  },
+
+  async startContest(contestId: string): Promise<StartContestResponse> {
+    return restApiAuthUtil.post<StartContestResponse>(`/assessment/contests/${contestId}/start/`, {});
+  },
+
+  async saveContestProgress(contestId: string, answers: Record<string, any>): Promise<any> {
+    return restApiAuthUtil.post(`/assessment/contests/${contestId}/save-progress/`, { answers });
+  },
+
+  async logContestActivity(
+    contestId: string,
+    activityType: string,
+    meta?: Record<string, any>,
+    imageBlob?: Blob | null,
+    screenBlob?: Blob | null,
+  ): Promise<any> {
+    if (imageBlob || screenBlob) {
+      const formData = new FormData();
+      formData.append("activity_type", activityType);
+      if (meta?.question_id) formData.append("question_id", String(meta.question_id));
+      formData.append("meta_data", JSON.stringify(meta || {}));
+      if (imageBlob) formData.append("image", imageBlob, "snapshot.jpg");
+      if (screenBlob) formData.append("screen_image", screenBlob, "screen.jpg");
+      return restApiAuthUtil.post(`/assessment/contests/${contestId}/log-activity/`, formData);
+    }
+    return restApiAuthUtil.post(`/assessment/contests/${contestId}/log-activity/`, {
+      activity_type: activityType,
+      question_id: meta?.question_id || null,
+      meta_data: meta || {},
+    });
+  },
+
+  async submitContest(
+    contestId: string,
+    answers: Record<string, any>,
+    timeSpent?: Record<string, number>,
+  ): Promise<any> {
+    return restApiAuthUtil.post(`/assessment/contests/${contestId}/submit/`, {
+      answers,
+      time_spent: timeSpent || {},
+    });
+  },
+
+  async getContestLeaderboard(
+    contestId: string,
+    page: number = 1,
+  ): Promise<ContestLeaderboardResponse> {
+    return restApiAuthUtil.get<ContestLeaderboardResponse>(
+      `/assessment/contests/${contestId}/leaderboard/?page=${page}`,
+    );
   },
 
   async getContestSubmissions(contestId: string): Promise<any[]> {
@@ -322,6 +449,18 @@ export const contestService = {
     const qs = status ? `?verification_status=${encodeURIComponent(status)}` : "";
     const res = await restApiAuthUtil.get<any>(`/auth/departments/${qs}`);
     return normalizeListResponse<DepartmentOption>(res);
+  },
+
+  async getStudentProfileDetail(): Promise<any> {
+    return restApiAuthUtil.get<any>("/auth/profile/detail/");
+  },
+
+  async updateStudentProfileDetail(payload: {
+    college?: string;
+    department?: string;
+    student_id?: string;
+  }): Promise<any> {
+    return restApiAuthUtil.patch<any>("/auth/profile/detail/", payload);
   },
 
   async getQuestions(filters?: {

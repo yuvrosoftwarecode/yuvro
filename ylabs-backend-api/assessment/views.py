@@ -1,13 +1,17 @@
+import math
 import random
-from django.db.models import Avg, Case, CharField, Count, Max, Min, Q, Value, When
+import uuid
+from django.db.models import Avg, Case, CharField, Max, Min, Q, Value, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import permissions, status, viewsets
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from authentication.models import Profile
 from authentication.permissions import IsAdminUser, IsAuthenticatedUser
+from core.storage import upload_image
 from skill_evaluation.models import KnowledgeQuestionBank
 
 from .ai_insights_service import (
@@ -27,6 +31,27 @@ from .serializers import (
 )
 
 
+NON_VIOLATION_ACTIVITY_TYPES = {
+    "snapshot",
+    "camera_enabled",
+    "camera_disabled",
+    "mic_enabled",
+    "mic_disabled",
+    "screen_share_started",
+    "fullscreen_entered",
+    "passport_photo_captured",
+    "initial_screenshot_captured",
+    "session_started",
+    "navigation",
+}
+
+
+class LeaderboardPagination(PageNumberPagination):
+    page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
 def _bulk_refresh_contest_statuses():
     now = timezone.now()
     Contest.objects.update(
@@ -42,6 +67,17 @@ def _bulk_refresh_contest_statuses():
             output_field=CharField(),
         )
     )
+
+
+def _format_duration_str(started_at, submitted_at):
+    if not started_at or not submitted_at:
+        return None
+    secs = max(0, int((submitted_at - started_at).total_seconds()))
+    mins, rem = divmod(secs, 60)
+    if mins >= 60:
+        hrs, mins = divmod(mins, 60)
+        return f"{hrs}h {mins}m"
+    return f"{mins}m {rem}s"
 
 
 class ContestViewSet(viewsets.ModelViewSet):
@@ -62,8 +98,6 @@ class ContestViewSet(viewsets.ModelViewSet):
             "college_analytics",
         ]:
             return [IsAdminUser()]
-        if self.action in ["list", "retrieve", "leaderboard", "contests_by_college"]:
-            return [IsAuthenticatedUser()]
         return [IsAuthenticatedUser()]
 
     def list(self, request, *args, **kwargs):
@@ -126,35 +160,92 @@ class ContestViewSet(viewsets.ModelViewSet):
                 {"error": "Registration has not opened yet."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        is_late_entry = False
         if contest.registration_end_datetime and now > contest.registration_end_datetime:
+            if contest.allow_late_entry and contest.end_datetime and now < contest.end_datetime:
+                is_late_entry = True
+            else:
+                return Response(
+                    {"error": "Registration window has closed."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        if contest.status == Contest.STATUS_PAST:
             return Response(
-                {"error": "Registration window has closed."},
+                {"error": "Contest has already ended."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         profile = Profile.objects.filter(user=request.user).first()
+
         if not contest.open_for_all_colleges:
             user_college_id = profile.college_id if profile else None
-            if not user_college_id or not contest.allowed_colleges.filter(id=user_college_id).exists():
+            if not user_college_id:
                 return Response(
-                    {"error": "This contest is restricted to selected colleges."},
+                    {
+                        "error": "Please select your college in your profile before registering.",
+                        "code": "missing_college",
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not contest.allowed_colleges.filter(id=user_college_id).exists():
+                return Response(
+                    {
+                        "error": "This contest is restricted to selected colleges.",
+                        "code": "ineligible_college",
+                    },
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
         if not contest.open_for_all_departments:
             user_dept_id = profile.department_id if profile else None
-            if not user_dept_id or not contest.allowed_departments.filter(id=user_dept_id).exists():
+            if not user_dept_id:
                 return Response(
-                    {"error": "This contest is restricted to selected departments."},
+                    {
+                        "error": "Please select your department in your profile before registering.",
+                        "code": "missing_department",
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not contest.allowed_departments.filter(id=user_dept_id).exists():
+                return Response(
+                    {
+                        "error": "This contest is restricted to selected departments.",
+                        "code": "ineligible_department",
+                    },
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
-        student_id = request.data.get("student_id") or (profile.student_id if profile else None)
+        student_id = (
+            request.data.get("student_id")
+            or (profile.student_id if profile else None)
+            or ""
+        ).strip() or None
+
         if contest.require_student_id and not student_id:
             return Response(
-                {"error": "Student ID is required to register for this contest."},
+                {
+                    "error": "Student ID is required to register for this contest.",
+                    "code": "missing_student_id",
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        if student_id and profile and profile.student_id != student_id:
+            profile.student_id = student_id
+            profile.save(update_fields=["student_id", "updated_at"])
+
+        payment_id = request.data.get("payment_id")
+        if contest.payment_type == Contest.PAYMENT_PAID:
+            if not payment_id and not request.data.get("payment_confirmed"):
+                return Response(
+                    {
+                        "error": f"Payment of ₹{contest.amount or 0} is required to register.",
+                        "code": "payment_required",
+                    },
+                    status=status.HTTP_402_PAYMENT_REQUIRED,
+                )
 
         reg, created = ContestRegistration.objects.get_or_create(
             contest=contest,
@@ -166,12 +257,23 @@ class ContestViewSet(viewsets.ModelViewSet):
                     if contest.payment_type == Contest.PAYMENT_PAID
                     else ContestRegistration.PAYMENT_FREE
                 ),
+                "payment_id": payment_id or (f"ylabs_pay_{uuid.uuid4().hex[:10]}" if contest.payment_type == Contest.PAYMENT_PAID else None),
             },
         )
+
+        remaining_mins = None
+        if is_late_entry and contest.end_datetime:
+            remaining_mins = max(
+                1, math.floor((contest.end_datetime - now).total_seconds() / 60)
+            )
+
         return Response(
             {
+                "status": "registered",
                 "registered": True,
                 "created": created,
+                "is_late_entry": is_late_entry,
+                "remaining_time_minutes": remaining_mins,
                 "registration": ContestRegistrationSerializer(reg).data,
             },
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
@@ -201,11 +303,38 @@ class ContestViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        if not contest.registrations.filter(user=request.user).exists():
+            return Response(
+                {"error": "Please register for this contest before entering."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         submission, created = ContestSubmission.objects.get_or_create(
             contest=contest,
             user=request.user,
             defaults={"status": ContestSubmission.STATUS_IN_PROGRESS},
         )
+
+        if submission.status in (
+            ContestSubmission.STATUS_SUBMITTED,
+            ContestSubmission.STATUS_COMPLETED,
+        ):
+            return Response(
+                {"error": "You have already submitted this contest."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        now = timezone.now()
+        full_duration_seconds = (contest.duration or 60) * 60
+        elapsed_seconds = max(0.0, (now - submission.started_at).total_seconds())
+        remaining_by_duration = max(0.0, full_duration_seconds - elapsed_seconds)
+        remaining_by_window = (
+            max(0.0, (contest.end_datetime - now).total_seconds())
+            if contest.end_datetime
+            else remaining_by_duration
+        )
+        remaining_seconds = int(min(remaining_by_duration, remaining_by_window))
+        remaining_minutes = max(0, math.ceil(remaining_seconds / 60))
 
         question_ids = list(submission.question_ids or [])
         if not question_ids:
@@ -213,7 +342,7 @@ class ContestViewSet(viewsets.ModelViewSet):
             cfg = contest.questions_config or {}
             for key in ("mcq_single", "mcq_multiple", "coding", "descriptive"):
                 for qid in cfg.get(key, []) or []:
-                    if qid not in picked_ids:
+                    if str(qid) not in picked_ids:
                         picked_ids.append(str(qid))
 
             rand_cfg = contest.questions_random_config or {}
@@ -250,14 +379,176 @@ class ContestViewSet(viewsets.ModelViewSet):
                     opts.append(clean_opt)
             item["mcq_options"] = opts
             item["test_cases"] = [
-                tc for tc in (q.test_cases or []) if isinstance(tc, dict) and not tc.get("is_hidden")
+                tc
+                for tc in (q.test_cases or [])
+                if isinstance(tc, dict) and not tc.get("is_hidden")
             ]
+            item["hints"] = q.hints or []
             questions_payload.append(item)
+
+        violations = sum(
+            1
+            for ev in (submission.proctoring_events or [])
+            if isinstance(ev, dict)
+            and ev.get("activity_type") not in NON_VIOLATION_ACTIVITY_TYPES
+        )
+        tab_switches = sum(
+            1
+            for ev in (submission.proctoring_events or [])
+            if isinstance(ev, dict) and ev.get("activity_type") == "tab_switched"
+        )
+
+        is_late_entry = bool(
+            contest.registration_end_datetime
+            and submission.started_at > contest.registration_end_datetime
+        )
 
         return Response(
             {
-                "submission": ContestSubmissionSerializer(submission).data,
+                "submission_id": str(submission.id),
+                "contest_title": contest.title,
+                "duration": remaining_minutes,
+                "remaining_seconds": remaining_seconds,
                 "questions": questions_payload,
+                "answers": submission.answers or {},
+                "is_late_entry": is_late_entry,
+                "enable_proctoring": contest.enable_proctoring,
+                "tab_switch_threshold": contest.tab_switch_threshold,
+                "violation_threshold": contest.violation_threshold,
+                "violation_count": violations,
+                "tab_switch_count": tab_switches,
+                "started_at": submission.started_at,
+                "submission": ContestSubmissionSerializer(submission).data,
+            }
+        )
+
+    @action(detail=True, methods=["post"], url_path="save-progress")
+    def save_progress(self, request, pk=None):
+        contest = self.get_object()
+        submission = get_object_or_404(
+            ContestSubmission, contest=contest, user=request.user
+        )
+        if submission.status in (
+            ContestSubmission.STATUS_SUBMITTED,
+            ContestSubmission.STATUS_COMPLETED,
+        ):
+            return Response(
+                {"error": "Contest already submitted."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        answers = request.data.get("answers")
+        if isinstance(answers, dict):
+            submission.answers = answers
+            submission.save(update_fields=["answers", "updated_at"])
+
+        return Response({"saved": True})
+
+    @action(detail=True, methods=["post"], url_path="log-activity")
+    def log_activity(self, request, pk=None):
+        contest = self.get_object()
+        submission = ContestSubmission.objects.filter(
+            contest=contest, user=request.user
+        ).first()
+        if not submission:
+            return Response(
+                {"error": "No active contest submission found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        activity_type = str(request.data.get("activity_type") or "event").strip()
+        question_id = request.data.get("question_id")
+        meta = request.data.get("meta_data") or {}
+        if isinstance(meta, str):
+            import json
+            try:
+                meta = json.loads(meta)
+            except Exception:
+                meta = {"raw": meta}
+
+        image_path = None
+        screen_path = None
+        img_file = request.FILES.get("image")
+        if img_file:
+            ext = (img_file.name.rsplit(".", 1)[-1] if "." in img_file.name else "jpg").lower()
+            key = f"contest_proctoring/{contest.id}/{submission.id}/{uuid.uuid4().hex}.{ext}"
+            image_path = upload_image(key=key, file_obj=img_file)
+        screen_file = request.FILES.get("screen_image")
+        if screen_file:
+            ext = (screen_file.name.rsplit(".", 1)[-1] if "." in screen_file.name else "jpg").lower()
+            key = f"contest_proctoring/{contest.id}/{submission.id}/screen_{uuid.uuid4().hex}.{ext}"
+            screen_path = upload_image(key=key, file_obj=screen_file)
+
+        event = {
+            "activity_type": activity_type,
+            "timestamp": timezone.now().isoformat(),
+            "question_id": str(question_id) if question_id else None,
+            "meta": meta,
+        }
+        if image_path:
+            event["image_path"] = image_path
+        if screen_path:
+            event["screen_path"] = screen_path
+
+        is_violation = activity_type not in NON_VIOLATION_ACTIVITY_TYPES
+        if is_violation or image_path or screen_path or activity_type in (
+            "camera_enabled",
+            "camera_disabled",
+            "passport_photo_captured",
+            "initial_screenshot_captured",
+            "snapshot",
+        ):
+            events = list(submission.proctoring_events or [])
+            events.append(event)
+            submission.proctoring_events = events
+            submission.save(update_fields=["proctoring_events", "updated_at"])
+        else:
+            events = list(submission.general_events or [])
+            events.append(event)
+            submission.general_events = events
+            submission.save(update_fields=["general_events", "updated_at"])
+
+        if question_id:
+            q_obj = KnowledgeQuestionBank.objects.filter(id=question_id).first()
+            if q_obj:
+                qa, _ = ContestQuestionActivity.objects.get_or_create(
+                    contest_submission=submission,
+                    question=q_obj,
+                    user=request.user,
+                    defaults={"question_ref": str(q_obj.id)},
+                )
+                if activity_type in ("tab_switched", "window_blur", "window_lost_focus"):
+                    navs = list(qa.navigation_activities or [])
+                    navs.append(event)
+                    qa.navigation_activities = navs
+                if image_path or screen_path:
+                    snaps = list(qa.camera_snapshots or [])
+                    snaps.append(event)
+                    qa.camera_snapshots = snaps
+                if is_violation:
+                    p_acts = list(qa.proctoring_activities or [])
+                    p_acts.append(event)
+                    qa.proctoring_activities = p_acts
+                    qa.violation_count = (qa.violation_count or 0) + 1
+                    qa.has_violations = True
+                qa.save()
+
+        violations = sum(
+            1
+            for ev in (submission.proctoring_events or [])
+            if isinstance(ev, dict)
+            and ev.get("activity_type") not in NON_VIOLATION_ACTIVITY_TYPES
+        )
+        tab_switches = sum(
+            1
+            for ev in (submission.proctoring_events or [])
+            if isinstance(ev, dict) and ev.get("activity_type") == "tab_switched"
+        )
+        return Response(
+            {
+                "logged": True,
+                "violation_count": violations,
+                "tab_switch_count": tab_switches,
             }
         )
 
@@ -268,37 +559,79 @@ class ContestViewSet(viewsets.ModelViewSet):
             ContestSubmission, contest=contest, user=request.user
         )
 
+        if submission.status in (
+            ContestSubmission.STATUS_SUBMITTED,
+            ContestSubmission.STATUS_COMPLETED,
+        ):
+            return Response(ContestSubmissionSerializer(submission).data)
+
         answers = request.data.get("answers", {})
         if not isinstance(answers, dict):
             answers = {}
+        time_spent_map = request.data.get("time_spent") or {}
+        if not isinstance(time_spent_map, dict):
+            time_spent_map = {}
 
         now = timezone.now()
         total_marks = 0
-        q_ids = list(answers.keys()) or list(submission.question_ids or [])
+        q_ids = list(submission.question_ids or []) or list(answers.keys())
         questions = {
-            str(q.id): q
-            for q in KnowledgeQuestionBank.objects.filter(id__in=q_ids)
+            str(q.id): q for q in KnowledgeQuestionBank.objects.filter(id__in=q_ids)
         }
 
-        for qid, q in questions.items():
-            submitted_val = answers.get(qid)
+        for qid in q_ids:
+            q = questions.get(str(qid))
+            if not q:
+                continue
+            submitted_val = answers.get(str(qid))
             q_type = FORMAT_TO_CONTEST_TYPE.get(q.format, "mcq_single")
             is_correct = False
             obtained = 0.0
+            formatted_student_ans = submitted_val
 
             if q_type in ("mcq_single", "mcq_multiple") and q.mcq_options:
+                opt_texts = [
+                    str(opt.get("text", ""))
+                    for opt in q.mcq_options
+                    if isinstance(opt, dict)
+                ]
                 correct_texts = {
-                    str(opt.get("text"))
+                    str(opt.get("text", ""))
                     for opt in q.mcq_options
                     if isinstance(opt, dict) and opt.get("is_correct")
                 }
+                correct_indices = {
+                    idx
+                    for idx, opt in enumerate(q.mcq_options)
+                    if isinstance(opt, dict) and opt.get("is_correct")
+                }
                 if q_type == "mcq_single":
-                    is_correct = str(submitted_val) in correct_texts
+                    if isinstance(submitted_val, int):
+                        is_correct = submitted_val in correct_indices
+                        if 0 <= submitted_val < len(opt_texts):
+                            formatted_student_ans = opt_texts[submitted_val]
+                    elif submitted_val is not None:
+                        is_correct = str(submitted_val) in correct_texts
                 elif isinstance(submitted_val, list):
-                    is_correct = {str(x) for x in submitted_val} == correct_texts
+                    if submitted_val and all(isinstance(x, int) for x in submitted_val):
+                        is_correct = set(submitted_val) == correct_indices
+                        formatted_student_ans = [
+                            opt_texts[i] for i in submitted_val if 0 <= i < len(opt_texts)
+                        ]
+                    else:
+                        is_correct = {str(x) for x in submitted_val} == correct_texts
                 if is_correct:
                     obtained = float(q.marks or 0)
-            total_marks += int(obtained)
+            elif q_type == "coding" and isinstance(submitted_val, dict):
+                passed = int(submitted_val.get("passed_count") or 0)
+                total_tc = int(submitted_val.get("total_count") or 0)
+                if total_tc > 0 and passed > 0:
+                    obtained = round(float(q.marks or 0) * (passed / total_tc), 2)
+                    is_correct = passed == total_tc
+                formatted_student_ans = submitted_val.get("code", submitted_val)
+
+            total_marks += round(obtained)
+            q_time = float(time_spent_map.get(str(qid)) or 0)
 
             ContestQuestionActivity.objects.update_or_create(
                 contest_submission=submission,
@@ -307,9 +640,11 @@ class ContestViewSet(viewsets.ModelViewSet):
                 defaults={
                     "question_ref": str(q.id),
                     "is_final_answer": True,
-                    "answer_data": {"answer": submitted_val},
+                    "answer_data": {"answer": formatted_student_ans, "raw": submitted_val},
                     "marks_obtained": obtained,
                     "is_correct": is_correct,
+                    "total_question_time": q_time,
+                    "answer_attempt_count": 1 if submitted_val is not None else 0,
                 },
             )
 
@@ -334,21 +669,32 @@ class ContestViewSet(viewsets.ModelViewSet):
             .select_related("user", "user__profile", "user__profile__college")
             .order_by("-marks", "submitted_at")
         )
+
+        paginator = LeaderboardPagination()
+        page_subs = paginator.paginate_queryset(submissions, request)
+        page_num = paginator.page.number if paginator.page else 1
+        offset = (page_num - 1) * paginator.get_page_size(request)
+
         results = []
-        for idx, sub in enumerate(submissions, 1):
+        for idx, sub in enumerate(page_subs, offset + 1):
             profile = getattr(sub.user, "profile", None)
+            full_name = sub.user.get_full_name() or sub.user.username or sub.user.email
             results.append(
                 {
                     "rank": idx,
                     "user_id": str(sub.user_id),
-                    "user_name": sub.user.get_full_name() or sub.user.username,
+                    "user": full_name,
+                    "user_name": full_name,
+                    "avatar": profile.profile_image if profile else None,
                     "college": profile.college.name if profile and profile.college else "N/A",
+                    "score": sub.marks,
                     "marks": sub.marks,
+                    "time_taken": _format_duration_str(sub.started_at, sub.submitted_at),
                     "status": sub.status,
                     "submitted_at": sub.submitted_at,
                 }
             )
-        return Response({"results": results, "count": len(results)})
+        return paginator.get_paginated_response(results)
 
     @action(detail=False, methods=["post"], url_path="recompute-status")
     def recompute_status(self, request):
@@ -363,7 +709,7 @@ class ContestViewSet(viewsets.ModelViewSet):
             qs = qs.filter(
                 Q(open_for_all_colleges=True) | Q(allowed_colleges__id=college_id)
             ).distinct()
-        return Response(ContestSerializer(qs, many=True).data)
+        return Response(self.get_serializer(qs, many=True).data)
 
     @action(detail=True, methods=["get"])
     def report(self, request, pk=None):
@@ -565,8 +911,7 @@ class ContestViewSet(viewsets.ModelViewSet):
                 1
                 for ev in (sub.proctoring_events or [])
                 if isinstance(ev, dict)
-                and ev.get("activity_type")
-                not in ("snapshot", "camera_enabled", "camera_disabled")
+                and ev.get("activity_type") not in NON_VIOLATION_ACTIVITY_TYPES
             )
             if sub_v > 0 and sub.id not in flagged_sub_ids:
                 flagged_sub_ids.add(sub.id)

@@ -59,6 +59,10 @@ class ContestSerializer(serializers.ModelSerializer):
     unique_candidates_count = serializers.SerializerMethodField()
     completed_count = serializers.SerializerMethodField()
     attempted_count = serializers.SerializerMethodField()
+    is_registered = serializers.SerializerMethodField()
+    my_submission_status = serializers.SerializerMethodField()
+    my_submission_id = serializers.SerializerMethodField()
+    my_submission_marks = serializers.SerializerMethodField()
     allowed_colleges = serializers.PrimaryKeyRelatedField(
         many=True, queryset=College.objects.all(), required=False
     )
@@ -100,6 +104,10 @@ class ContestSerializer(serializers.ModelSerializer):
             "unique_candidates_count",
             "completed_count",
             "attempted_count",
+            "is_registered",
+            "my_submission_status",
+            "my_submission_id",
+            "my_submission_marks",
             "open_for_all_colleges",
             "allowed_colleges",
             "allowed_colleges_details",
@@ -122,9 +130,47 @@ class ContestSerializer(serializers.ModelSerializer):
             "unique_candidates_count",
             "completed_count",
             "attempted_count",
+            "is_registered",
+            "my_submission_status",
+            "my_submission_id",
+            "my_submission_marks",
             "allowed_colleges_details",
             "allowed_departments_details",
         ]
+
+    def _current_user(self):
+        request = self.context.get("request")
+        if request and getattr(request, "user", None) and request.user.is_authenticated:
+            return request.user
+        return None
+
+    def _my_submission(self, obj):
+        user = self._current_user()
+        if not user:
+            return None
+        cache = self.context.setdefault("_my_submission_cache", {})
+        key = (str(obj.id), str(user.id))
+        if key not in cache:
+            cache[key] = ContestSubmission.objects.filter(contest=obj, user=user).first()
+        return cache[key]
+
+    def get_is_registered(self, obj):
+        user = self._current_user()
+        if not user:
+            return False
+        return obj.registrations.filter(user=user).exists()
+
+    def get_my_submission_status(self, obj):
+        sub = self._my_submission(obj)
+        return sub.status if sub else None
+
+    def get_my_submission_id(self, obj):
+        sub = self._my_submission(obj)
+        return str(sub.id) if sub else None
+
+    def get_my_submission_marks(self, obj):
+        sub = self._my_submission(obj)
+        return sub.marks if sub else None
 
     def get_participants_count(self, obj):
         auth_count = obj.registrations.count()
