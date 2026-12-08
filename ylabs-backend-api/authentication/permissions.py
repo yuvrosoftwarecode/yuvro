@@ -31,17 +31,22 @@ class IsAuthenticatedUser(BasePermission):
 # ============================================================================
 
 
+def _has_instructor_or_admin_role(user) -> bool:
+    if not user or not user.is_authenticated:
+        return False
+    is_instructor = getattr(user, "is_instructor", None)
+    if callable(is_instructor) and is_instructor():
+        return True
+    return user.is_admin() or user.can_manage_content()
+
+
 class IsInstructorOrAdmin(BasePermission):
     """
     Permission class that allows access to instructors and admins.
     """
 
     def has_permission(self, request, view):
-        return (
-            request.user
-            and request.user.is_authenticated
-            and (request.user.is_instructor() or request.user.is_admin())
-        )
+        return _has_instructor_or_admin_role(request.user)
 
 
 class IsStudentUser(BasePermission):
@@ -178,11 +183,7 @@ class CanManageCourses(BasePermission):
             return True
 
         # Write permissions only for instructors and admins
-        return (
-            request.user.is_instructor()
-            or request.user.is_admin()
-            or request.user.can_manage_content()
-        )
+        return _has_instructor_or_admin_role(request.user)
 
 
 class CanManageUsers(BasePermission):
@@ -231,11 +232,7 @@ class IsInstructorOrAdminOrReadOnly(BasePermission):
         if request.method in SAFE_METHODS:
             return True
 
-        return (
-            request.user
-            and request.user.is_authenticated
-            and (request.user.is_admin() or request.user.is_instructor())
-        )
+        return _has_instructor_or_admin_role(request.user)
 
 
 class IsOwnerOrInstructorOrAdmin(BasePermission):
@@ -263,7 +260,7 @@ class IsOwnerOrInstructorOrAdmin(BasePermission):
             return True
 
         # Instructors have access to content management
-        if request.user.is_instructor():
+        if _has_instructor_or_admin_role(request.user):
             return True
 
         # Check ownership

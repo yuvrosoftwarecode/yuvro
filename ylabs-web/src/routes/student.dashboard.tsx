@@ -10,6 +10,7 @@ import { loadLabs } from "@/lib/adminLabs";
 import { invalidateStudentStats } from "@/lib/studentStats";
 import restApiAuthUtil from "@/utils/RestApiAuthUtil";
 import { loadActiveWeeklyTasks, type WeeklyTask } from "@/lib/weeklyTasks";
+import { contestService, type BackendContest } from "@/services/contestService";
 import {
   ArrowRight,
   Check,
@@ -17,6 +18,8 @@ import {
   Star,
   Lock,
   Loader2,
+  Trophy,
+  Clock,
 } from "lucide-react";
 
 export const Route = createFileRoute("/student/dashboard")({
@@ -74,10 +77,14 @@ function Hub() {
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(new Set());
   const [enrollLoading, setEnrollLoading] = useState<Record<string, boolean>>({});
   const [weeklyTasks, setWeeklyTasks] = useState<WeeklyTask[]>([]);
+  const [contests, setContests] = useState<BackendContest[]>([]);
 
   useEffect(() => {
     analytics.trackEvent(GA4_EVENTS.DASHBOARD_VIEWED, { dashboard_type: "student" });
     loadActiveWeeklyTasks().then((wts) => setWeeklyTasks(wts)).catch(() => {});
+    if (user) {
+      contestService.getAllContests().then(setContests).catch(() => setContests([]));
+    }
     invalidateStudentStats();
     loadLabs()
       .catch((err) => {
@@ -604,6 +611,110 @@ function Hub() {
                   );
                 })}
               </div>
+            </section>
+          )}
+
+          {/* Contests section */}
+          {user && (
+            <section>
+              <div className="mb-4 flex items-end justify-between">
+                <div className="min-w-0">
+                  <h2 className="text-xl font-semibold flex items-center gap-2">
+                    <Trophy className="h-4 w-4 text-[#f7931e]" /> Contests
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Compete in live and upcoming coding challenges.
+                  </p>
+                </div>
+                <Link
+                  to="/student/contests"
+                  className="text-xs font-medium text-[#f7931e] hover:underline inline-flex items-center gap-1"
+                >
+                  View all <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+              {contests.length === 0 ? (
+                <div className="rounded-xl border border-dashed bg-card/40 p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <p className="text-sm text-muted-foreground">
+                    No active contests right now. Explore past contests or leaderboards anytime.
+                  </p>
+                  <Link
+                    to="/student/contests"
+                    className="shrink-0 inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3.5 py-1.5 text-xs font-medium hover:border-[#f7931e] transition-colors"
+                  >
+                    Open Contests <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              ) : (
+                <HScroll>
+                  {contests.slice(0, 6).map((c) => {
+                    const isSubmitted = ["submitted", "completed"].includes(
+                      c.my_submission_status || "",
+                    );
+                    const isLive = c.status === "ongoing";
+                    return (
+                      <div
+                        key={c.id}
+                        className="w-[300px] shrink-0 flex flex-col justify-between rounded-xl border bg-card p-5 hover:border-primary/50 transition"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                              {c.type} · {c.difficulty}
+                            </span>
+                            {isLive ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">
+                                LIVE
+                              </span>
+                            ) : (
+                              <span className="text-[10px] capitalize text-muted-foreground">
+                                {c.status}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="mt-2 font-semibold truncate text-sm" title={c.title}>
+                            {c.title}
+                          </h3>
+                          <p className="text-xs text-muted-foreground truncate mt-0.5">
+                            {c.organizer}
+                          </p>
+                        </div>
+                        <div className="mt-4 pt-3 border-t border-border/50 space-y-2.5">
+                          <div className="flex items-center justify-between text-xs text-muted-foreground">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3 w-3" />
+                              {new Date(c.start_datetime).toLocaleDateString("en-US", {
+                                month: "short",
+                                day: "numeric",
+                              })}
+                            </span>
+                            <span>{c.participants_count} joined</span>
+                          </div>
+                          <Link
+                            to={
+                              isSubmitted
+                                ? "/student/contests/$contestId/analytics"
+                                : c.is_registered && isLive
+                                ? "/student/contests/$contestId/attempt"
+                                : "/student/contests/$contestId"
+                            }
+                            params={{ contestId: String(c.id) }}
+                            className="w-full inline-flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-white shadow-xs transition-opacity hover:opacity-90"
+                            style={{ background: "#f7931e" }}
+                          >
+                            {isSubmitted
+                              ? "View Analytics"
+                              : c.is_registered && isLive
+                              ? "Enter Contest"
+                              : "View Contest"}
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </HScroll>
+              )}
             </section>
           )}
 
