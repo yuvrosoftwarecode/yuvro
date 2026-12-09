@@ -14,11 +14,15 @@ import { WalletBalanceBadge } from "@/components/credits/WalletBalanceBadge";
 import YuvroLogo from "@/assets/YuvroLogo.png";
 
 const primaryLinks = [
-  { to: "/student/dashboard", label: "Simulation Labs" },
-  { to: "/vitarka-ide", label: "Vitarka IDE" },
-  { to: "/system-design-studio", label: "System Design Studio" },
-  { to: "/mock-interviews", label: "Mock Interviews" },
-  { to: "/research", label: "AI Research Papers" },
+  { to: "/student/dashboard", label: "Simulation Labs", action: "nav_simulation_labs" },
+  { to: "/vitarka-ide", label: "Vitarka IDE", action: "nav_vitarka_ide" },
+  {
+    to: "/system-design-studio",
+    label: "System Design Studio",
+    action: "nav_system_design_studio",
+  },
+  { to: "/research", label: "AI Research Papers", action: "nav_research" },
+  { to: "/store", label: "Store", action: "nav_store" },
 ];
 
 let hasShownGithubPromptSession = false;
@@ -97,8 +101,8 @@ export function TopNav({
     if (to === "/system-design-studio") {
       return activePath.startsWith("/system-design-studio");
     }
-    if (to === "/mock-interviews") {
-      return activePath.startsWith("/mock-interviews") || activePath.startsWith("/mock-interview");
+    if (to === "/store") {
+      return activePath.startsWith("/store") || activePath.startsWith("/student/store");
     }
     if (to === "/research") {
       return activePath.startsWith("/research") || activePath.startsWith("/student/research");
@@ -124,21 +128,11 @@ export function TopNav({
         <nav className="hidden md:flex items-center gap-6 text-sm">
           {primaryLinks.map((l) => {
             const active = isActive(l.to);
-            const action =
-              l.to === "/student/dashboard"
-                ? "nav_simulation_labs"
-                : l.to === "/vitarka-ide"
-                  ? "nav_vitarka_ide"
-                  : l.to === "/system-design-studio"
-                    ? "nav_system_design_studio"
-                    : l.to === "/mock-interviews"
-                      ? "nav_mock_interviews"
-                      : "nav_research";
             return (
               <Link
                 key={l.to}
                 to={l.to}
-                data-analytics-action={action}
+                data-analytics-action={l.action}
                 data-analytics-component="navigation"
                 className={`relative py-1.5 transition-colors after:absolute after:left-0 after:right-0 after:-bottom-0.5 after:h-[2px] after:rounded-full after:transition-opacity ${
                   active
