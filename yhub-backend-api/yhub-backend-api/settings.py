@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "mockinterviews",
     "payment",
     "ai_credits",
+    "ycoins",
     "referrals",
 ]
 
@@ -276,6 +277,11 @@ AI_CREDITS_ENABLED = config("AI_CREDITS_ENABLED", default=False, cast=bool)
 AI_CREDITS_DEFAULT_RESERVATION = config("AI_CREDITS_DEFAULT_RESERVATION", default=4096, cast=int)
 AI_CREDITS_MAX_RESERVATION = config("AI_CREDITS_MAX_RESERVATION", default=16384, cast=int)
 AI_CREDITS_RESERVATION_EXPIRY_SECONDS = config("AI_CREDITS_RESERVATION_EXPIRY_SECONDS", default=300, cast=int)
+
+# ── Ycoins & Coin Conversion Configuration ────────────────────────
+YLABS_BACKEND_URL = config("YLABS_BACKEND_URL", default="http://ylabs-backend:8000").rstrip("/")
+YCOIN_YP_PER_BLOCK = config("YCOIN_YP_PER_BLOCK", default=100, cast=int)
+YCOIN_COINS_PER_BLOCK = config("YCOIN_COINS_PER_BLOCK", default=10, cast=int)
 
 # ── GitHub App / PAT Integration ────────────────────────────────
 GITHUB_APP_NAME = config("GITHUB_APP_NAME", default=os.environ.get("GITHUB_APP_NAME", "yuvro-labs-app"))

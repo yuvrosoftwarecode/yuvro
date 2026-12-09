@@ -2,7 +2,8 @@ from django.contrib import admin
 from .models import (
     Lab, LabSprint, LabSprintTicket,
     UserLabEnrollment, UserLabSprintTicketSubmission,
-    SystemDesign, LearnRecurringTask, LearnRecurringTaskEnrollment
+    SystemDesign, LearnRecurringTask, LearnRecurringTaskEnrollment,
+    UserYPDeduction,
 )
 
 @admin.register(Lab)
@@ -52,4 +53,12 @@ class LearnRecurringTaskEnrollmentAdmin(admin.ModelAdmin):
     list_display = ('user', 'recurring_task', 'created_at')
     list_filter = ('recurring_task', 'created_at')
     search_fields = ('user__email', 'recurring_task__name')
+
+
+@admin.register(UserYPDeduction)
+class UserYPDeductionAdmin(admin.ModelAdmin):
+    list_display = ('user', 'yp_amount', 'reason', 'status', 'idempotency_key', 'created_at')
+    list_filter = ('status', 'reason', 'created_at')
+    search_fields = ('user__email', 'idempotency_key')
+    readonly_fields = ('id', 'created_at', 'updated_at')
 

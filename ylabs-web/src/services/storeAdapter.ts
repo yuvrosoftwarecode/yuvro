@@ -1,4 +1,5 @@
-import { loadStudentStats } from "@/lib/studentStats";
+import { invalidateStudentStats, loadStudentStats } from "@/lib/studentStats";
+import { yhubApiAuthUtil } from "@/utils/RestApiAuthUtil";
 import { Order } from "@/components/store/Orders";
 
 export interface StoreState {
@@ -25,9 +26,39 @@ export interface ConvertYpResult {
   ycoins: number;
   ypUsed: number;
   ypLeft: number;
+  ycoinsEarned: number;
+}
+
+interface WalletSummaryResponse {
+  ycoins: number;
+  balance: number;
+  total_yp: number | null;
+  yp_sync_available: boolean;
+}
+
+interface ConvertYpApiResponse {
+  conversion_id: string;
+  status: string;
+  yp_used: number;
+  yp_left: number;
+  ycoins_earned: number;
+  ycoins: number;
+}
+
+interface DeductYcoinsApiResponse {
+  success: boolean;
+  ycoins_deducted: number;
+  ycoins: number;
 }
 
 const STORAGE_PREFIX = "yuvro_ycoin_store_";
+
+function makeIdempotencyKey(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 function getStorageKey(): string {
   try {
@@ -38,7 +69,9 @@ function getStorageKey(): string {
         return `${STORAGE_PREFIX}${u.id || u.email || u.username}`;
       }
     }
-  } catch {}
+  } catch {
+    /* ignore storage errors */
+  }
   return `${STORAGE_PREFIX}default`;
 }
 
@@ -49,62 +82,93 @@ function getUserEmail(): string {
       const u = JSON.parse(rawUser);
       if (u?.email) return u.email;
     }
-  } catch {}
+  } catch {
+    /* ignore storage errors */
+  }
   return "";
 }
 
+function loadLocalOrders(): Order[] {
+  try {
+    const item = localStorage.getItem(getStorageKey());
+    if (item) {
+      const parsed = JSON.parse(item);
+      if (Array.isArray(parsed?.orders)) {
+        return parsed.orders;
+      }
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return [];
+}
+
+function saveLocalOrders(orders: Order[]) {
+  try {
+    localStorage.setItem(getStorageKey(), JSON.stringify({ orders }));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 /**
- * Loads current store state (Ycoins balance, real YP from stats, email, orders).
+ * Loads current store state (Ycoins balance from YHub wallet, YP from backend, email, orders).
  */
 export async function getStoreState(): Promise<StoreState> {
   const email = getUserEmail();
+  const orders = loadLocalOrders();
+
+  let ycoins = 0;
   let yp = 0;
-  try {
-    const stats = await loadStudentStats();
-    if (stats && typeof stats.total_yp === "number") {
-      yp = stats.total_yp;
-    }
-  } catch {}
+  let hasYpFromWallet = false;
 
-  const key = getStorageKey();
-  let stored: { ycoins?: number; orders?: Order[] } = {};
   try {
-    const item = localStorage.getItem(key);
-    if (item) {
-      stored = JSON.parse(item);
+    const wallet = await yhubApiAuthUtil.get<WalletSummaryResponse>("/coins/wallet/");
+    ycoins = typeof wallet.ycoins === "number" ? wallet.ycoins : wallet.balance || 0;
+    if (typeof wallet.total_yp === "number") {
+      yp = wallet.total_yp;
+      hasYpFromWallet = true;
     }
-  } catch {}
+  } catch {
+    /* ignore storage errors */
+  }
 
-  let ycoins = stored.ycoins;
-  // Clean up any old dummy fallback (5000) and derive real balance directly from actual earned YP
-  if (typeof ycoins !== "number" || (ycoins === 5000 && yp < 50000)) {
-    ycoins = Math.floor(yp / 100) * 10;
+  if (!hasYpFromWallet) {
     try {
-      localStorage.setItem(key, JSON.stringify({ ycoins, orders: stored.orders || [] }));
-    } catch {}
+      const stats = await loadStudentStats();
+      if (stats && typeof stats.total_yp === "number") {
+        yp = stats.total_yp;
+      }
+    } catch {
+      /* ignore stats errors */
+    }
   }
 
   return {
     ycoins,
     yp,
     email,
-    orders: stored.orders || [],
+    orders,
   };
 }
 
 /**
- * Redeems an item (voucher or digital product).
+ * Redeems an item (voucher or digital product) by deducting Ycoins from YHub wallet.
  */
 export async function redeem(payload: RedeemPayload): Promise<RedeemResult> {
-  const state = await getStoreState();
-  if (state.ycoins < payload.price) {
-    throw new Error("Insufficient Ycoins balance.");
-  }
+  const res = await yhubApiAuthUtil.post<DeductYcoinsApiResponse>("/coins/deduct/", {
+    amount: payload.price,
+    description: `Store redeem: ${payload.itemId}`,
+    idempotency_key: makeIdempotencyKey("redeem"),
+    metadata: {
+      item_id: payload.itemId,
+      kind: payload.kind,
+      ...(payload.email ? { email: payload.email } : {}),
+    },
+  });
 
-  const newBalance = state.ycoins - payload.price;
   const orderId = "YV-" + Math.random().toString(36).slice(2, 8).toUpperCase();
   const status = payload.kind === "voucher" ? "Code on its way" : "Active";
-
   const newOrder: Order = {
     id: orderId,
     name: payload.itemId,
@@ -113,38 +177,30 @@ export async function redeem(payload: RedeemPayload): Promise<RedeemResult> {
     date: new Date().toISOString(),
   };
 
-  const updatedOrders = [newOrder, ...state.orders];
-  const key = getStorageKey();
-  try {
-    localStorage.setItem(key, JSON.stringify({ ycoins: newBalance, orders: updatedOrders }));
-  } catch {}
+  saveLocalOrders([newOrder, ...loadLocalOrders()]);
 
   return {
     orderId,
     status,
-    ycoins: newBalance,
+    ycoins: res.ycoins,
   };
 }
 
 /**
- * Converts YP to Ycoins. Enforces blocks of 100 on the server / adapter.
+ * Converts YP to Ycoins on the backend. Enforces blocks of 100 (100 YP = 10 Ycoins).
  */
 export async function convertYp(ypToConvert: number): Promise<ConvertYpResult> {
-  const ypUsed = Math.floor(Math.max(0, ypToConvert) / 100) * 100;
-  const ycoinsEarned = (ypUsed / 100) * 10;
-  const ypLeft = Math.max(0, ypToConvert) % 100;
+  const res = await yhubApiAuthUtil.post<ConvertYpApiResponse>("/coins/convert/", {
+    yp_amount: Math.floor(Math.max(0, ypToConvert)),
+    idempotency_key: makeIdempotencyKey("conv"),
+  });
 
-  const state = await getStoreState();
-  const newYcoins = state.ycoins + ycoinsEarned;
-
-  const key = getStorageKey();
-  try {
-    localStorage.setItem(key, JSON.stringify({ ycoins: newYcoins, orders: state.orders }));
-  } catch {}
+  invalidateStudentStats();
 
   return {
-    ycoins: newYcoins,
-    ypUsed,
-    ypLeft,
+    ycoins: res.ycoins,
+    ypUsed: res.yp_used,
+    ypLeft: res.yp_left,
+    ycoinsEarned: res.ycoins_earned,
   };
 }

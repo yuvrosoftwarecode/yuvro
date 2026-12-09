@@ -8,6 +8,9 @@ from .views import (
     UserLabSprintTicketSubmissionViewSet,
     SystemDesignViewSet,
     student_stats_view,
+    yp_balance_view,
+    yp_deduct_view,
+    yp_reverse_view,
     FrontendValidateView,
     public_milestone_view,
     public_user_stats_view,
@@ -31,6 +34,9 @@ router.register(r'weekly-task-enrollments', WeeklyTaskEnrollmentViewSet, basenam
 
 urlpatterns = [
     path('stats/', student_stats_view, name='student-stats'),
+    path('yp/balance/', yp_balance_view, name='yp-balance'),
+    path('yp/deduct/', yp_deduct_view, name='yp-deduct'),
+    path('yp/reverse/', yp_reverse_view, name='yp-reverse'),
     path('frontend-validate/', FrontendValidateView.as_view(), name='frontend-validate'),
     path('public/milestone/<slug:slug>/<uuid:user_id>/', public_milestone_view, name='public-milestone'),
     path('public/user-stats/<str:username>/', public_user_stats_view, name='public-user-stats'),

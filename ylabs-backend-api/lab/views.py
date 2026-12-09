@@ -11,7 +11,8 @@ from .models import (
     UserLabEnrollment, UserLabSprintTicketSubmission,
     TicketProgressStatus, UserLabActivity, SystemDesign, LabType,
     LearnRecurringTask, LearnRecurringTaskEnrollment,
-    WeeklyTask, WeeklyTaskEnrollment
+    WeeklyTask, WeeklyTaskEnrollment,
+    UserYPDeduction, YPDeductionStatus,
 )
 from .serializers import (
     LabSerializer,
@@ -44,7 +45,14 @@ import os
 import subprocess
 from django.conf import settings
 from rest_framework.exceptions import ValidationError
-from .services import evaluate_and_score_submission
+from .services import (
+    evaluate_and_score_submission,
+    get_user_yp_summary,
+    deduct_user_yp,
+    reverse_user_yp_deduction,
+    InsufficientYPError,
+    YPDeductionNotFoundError,
+)
 import threading
 from .frontend_validator import validate_frontend_ticket
 import requests as http_requests
@@ -932,24 +940,30 @@ class UserLabSprintTicketSubmissionViewSet(viewsets.ModelViewSet):
 @permission_classes([IsAuthenticated])
 def student_stats_view(request):
     user = request.user
-    
-    done_submissions = UserLabSprintTicketSubmission.objects.filter(
-        user=user,
-        ticket_status__in=['in_review', 'done']
-    ).select_related('lab_sprint_ticket')
-    
-    # Calculate YP based on actual user earned points, not maximum available points
-    total_yp = done_submissions.aggregate(
-        total_yp=Sum('yuvro_points')
-    )['total_yp'] or 0
 
-    # Calculate rank based on total_yp of all users
-    rank_count = UserLabSprintTicketSubmission.objects.filter(
-        ticket_status__in=['in_review', 'done']
-    ).values('user').annotate(
-        user_total_yp=Sum('yuvro_points')
-    ).filter(user_total_yp__gt=total_yp).count()
-    
+    yp_summary = get_user_yp_summary(user)
+    total_yp = yp_summary['total_yp']
+
+    # Calculate rank based on net total_yp (earned - applied deductions) of all users
+    earned_by_user = dict(
+        UserLabSprintTicketSubmission.objects.filter(
+            ticket_status__in=['in_review', 'done']
+        ).values('user_id').annotate(
+            user_earned_yp=Sum('yuvro_points')
+        ).values_list('user_id', 'user_earned_yp')
+    )
+    deducted_by_user = dict(
+        UserYPDeduction.objects.filter(
+            status=YPDeductionStatus.APPLIED
+        ).values('user_id').annotate(
+            user_deducted_yp=Sum('yp_amount')
+        ).values_list('user_id', 'user_deducted_yp')
+    )
+    rank_count = sum(
+        1 for uid, earned in earned_by_user.items()
+        if max(0, int(earned or 0) - int(deducted_by_user.get(uid, 0) or 0)) > total_yp
+    )
+
     rank = rank_count + 1
 
     # Fetch unique activity dates from the UserLabActivity model
@@ -987,6 +1001,94 @@ def student_stats_view(request):
         'rank': rank,
         'activity_dates': [d.isoformat() for d in sorted_dates],
     })
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def yp_balance_view(request):
+    """Returns the authenticated user's earned, deducted, and net available YP."""
+    return Response(get_user_yp_summary(request.user), status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def yp_deduct_view(request):
+    """
+    Atomically deducts YP from the authenticated user's total_yp.
+    Used by YHub coin conversion service with idempotency_key.
+    """
+    raw_amount = request.data.get('yp_amount')
+    if isinstance(raw_amount, bool):
+        return Response({'error': 'invalid_amount', 'message': 'yp_amount must be a positive integer.'}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        yp_amount = int(raw_amount)
+    except (TypeError, ValueError):
+        return Response({'error': 'invalid_amount', 'message': 'yp_amount must be a positive integer.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if yp_amount <= 0:
+        return Response({'error': 'invalid_amount', 'message': 'yp_amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    idempotency_key = (request.data.get('idempotency_key') or '').strip()
+    if not idempotency_key:
+        return Response({'error': 'missing_idempotency_key', 'message': 'idempotency_key is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    reason = (request.data.get('reason') or 'coin_conversion').strip()
+    metadata = request.data.get('metadata') if isinstance(request.data.get('metadata'), dict) else {}
+
+    try:
+        deduction, summary, was_already_deducted = deduct_user_yp(
+            user=request.user,
+            yp_amount=yp_amount,
+            idempotency_key=idempotency_key,
+            reason=reason,
+            metadata=metadata,
+        )
+        return Response({
+            'deduction_id': str(deduction.id),
+            'yp_deducted': deduction.yp_amount,
+            'was_already_deducted': was_already_deducted,
+            **summary,
+        }, status=status.HTTP_200_OK if was_already_deducted else status.HTTP_201_CREATED)
+    except InsufficientYPError as e:
+        return Response({
+            'error': 'insufficient_yp',
+            'message': str(e),
+            'available_yp': e.available,
+            'required_yp': e.required,
+        }, status=status.HTTP_400_BAD_REQUEST)
+    except ValueError as e:
+        return Response({'error': 'invalid_request', 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def yp_reverse_view(request):
+    """
+    Compensating reversal for a previously applied YP deduction.
+    Used if downstream coin crediting fails after YP deduction.
+    """
+    idempotency_key = (request.data.get('idempotency_key') or '').strip()
+    if not idempotency_key:
+        return Response({'error': 'missing_idempotency_key', 'message': 'idempotency_key is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    reason = (request.data.get('reason') or 'conversion_rollback').strip()
+    try:
+        deduction, summary, was_already_reversed = reverse_user_yp_deduction(
+            user=request.user,
+            idempotency_key=idempotency_key,
+            reason=reason,
+        )
+        return Response({
+            'deduction_id': str(deduction.id),
+            'yp_restored': deduction.yp_amount,
+            'was_already_reversed': was_already_reversed,
+            'status': deduction.status,
+            **summary,
+        }, status=status.HTTP_200_OK)
+    except YPDeductionNotFoundError as e:
+        return Response({'error': 'not_found', 'message': str(e)}, status=status.HTTP_404_NOT_FOUND)
+    except ValueError as e:
+        return Response({'error': 'invalid_request', 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
 
 @api_view(["GET"])
