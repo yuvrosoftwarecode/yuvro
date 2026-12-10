@@ -2437,9 +2437,9 @@ export default function SystemDesignStudio({
             type="button"
             onClick={() => setMentorOpen(true)}
             aria-label="Open AI Mentor"
-            className="absolute right-0 top-[20%] z-30 -translate-y-1/2 flex flex-col items-center gap-1.5 rounded-l-xl border border-r-0 border-slate-200 bg-white px-2 py-3 text-slate-800 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
+            className="absolute right-0 top-[20%] z-30 -translate-y-1/2 flex flex-col items-center gap-1.5 rounded-l-xl border border-r-0 border-[#4F6CC4] bg-[#5E7DD5] px-2 py-3 text-white shadow-sm transition-colors hover:bg-[#4F6CC4] cursor-pointer"
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-slate-700" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-white" aria-hidden="true">
               <rect x="4" y="6" width="16" height="12" rx="3" />
               <path d="M9 11h.01M15 11h.01M9 15h6M12 6V3" strokeLinecap="round" />
             </svg>
