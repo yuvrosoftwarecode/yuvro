@@ -12,6 +12,21 @@ export type ChatMessage = {
   message_type: "user" | "assistant" | "system";
   content: string;
   created_at?: string;
+  planted_challenge_key?: string;
+};
+
+export type AIGatewayAfterResponsePayload = {
+  prompt: string;
+  response: string;
+  mode: string;
+  provider?: string;
+  model_name?: string;
+  is_byok?: boolean;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  response_time_ms?: number;
+  context_chars?: number;
 };
 
 type ChatSessionSummary = {
@@ -32,6 +47,12 @@ const useAIChat = (config?: {
   mode?: string;
   useByok?: boolean;
   byokProvider?: string | null;
+  aiDisabled?: boolean;
+  aiDisabledReason?: string;
+  onBeforeSend?: (prompt: string, mode: string) => Promise<{ allowed: boolean; reason?: string }>;
+  onAfterResponse?: (
+    payload: AIGatewayAfterResponsePayload,
+  ) => Promise<{ injected_note?: string; planted_challenge_key?: string } | void>;
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -49,6 +70,10 @@ const useAIChat = (config?: {
   const mode = config?.mode || "ask";
   const useByok = config?.useByok;
   const byokProvider = config?.byokProvider;
+  const aiDisabled = config?.aiDisabled;
+  const aiDisabledReason = config?.aiDisabledReason;
+  const onBeforeSend = config?.onBeforeSend;
+  const onAfterResponse = config?.onAfterResponse;
 
   const getScopedStorageKey = useCallback(() => {
     const base = persistenceKey || "default";
@@ -187,6 +212,39 @@ const useAIChat = (config?: {
 
   const sendMessage = useCallback(
     async (content: string, extraContext?: string) => {
+      if (aiDisabled) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `error-${uuidv4()}`,
+            message_type: "assistant",
+            content: aiDisabledReason || "AI assistance is currently disabled.",
+            created_at: new Date().toISOString(),
+          },
+        ]);
+        return;
+      }
+
+      if (onBeforeSend) {
+        try {
+          const check = await onBeforeSend(content, mode);
+          if (check && !check.allowed) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `error-${uuidv4()}`,
+                message_type: "assistant",
+                content: check.reason || "AI request blocked by session budget or policy.",
+                created_at: new Date().toISOString(),
+              },
+            ]);
+            return;
+          }
+        } catch (err) {
+          console.warn("onBeforeSend check failed", err);
+        }
+      }
+
       const assistantMsgId = `srv-${uuidv4()}`;
       const userMessage: ChatMessage = {
         id: `user-${uuidv4()}`,
@@ -342,6 +400,51 @@ const useAIChat = (config?: {
 
         console.log("Starting to read stream from endpoint:", endpoint);
 
+        let hasNotifiedGateway = false;
+        const notifyGatewayAfterResponse = async (metaData: Record<string, unknown> | null) => {
+          if (hasNotifiedGateway || !onAfterResponse) return;
+          hasNotifiedGateway = true;
+          const rawResp = streamingBufferRef.current;
+          if (!rawResp) return;
+          try {
+            const gatewayRes = await onAfterResponse({
+              prompt: content,
+              response: rawResp,
+              mode,
+              provider: typeof metaData?.provider === "string" ? metaData.provider : undefined,
+              model_name: typeof metaData?.model_name === "string" ? metaData.model_name : undefined,
+              is_byok: typeof metaData?.is_byok === "boolean" ? metaData.is_byok : undefined,
+              prompt_tokens: typeof metaData?.prompt_tokens === "number" ? metaData.prompt_tokens : undefined,
+              completion_tokens: typeof metaData?.completion_tokens === "number" ? metaData.completion_tokens : undefined,
+              total_tokens: typeof metaData?.tokens_used === "number" ? metaData.tokens_used : undefined,
+              response_time_ms: typeof metaData?.response_time_ms === "number" ? metaData.response_time_ms : undefined,
+              context_chars: fullPageContent.length,
+            });
+            if (gatewayRes && (gatewayRes.injected_note || gatewayRes.planted_challenge_key)) {
+              const updatedContent = gatewayRes.injected_note
+                ? `${streamingBufferRef.current}${gatewayRes.injected_note}`
+                : streamingBufferRef.current;
+              streamingBufferRef.current = updatedContent;
+              const finalMsgId = typeof metaData?.message_id === "string" ? metaData.message_id : assistantMsgId;
+              setMessages((m) =>
+                m.map((msg) =>
+                  msg.id === assistantMsgId || msg.id === finalMsgId
+                    ? {
+                        ...msg,
+                        content: updatedContent,
+                        ...(gatewayRes.planted_challenge_key
+                          ? { planted_challenge_key: gatewayRes.planted_challenge_key }
+                          : {}),
+                      }
+                    : msg,
+                ),
+              );
+            }
+          } catch (gwErr) {
+            console.warn("Gateway post-response hook failed:", gwErr);
+          }
+        };
+
         const processTyping = () => {
           if (typingTimer) return;
           const tick = () => {
@@ -374,6 +477,7 @@ const useAIChat = (config?: {
                   ),
                 );
                 setActiveStream(null);
+                void notifyGatewayAfterResponse(finalData);
               }
             }
           };
@@ -483,6 +587,9 @@ const useAIChat = (config?: {
             ),
           );
           setActiveStream(null);
+          void notifyGatewayAfterResponse(finalData);
+        } else if (isStreamingDone && !hasNotifiedGateway && streamingBufferRef.current) {
+          void notifyGatewayAfterResponse(finalData);
         }
       } catch (error: any) {
         if (error?.name === "AbortError") {
@@ -503,7 +610,18 @@ const useAIChat = (config?: {
         setIsLoading(false);
       }
     },
-    [ensureSession, getContext, resolveDefaultAgentId, useByok, byokProvider],
+    [
+      ensureSession,
+      getContext,
+      resolveDefaultAgentId,
+      useByok,
+      byokProvider,
+      aiDisabled,
+      aiDisabledReason,
+      onBeforeSend,
+      onAfterResponse,
+      mode,
+    ],
   );
 
   const stopGeneration = useCallback(() => {

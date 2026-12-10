@@ -327,6 +327,7 @@ export function SystemDesignBottomPanel({
                   if (tabLower === "schema") return pLower.includes("/db-schema/") || pLower.includes("schema") || pLower.includes("dbml");
                   if (tabLower === "sequence") return pLower.includes("/sequence-diagram/") || pLower.includes("sequence");
                   if (tabLower === "api") return pLower.includes("/rest-api/") || pLower.includes("api");
+                  if (tabLower === "code") return pLower.includes("/plan/") || pLower.includes("plan") || pLower.includes("code");
                   return pLower.includes(tabLower);
                 });
 

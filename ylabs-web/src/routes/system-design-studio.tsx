@@ -71,6 +71,7 @@ import {
 } from "lucide-react";
 import { AIMentor } from "@/components/common/ai-buddy/AIMentor";
 import { useAuth } from "@/lib/auth";
+import { GitHubRepoModal, type GitHubRepoMeta } from "@/components/common/GitHubRepoModal";
 import {
   Dialog,
   DialogContent,
@@ -665,7 +666,6 @@ export function SystemDesignStudio({
       (Boolean(sessionStorage.getItem("from_weekly_task")) ||
         new URLSearchParams(window.location.search).get("from") === "weekly-task"));
   const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
-  const [commitMessage, setCommitMessage] = useState("");
   const [isCommitting, setIsCommitting] = useState(false);
   const [userEnrollment, setUserEnrollment] = useState<any>(null);
 
@@ -901,20 +901,29 @@ export function SystemDesignStudio({
 
   // System Design Studio Project Management
   const SD_PROJECTS_STORAGE_KEY = "yuvro_system_design_studio_projects";
+  const SD_DEFAULT_REPO_STORAGE_KEY = "yuvro_sd_studio_default_repo";
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [projectModalTab, setProjectModalTab] = useState<"new" | "existing" | "git">("new");
   const [newProjectName, setNewProjectName] = useState("");
   const [gitStudioRepoUrl, setGitStudioRepoUrl] = useState("");
   const [gitStudioBranch, setGitStudioBranch] = useState("main");
   const [projectError, setProjectError] = useState("");
-  const [savedProjects, setSavedProjects] = useState<Array<{
+  const [isGitCloning, setIsGitCloning] = useState(false);
+  type StudioProjectItem = {
     id: string;
     name: string;
     createdAt: string;
     updatedAt: string;
     design: Design;
     notes: Record<string, string>;
-  }>>(() => {
+    gitUrl?: string;
+    branch?: string;
+    githubRepoName?: string;
+    githubRepoUrl?: string;
+    githubBranch?: string;
+    lastCommittedAt?: string;
+  };
+  const [savedProjects, setSavedProjects] = useState<StudioProjectItem[]>(() => {
     if (typeof window !== "undefined") {
       try {
         const raw = localStorage.getItem(SD_PROJECTS_STORAGE_KEY);
@@ -923,6 +932,22 @@ export function SystemDesignStudio({
     }
     return [];
   });
+  const [standaloneRepoMeta, setStandaloneRepoMeta] = useState<GitHubRepoMeta>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(SD_DEFAULT_REPO_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            githubRepoName: parsed.githubRepoName || "",
+            githubRepoUrl: parsed.githubRepoUrl || "",
+            githubBranch: parsed.githubBranch || "main",
+          };
+        }
+      } catch { }
+    }
+    return { githubRepoName: "", githubRepoUrl: "", githubBranch: "main" };
+  });
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(() => {
     if (typeof window !== "undefined") {
       return localStorage.getItem("yuvro_current_sd_project_id") || null;
@@ -930,14 +955,268 @@ export function SystemDesignStudio({
     return null;
   });
 
+  const activeSavedProject = useMemo(
+    () => (currentProjectId ? savedProjects.find((p) => p.id === currentProjectId) || null : null),
+    [savedProjects, currentProjectId]
+  );
+
+  const activeRepoUrl = !isPureStudio
+    ? userEnrollment?.github_repo_url || ""
+    : activeSavedProject?.githubRepoUrl || activeSavedProject?.gitUrl || standaloneRepoMeta.githubRepoUrl || "";
+  const activeRepoName = !isPureStudio
+    ? userEnrollment?.github_repo_name || ""
+    : activeSavedProject?.githubRepoName || standaloneRepoMeta.githubRepoName || "";
+  const activeRepoBranch = !isPureStudio
+    ? userEnrollment?.github_branch || "main"
+    : activeSavedProject?.githubBranch || activeSavedProject?.branch || standaloneRepoMeta.githubBranch || "main";
+
   const currentProjectName = useMemo(() => {
-    if (currentProjectId) {
-      const match = savedProjects.find((p) => p.id === currentProjectId);
-      if (match?.name) return match.name;
-    }
+    if (activeSavedProject?.name) return activeSavedProject.name;
     if (taskTitle && taskTitle !== "Design System Design") return taskTitle;
     return "project";
-  }, [currentProjectId, savedProjects, taskTitle]);
+  }, [activeSavedProject, taskTitle]);
+
+  const parseGitHubRepoMetaFromUrl = (rawUrl: string, branch = "main"): GitHubRepoMeta => {
+    const cleanUrl = rawUrl.trim().replace(/\.git$/, "");
+    const match = cleanUrl.match(/github\.com[/:]([^/]+\/[^/]+)/i);
+    return {
+      githubRepoUrl: cleanUrl,
+      githubRepoName: match ? match[1] : cleanUrl.split("/").slice(-2).join("/"),
+      githubBranch: branch || "main",
+    };
+  };
+
+  const syncSystemDesignProjectToDb = async (proj: StudioProjectItem) => {
+    if (!user || !isPureStudio || isLandingPage) return;
+    try {
+      await restApiAuthUtil.post("/lab/system-designs/upsert-project/", {
+        project_key: proj.id,
+        title: proj.name,
+        design: { ...proj.design, notes: proj.notes },
+        github_repo_name: proj.githubRepoName || "",
+        github_repo_url: proj.githubRepoUrl || proj.gitUrl || "",
+        github_branch: proj.githubBranch || proj.branch || "main",
+      });
+      const now = new Date();
+      setSavedAt(now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    } catch {
+      // Keep localStorage cache intact if backend is offline or unmigrated
+    }
+  };
+
+  const updateActiveProjectRepoMeta = (meta: GitHubRepoMeta) => {
+    if (!isPureStudio) {
+      setUserEnrollment((prev: any) => ({
+        ...(prev || {}),
+        github_repo_name: meta.githubRepoName,
+        github_repo_url: meta.githubRepoUrl,
+        github_branch: meta.githubBranch || "main",
+      }));
+      return;
+    }
+
+    if (currentProjectId) {
+      let updatedProj: StudioProjectItem | null = null;
+      setSavedProjects((prev) => {
+        const next = prev.map((p) => {
+          if (p.id !== currentProjectId) return p;
+          updatedProj = {
+            ...p,
+            githubRepoName: meta.githubRepoName,
+            githubRepoUrl: meta.githubRepoUrl,
+            githubBranch: meta.githubBranch || "main",
+            gitUrl: meta.githubRepoUrl,
+            branch: meta.githubBranch || "main",
+            updatedAt: new Date().toISOString(),
+          };
+          return updatedProj;
+        });
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
+          } catch { }
+        }
+        return next;
+      });
+      if (updatedProj) {
+        void syncSystemDesignProjectToDb(updatedProj);
+      }
+      return;
+    }
+
+    setStandaloneRepoMeta(meta);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(SD_DEFAULT_REPO_STORAGE_KEY, JSON.stringify(meta));
+      } catch { }
+    }
+    void syncSystemDesignProjectToDb({
+      id: "sd_studio_default",
+      name: currentProjectName,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      design: { nodes, edges, seq, schema, apis, notes, plans: sessionPlanFiles, customFiles },
+      notes,
+      ...meta,
+    });
+  };
+
+  useEffect(() => {
+    if (!user || !isPureStudio || isLandingPage) return;
+    let active = true;
+    restApiAuthUtil
+      .get<any[]>("/lab/system-designs/?standalone=true")
+      .then((res: any) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : res?.results || [];
+        const defaultRow = list.find((item: any) => item.project_key === "sd_studio_default");
+        if (defaultRow?.github_repo_url) {
+          const meta: GitHubRepoMeta = {
+            githubRepoName: defaultRow.github_repo_name || "",
+            githubRepoUrl: defaultRow.github_repo_url || "",
+            githubBranch: defaultRow.github_branch || "main",
+          };
+          setStandaloneRepoMeta(meta);
+          if (typeof window !== "undefined") {
+            try {
+              localStorage.setItem(SD_DEFAULT_REPO_STORAGE_KEY, JSON.stringify(meta));
+            } catch { }
+          }
+        }
+
+        const remoteProjects: StudioProjectItem[] = list
+          .filter((item: any) => item.project_key && item.project_key !== "sd_studio_default")
+          .map((item: any) => {
+            const d = item.design && typeof item.design === "object" ? item.design : {};
+            const n = d.notes && typeof d.notes === "object" ? d.notes : {};
+            return {
+              id: item.project_key,
+              name: item.title || "System Design Project",
+              createdAt: item.created_at || new Date().toISOString(),
+              updatedAt: item.updated_at || new Date().toISOString(),
+              design: {
+                nodes: Array.isArray(d.nodes) ? d.nodes : [],
+                edges: Array.isArray(d.edges) ? d.edges : [],
+                seq: typeof d.seq === "string" ? d.seq : "",
+                schema: typeof d.schema === "string" ? d.schema : "",
+                apis: Array.isArray(d.apis) ? d.apis : [],
+                notes: n,
+                plans: d.plans && typeof d.plans === "object" ? d.plans : undefined,
+                customFiles: d.customFiles && typeof d.customFiles === "object" ? d.customFiles : undefined,
+              },
+              notes: n,
+              githubRepoName: item.github_repo_name || "",
+              githubRepoUrl: item.github_repo_url || "",
+              githubBranch: item.github_branch || "main",
+            };
+          });
+
+        let mergedSorted: StudioProjectItem[] = [];
+        if (remoteProjects.length > 0) {
+          setSavedProjects((prev) => {
+            const mergedMap = new Map<string, StudioProjectItem>();
+            for (const localItem of prev) {
+              mergedMap.set(localItem.id, localItem);
+            }
+            for (const remoteItem of remoteProjects) {
+              const existing = mergedMap.get(remoteItem.id);
+              if (!existing) {
+                mergedMap.set(remoteItem.id, remoteItem);
+              } else {
+                const existingTs = new Date(existing.updatedAt || 0).getTime();
+                const remoteTs = new Date(remoteItem.updatedAt || 0).getTime();
+                mergedMap.set(remoteItem.id, remoteTs > existingTs
+                  ? { ...existing, ...remoteItem }
+                  : {
+                      ...remoteItem,
+                      ...existing,
+                      githubRepoName: existing.githubRepoName || remoteItem.githubRepoName,
+                      githubRepoUrl: existing.githubRepoUrl || remoteItem.githubRepoUrl,
+                      githubBranch: existing.githubBranch || remoteItem.githubBranch,
+                    });
+              }
+            }
+            const next = Array.from(mergedMap.values()).sort(
+              (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
+            );
+            mergedSorted = next;
+            if (typeof window !== "undefined") {
+              try {
+                localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
+              } catch { }
+            }
+            return next;
+          });
+        }
+
+        const hasLocalCanvasWork =
+          nodes.length > 0 ||
+          edges.length > 0 ||
+          Boolean(seq) ||
+          Boolean(schema) ||
+          apis.length > 0 ||
+          Object.values(notes).some((v) => typeof v === "string" && v.trim().length > 0) ||
+          Object.values(sessionPlanFiles).some((v) => typeof v === "string" && v.trim().length > 0) ||
+          Object.keys(customFiles).length > 0;
+
+        const hasRemoteDesignWork = (d: any) =>
+          Boolean(
+            d?.nodes?.length ||
+            d?.edges?.length ||
+            d?.seq ||
+            d?.schema ||
+            d?.apis?.length ||
+            Object.values(d?.notes || {}).some((v: any) => typeof v === "string" && v.trim().length > 0) ||
+            Object.values(d?.plans || {}).some((v: any) => typeof v === "string" && v.trim().length > 0) ||
+            Object.keys(d?.customFiles || {}).length > 0
+          );
+
+        const applyRemoteDesignToCanvas = (d: any) => {
+          setNodes(d.nodes || []);
+          setEdges(d.edges || []);
+          setSeq(d.seq || "");
+          setSchema(d.schema || "");
+          setApis(d.apis || []);
+          if (d.notes) setNotes(d.notes);
+          if (d.plans && typeof d.plans === "object") {
+            const migratedPlans: Record<string, string> = {};
+            for (const [k, v] of Object.entries(d.plans as Record<string, string>)) {
+              const newKey = k.replace(/^\.yuvro-developer\/plan\/hld\b/, ".yuvro-developer/plan/high-level-design");
+              migratedPlans[newKey] = v;
+            }
+            setSessionPlanFiles((p) => ({ ...p, ...migratedPlans }));
+          }
+          if (d.customFiles && typeof d.customFiles === "object") {
+            setCustomFiles(d.customFiles);
+          }
+        };
+
+        // Hydrate active or latest DB project on a new browser/device when local canvas is empty
+        if (!hasLocalCanvasWork) {
+          if (currentProjectId) {
+            const activeRemote = remoteProjects.find((p) => p.id === currentProjectId);
+            if (activeRemote && hasRemoteDesignWork(activeRemote.design)) {
+              applyRemoteDesignToCanvas(activeRemote.design);
+            }
+          } else if (mergedSorted.length > 0 && hasRemoteDesignWork(mergedSorted[0].design)) {
+            const topProj = mergedSorted[0];
+            setCurrentProjectId(topProj.id);
+            if (typeof window !== "undefined") {
+              try {
+                localStorage.setItem("yuvro_current_sd_project_id", topProj.id);
+              } catch { }
+            }
+            applyRemoteDesignToCanvas(topProj.design);
+          } else if (defaultRow?.design && hasRemoteDesignWork(defaultRow.design)) {
+            applyRemoteDesignToCanvas(defaultRow.design);
+          }
+        }
+      })
+      .catch(() => { });
+    return () => {
+      active = false;
+    };
+  }, [user, isPureStudio, isLandingPage]);
 
   const handleCreateNewStudioProject = () => {
     const trimmed = newProjectName.trim();
@@ -947,12 +1226,18 @@ export function SystemDesignStudio({
     }
     setProjectError("");
     const projId = `sd_proj_${Date.now()}`;
-    const newProj = {
+    const initialPlans: Record<string, string> = {
+      ".yuvro-developer/plan/high-level-design/1_plan_initial.md": "",
+      ".yuvro-developer/plan/sequence-diagram/1_plan_initial.md": "",
+      ".yuvro-developer/plan/db-schema/1_plan_initial.md": "",
+      ".yuvro-developer/plan/rest-api/1_plan_initial.md": "",
+    };
+    const newProj: StudioProjectItem = {
       id: projId,
       name: trimmed,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      design: { nodes: [], edges: [], seq: "", schema: "", apis: [], notes: {} },
+      design: { nodes: [], edges: [], seq: "", schema: "", apis: [], notes: {}, plans: initialPlans, customFiles: {} },
       notes: {},
     };
 
@@ -975,67 +1260,112 @@ export function SystemDesignStudio({
     setApis([]);
     setNotes({});
     setPlanContent("");
-    setSessionPlanFiles({
-      ".yuvro-developer/plan/high-level-design/1_plan_initial.md": "",
-      ".yuvro-developer/plan/sequence-diagram/1_plan_initial.md": "",
-      ".yuvro-developer/plan/db-schema/1_plan_initial.md": "",
-      ".yuvro-developer/plan/rest-api/1_plan_initial.md": "",
-    });
+    setSessionPlanFiles(initialPlans);
     setCustomFiles({});
     setIsProjectModalOpen(false);
     setNewProjectName("");
+    void syncSystemDesignProjectToDb(newProj);
     toast.success(`Created project "${trimmed}"`);
   };
 
-  const handleCreateGitStudioProject = () => {
+  const handleCreateGitStudioProject = async () => {
     const trimmedUrl = gitStudioRepoUrl.trim();
     if (!trimmedUrl) {
       setProjectError("Git repository URL is required.");
       return;
     }
     setProjectError("");
-    const inferredName = trimmedUrl.split("/").pop()?.replace(/\.git$/, "") || "git_architecture";
-    const projId = `sd_git_${Date.now()}`;
-    const newProj = {
-      id: projId,
-      name: inferredName,
-      gitUrl: trimmedUrl,
-      branch: gitStudioBranch || "main",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      design: { nodes: [], edges: [], seq: "", schema: "", apis: [], notes: {} },
-      notes: {},
-    };
+    setIsGitCloning(true);
 
-    setSavedProjects((prev) => {
-      const next = [newProj, ...prev];
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
-          localStorage.setItem("yuvro_current_sd_project_id", projId);
-        } catch { }
+    try {
+      const inferredName = trimmedUrl.split("/").pop()?.replace(/\.git$/, "") || "git_architecture";
+      let parsedRepo = parseGitHubRepoMetaFromUrl(trimmedUrl, gitStudioBranch || "main");
+      const initialPlans: Record<string, string> = {
+        ".yuvro-developer/plan/high-level-design/1_plan_initial.md": "",
+        ".yuvro-developer/plan/sequence-diagram/1_plan_initial.md": "",
+        ".yuvro-developer/plan/db-schema/1_plan_initial.md": "",
+        ".yuvro-developer/plan/rest-api/1_plan_initial.md": "",
+      };
+      let importedDesign: Design = {
+        nodes: [],
+        edges: [],
+        seq: "",
+        schema: "",
+        apis: [],
+        notes: {},
+        plans: initialPlans,
+        customFiles: {},
+      };
+
+      if (user) {
+        const res: any = await restApiAuthUtil.post("/lab/system-designs/import-github-repo/", {
+          repo_url: trimmedUrl,
+          branch: gitStudioBranch || "",
+        });
+        if (res?.design && typeof res.design === "object") {
+          importedDesign = {
+            nodes: Array.isArray(res.design.nodes) ? res.design.nodes : [],
+            edges: Array.isArray(res.design.edges) ? res.design.edges : [],
+            seq: typeof res.design.seq === "string" ? res.design.seq : "",
+            schema: typeof res.design.schema === "string" ? res.design.schema : "",
+            apis: Array.isArray(res.design.apis) ? res.design.apis : [],
+            notes: res.design.notes && typeof res.design.notes === "object" ? res.design.notes : {},
+            plans: { ...initialPlans, ...(res.design.plans || {}) },
+            customFiles: res.design.customFiles && typeof res.design.customFiles === "object" ? res.design.customFiles : {},
+          };
+        }
+        parsedRepo = {
+          githubRepoUrl: res?.github_repo_url || parsedRepo.githubRepoUrl,
+          githubRepoName: res?.github_repo_name || parsedRepo.githubRepoName,
+          githubBranch: res?.default_branch || parsedRepo.githubBranch,
+        };
       }
-      return next;
-    });
 
-    setCurrentProjectId(projId);
-    setNodes([]);
-    setEdges([]);
-    setSeq("");
-    setSchema("");
-    setApis([]);
-    setNotes({});
-    setPlanContent("");
-    setSessionPlanFiles({
-      ".yuvro-developer/plan/high-level-design/1_plan_initial.md": "",
-      ".yuvro-developer/plan/sequence-diagram/1_plan_initial.md": "",
-      ".yuvro-developer/plan/db-schema/1_plan_initial.md": "",
-      ".yuvro-developer/plan/rest-api/1_plan_initial.md": "",
-    });
-    setCustomFiles({});
-    setIsProjectModalOpen(false);
-    setGitStudioRepoUrl("");
-    toast.success(`Initialized Git project "${inferredName}" from ${trimmedUrl}`);
+      const projId = `sd_git_${Date.now()}`;
+      const newProj: StudioProjectItem = {
+        id: projId,
+        name: inferredName,
+        gitUrl: trimmedUrl,
+        branch: parsedRepo.githubBranch || gitStudioBranch || "main",
+        githubRepoUrl: parsedRepo.githubRepoUrl,
+        githubRepoName: parsedRepo.githubRepoName,
+        githubBranch: parsedRepo.githubBranch,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        design: importedDesign,
+        notes: importedDesign.notes || {},
+      };
+
+      setSavedProjects((prev) => {
+        const next = [newProj, ...prev];
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
+            localStorage.setItem("yuvro_current_sd_project_id", projId);
+          } catch { }
+        }
+        return next;
+      });
+
+      setCurrentProjectId(projId);
+      setNodes(importedDesign.nodes || []);
+      setEdges(importedDesign.edges || []);
+      setSeq(importedDesign.seq || "");
+      setSchema(importedDesign.schema || "");
+      setApis(importedDesign.apis || []);
+      setNotes(importedDesign.notes || {});
+      setPlanContent("");
+      setSessionPlanFiles(importedDesign.plans || initialPlans);
+      setCustomFiles(importedDesign.customFiles || {});
+      setIsProjectModalOpen(false);
+      setGitStudioRepoUrl("");
+      void syncSystemDesignProjectToDb(newProj);
+      toast.success(`Imported Git project "${inferredName}" (including plans & architecture)`);
+    } catch (e: any) {
+      setProjectError(e?.response?.data?.error || e?.message || "Failed to clone Git repository.");
+    } finally {
+      setIsGitCloning(false);
+    }
   };
 
   const handleOpenStudioProject = (proj: any) => {
@@ -1092,6 +1422,9 @@ export function SystemDesignStudio({
           localStorage.removeItem("yuvro_current_sd_project_id");
         } catch { }
       }
+    }
+    if (user && isPureStudio && !isLandingPage) {
+      restApiAuthUtil.post("/lab/system-designs/delete-project/", { project_key: projId }).catch(() => { });
     }
   };
 
@@ -1487,6 +1820,14 @@ export function SystemDesignStudio({
     } else {
       setCustomFiles((prev) => ({ ...prev, [trimmed]: contents }));
     }
+    if (trimmed.endsWith("/.gitkeep") || trimmed === ".gitkeep") {
+      const folderPath = trimmed.replace(/\/?\.gitkeep$/, "");
+      if (folderPath) {
+        setOpenExplorerFolders((o) => ({ ...o, [folderPath]: true }));
+        toast.success(`Created folder: ${folderPath}`);
+      }
+      return;
+    }
     handleOpenStudioFile(trimmed);
     toast.success(`Created file: ${trimmed}`);
   };
@@ -1810,14 +2151,21 @@ export function SystemDesignStudio({
     ticketData?.order_index ??
     (ticketId?.match(/SD-\d(\d\d)/)?.[1] ? parseInt(ticketId.match(/SD-\d(\d\d)/)![1]) : 1);
 
-  const handleCommitSubmit = async () => {
-    if (!commitMessage.trim()) return;
+  const handleCommitToGithub = async (
+    rawMessage: string,
+    overrideRepo?: Partial<GitHubRepoMeta> & { repoName?: string; isPrivate?: boolean }
+  ): Promise<boolean> => {
+    if (!rawMessage.trim()) return false;
     setIsCommitting(true);
-    const designPayload = { nodes, edges, seq, schema, apis, notes };
-    const formattedMessage = `feat(S${sprintNo}-T${ticketNo}) : ${commitMessage.trim()}`;
+    const designPayload = { nodes, edges, seq, schema, apis, notes, plans: sessionPlanFiles, customFiles };
+    const formattedMessage =
+      !isPureStudio && ticketId
+        ? `feat(S${sprintNo}-T${ticketNo}) : ${rawMessage.trim()}`
+        : rawMessage.trim();
 
     try {
-      const endpoint = ticketId
+      const useTicketEndpoint = !isPureStudio && Boolean(ticketId);
+      const endpoint = useTicketEndpoint
         ? `/lab/tickets/${ticketId}/github-commit/`
         : `/lab/system-designs/github-commit/`;
 
@@ -1826,26 +2174,34 @@ export function SystemDesignStudio({
         design: designPayload,
         ticket_id: ticketId,
         lab_id: realLabId || slug,
+        project_key: currentProjectId || "sd_studio_default",
+        title: currentProjectName,
+        github_repo_url: overrideRepo?.githubRepoUrl || activeRepoUrl,
+        github_repo_name: overrideRepo?.githubRepoName || activeRepoName,
+        branch: overrideRepo?.githubBranch || activeRepoBranch || "main",
+        repo_name: overrideRepo?.repoName,
+        private: overrideRepo?.isPrivate,
       };
 
       const res: any = await restApiAuthUtil.post(endpoint, payload);
 
       if (res?.status === "success" || res?.message) {
         toast.success(res.message || "Changes committed and pushed to GitHub successfully!");
-        if (res.github_repo_url && !userEnrollment) {
-          setUserEnrollment({ github_repo_url: res.github_repo_url, github_repo_name: res.github_repo_name });
+        if (res.github_repo_url) {
+          updateActiveProjectRepoMeta({
+            githubRepoUrl: res.github_repo_url,
+            githubRepoName: res.github_repo_name || overrideRepo?.githubRepoName || activeRepoName || "",
+            githubBranch: res.github_branch || overrideRepo?.githubBranch || activeRepoBranch || "main",
+          });
         }
-        // Mark code as pushed in local storage
         if (typeof window !== "undefined") {
           try {
             localStorage.setItem(`${storageKey}:pushed_to_git`, new Date().toISOString());
           } catch { }
         }
-        setIsCommitDialogOpen(false);
-        setCommitMessage("");
-      } else {
-        throw new Error(res?.error || "Commit failed");
+        return true;
       }
+      throw new Error(res?.error || "Commit failed");
     } catch (err: any) {
       console.error("Failed to commit to GitHub", err);
       const errMsg =
@@ -1854,6 +2210,7 @@ export function SystemDesignStudio({
         err?.message ||
         "Failed to commit and push to GitHub. Please check your GitHub connection.";
       toast.error(errMsg);
+      return false;
     } finally {
       setIsCommitting(false);
     }
@@ -1893,7 +2250,10 @@ export function SystemDesignStudio({
           (res.user_design.nodes?.length ||
             res.user_design.seq ||
             res.user_design.schema ||
-            res.user_design.apis?.length)
+            res.user_design.apis?.length ||
+            Object.values(res.user_design.notes || {}).some((v: any) => typeof v === "string" && v.trim().length > 0) ||
+            Object.values(res.user_design.plans || {}).some((v: any) => typeof v === "string" && v.trim().length > 0) ||
+            Object.keys(res.user_design.customFiles || {}).length > 0)
         ) {
           if (Array.isArray(res.user_design.nodes)) setNodes(res.user_design.nodes);
           if (Array.isArray(res.user_design.edges)) setEdges(res.user_design.edges);
@@ -1949,16 +2309,44 @@ export function SystemDesignStudio({
 
       // Also persist to current saved project if one is selected
       if (currentProjectId) {
+        let updatedProj: StudioProjectItem | null = null;
         setSavedProjects((prev) => {
-          const next = prev.map((p) =>
-            p.id === currentProjectId
-              ? { ...p, updatedAt: new Date().toISOString(), design: designPayload, notes }
-              : p
-          );
+          const next = prev.map((p) => {
+            if (p.id !== currentProjectId) return p;
+            updatedProj = { ...p, updatedAt: new Date().toISOString(), design: designPayload, notes };
+            return updatedProj;
+          });
           try {
             localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
           } catch { }
           return next;
+        });
+        if (updatedProj && isPureStudio && user && !isLandingPage) {
+          void syncSystemDesignProjectToDb(updatedProj);
+        }
+      } else if (
+        isPureStudio &&
+        user &&
+        !isLandingPage &&
+        (nodes.length > 0 ||
+          edges.length > 0 ||
+          Boolean(seq) ||
+          Boolean(schema) ||
+          apis.length > 0 ||
+          Object.values(notes).some((v) => typeof v === "string" && v.trim().length > 0) ||
+          Object.values(sessionPlanFiles).some((v) => typeof v === "string" && v.trim().length > 0) ||
+          Object.keys(customFiles).length > 0)
+      ) {
+        void syncSystemDesignProjectToDb({
+          id: "sd_studio_default",
+          name: currentProjectName,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          design: designPayload,
+          notes,
+          githubRepoName: standaloneRepoMeta.githubRepoName,
+          githubRepoUrl: standaloneRepoMeta.githubRepoUrl,
+          githubBranch: standaloneRepoMeta.githubBranch,
         });
       }
 
@@ -2619,37 +3007,37 @@ export function SystemDesignStudio({
               <ArrowRight className="h-3 w-3" />
             </Link>
           )}
-          {!isPureStudio && (
+          {!isLandingPage && (
             <>
-              {userEnrollment?.github_repo_url && (
+              {activeRepoUrl && (
                 <a
-                  href={userEnrollment.github_repo_url}
+                  href={activeRepoUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hidden md:inline-flex items-center gap-1 rounded-md border border-border bg-accent/40 px-2 py-1 text-[11px] font-mono text-muted-foreground hover:text-foreground hover:bg-accent transition mr-1"
                   title="Open linked GitHub repository"
                 >
                   <Github className="h-3 w-3" />
-                  <span className="truncate max-w-[120px]">{userEnrollment.github_repo_name || "GitHub Repo"}</span>
+                  <span className="truncate max-w-[120px]">{activeRepoName || "GitHub Repo"}</span>
                   <ExternalLink className="h-2.5 w-2.5" />
                 </a>
               )}
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  if (!commitMessage) {
-                    setCommitMessage(`Update ${tabLabel(tab)} architecture for ${ticketData?.title || "system design"}`);
-                  }
-                  setIsCommitDialogOpen(true);
-                }}
+                onClick={() => setIsCommitDialogOpen(true)}
                 disabled={isCommitting}
                 className="h-7 text-xs border border-border inline-flex items-center gap-1 font-medium hover:bg-accent"
-                title="Commit and push system design to GitHub"
+                title={activeRepoUrl ? "Commit and push system design to GitHub" : "Create or link a GitHub repository and save your system design"}
               >
                 {isCommitting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Github className="h-3 w-3" />}
-                <span>{isCommitting ? "Committing…" : "Commit"}</span>
+                <span>{isCommitting ? "Pushing…" : activeRepoUrl ? "Commit & Push" : "Save to GitHub"}</span>
               </Button>
+            </>
+          )}
+
+          {!isPureStudio && (
+            <>
               <Button
                 size="sm"
                 onClick={handleRun}
@@ -2942,6 +3330,16 @@ export function SystemDesignStudio({
                         <span className="font-semibold">Explorer · System Design</span>
                         <div className="flex items-center gap-1">
                           <button
+                            title="New File"
+                            onClick={() => {
+                              setInlineTreeAction({ type: "new-file", folderPath: "" });
+                              setOpenExplorerFolders((o) => ({ ...o, [""]: true, ["__root__"]: true }));
+                            }}
+                            className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            <FilePlus className="h-3.5 w-3.5" />
+                          </button>
+                          <button
                             title="New Folder"
                             onClick={() => {
                               setInlineTreeAction({ type: "new-folder", folderPath: "" });
@@ -3074,12 +3472,26 @@ export function SystemDesignStudio({
                         </button>
                       </div>
                       <div className="p-3 border-b border-border/40 space-y-2">
+                        {activeRepoUrl ? (
+                          <a
+                            href={activeRepoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center justify-between gap-2 rounded-md border border-border bg-accent/40 px-2.5 py-1.5 text-[11px] font-mono text-foreground hover:bg-accent transition"
+                          >
+                            <span className="inline-flex items-center gap-1.5 truncate">
+                              <Github className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">{activeRepoName || activeRepoUrl}</span>
+                            </span>
+                            <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground" />
+                          </a>
+                        ) : null}
                         <button
-                          onClick={() => toast.success("All System Design changes staged and committed to git")}
+                          onClick={() => setIsCommitDialogOpen(true)}
                           className="w-full flex items-center justify-center gap-1.5 rounded-md bg-[#f7931e] py-1.5 text-xs font-medium text-white hover:bg-[#e5820f] transition-colors cursor-pointer"
                         >
-                          <Check className="h-3.5 w-3.5" />
-                          Commit System Design
+                          <Github className="h-3.5 w-3.5" />
+                          {activeRepoUrl ? "Commit & Push to GitHub" : "Connect & Push to GitHub"}
                         </button>
                       </div>
                       <div className="p-3 text-xs space-y-2 overflow-y-auto">
@@ -3578,161 +3990,76 @@ ${JSON.stringify(notes, null, 2)}
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* GitHub Commit Dialog */}
-      <Dialog open={isCommitDialogOpen} onOpenChange={setIsCommitDialogOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <div className="flex items-center gap-2.5">
-              <div className="grid h-8 w-8 place-items-center rounded-lg bg-primary/10 text-primary shrink-0">
-                <Github className="h-4 w-4" />
-              </div>
-              <div>
-                <DialogTitle className="text-base font-semibold">Commit System Design to GitHub</DialogTitle>
-                <DialogDescription className="text-xs">
-                  Your architecture diagrams, sequence flows, DBML schema, and REST APIs will be committed and pushed to GitHub.
-                </DialogDescription>
-              </div>
+      {/* GitHub Repository & Commit Dialog */}
+      <GitHubRepoModal
+        open={isCommitDialogOpen}
+        onOpenChange={setIsCommitDialogOpen}
+        title="Save System Design to GitHub"
+        subtitle="Create a new GitHub repository, link an existing one, or commit and push your architecture, sequence diagram, DBML schema, REST APIs, and plans."
+        user={user}
+        projectName={currentProjectName}
+        projectKey={currentProjectId || "sd_studio_default"}
+        repoUrl={activeRepoUrl}
+        repoName={activeRepoName}
+        branch={activeRepoBranch}
+        defaultCommitMessage={
+          !isPureStudio
+            ? `Update ${tabLabel(tab)} architecture for ${ticketData?.title || "system design"}`
+            : `Update ${tabLabel(tab)} architecture for ${currentProjectName}`
+        }
+        createEndpoint="/lab/system-designs/create-github-repo/"
+        linkEndpoint="/lab/system-designs/link-github-repo/"
+        extraEndpointPayload={
+          !isPureStudio
+            ? { lab_id: realLabId || slug, ticket_id: ticketId }
+            : { project_key: currentProjectId || "sd_studio_default", title: currentProjectName }
+        }
+        onRepoLinked={updateActiveProjectRepoMeta}
+        onCommitAndPush={handleCommitToGithub}
+        extraInfo={
+          <div className="rounded-lg border bg-accent/20 p-3 text-xs space-y-2">
+            <div className="font-medium text-muted-foreground text-[11px] uppercase tracking-wider">
+              Files generated & pushed
             </div>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2">
-            {/* GitHub Account Status */}
-            {!user?.github_username && !(user as any)?.github_connected ? (
-              <div className="rounded-xl border border-warning/40 bg-warning/5 p-3.5 text-xs">
-                <p className="font-semibold text-warning mb-1">GitHub Account Not Connected</p>
-                <p className="text-muted-foreground mb-3 leading-relaxed">
-                  You need to connect your GitHub account so Yuvro Labs can commit and push your system designs directly to your repository.
-                </p>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      if (typeof window !== "undefined") {
-                        sessionStorage.setItem("github_oauth_redirect", window.location.pathname + window.location.search);
-                      }
-                      const { yhubApiAuthUtil } = await import("@/utils/RestApiAuthUtil");
-                      const data = await yhubApiAuthUtil.get<{ authorization_url: string }>("/auth/github/connect/");
-                      if (data.authorization_url) window.location.href = data.authorization_url;
-                    } catch (e: any) {
-                      toast.error(e?.message || "Failed to initiate GitHub connection");
-                    }
-                  }}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#24292e] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#2c3137] transition"
-                >
-                  <Github className="h-3.5 w-3.5" /> Connect GitHub
-                </button>
+            <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+              <div className="flex items-center gap-1.5 text-foreground">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" />
+                <span className="truncate">high_level_design.json</span>
               </div>
-            ) : (
-              <div className="flex items-center justify-between rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-xs">
-                <div className="flex items-center gap-2 text-success font-medium">
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>Connected as @{user?.github_username || (user as any)?.username}</span>
+              <div className="flex items-center gap-1.5 text-foreground">
+                <span className="h-1.5 w-1.5 rounded-full bg-blue-500 shrink-0" />
+                <span className="truncate">sequence_diagram.mmd</span>
+              </div>
+              <div className="flex items-center gap-1.5 text-foreground">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                <span className="truncate">db_schema.dbml</span>
+              </div>
+              <div className="flex items-center gap-1.5 text-foreground">
+                <span className="h-1.5 w-1.5 rounded-full bg-purple-500 shrink-0" />
+                <span className="truncate">rest_api.json</span>
+              </div>
+              <div className="flex items-center gap-1.5 text-foreground">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-500 shrink-0" />
+                <span className="truncate">README.md</span>
+              </div>
+              {Object.keys(sessionPlanFiles).length + Object.keys(customFiles).length > 0 && (
+                <div className="flex items-center gap-1.5 text-foreground">
+                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-500 shrink-0" />
+                  <span className="truncate">
+                    {Object.keys(sessionPlanFiles).length + Object.keys(customFiles).length} plan/custom file(s)
+                  </span>
                 </div>
-                {userEnrollment?.github_repo_url && (
-                  <a
-                    href={userEnrollment.github_repo_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground hover:text-foreground underline"
-                  >
-                    <span>{userEnrollment.github_repo_name || "repo"}</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-              </div>
-            )}
-
-            {/* Commit Message Input */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Commit Message</label>
-              <div className="flex w-full items-center rounded-md border border-input bg-transparent px-3 py-1.5 text-xs shadow-xs focus-within:ring-1 focus-within:ring-ring">
-                <span className="text-muted-foreground font-mono mr-1 whitespace-nowrap">
-                  feat(S{sprintNo}-T{ticketNo}) :
-                </span>
-                <input
-                  type="text"
-                  placeholder="Design high-level architecture with Redis caching and DBML schema..."
-                  value={commitMessage}
-                  onChange={(e) => setCommitMessage(e.target.value)}
-                  className="flex-1 bg-transparent file:border-0 placeholder:text-muted-foreground focus-visible:outline-none"
-                  autoFocus
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      handleCommitSubmit();
-                    }
-                  }}
-                />
-              </div>
+              )}
             </div>
-
-            {/* Files checklist */}
-            <div className="rounded-lg border bg-accent/20 p-3 text-xs space-y-2">
-              <div className="font-medium text-muted-foreground text-[11px] uppercase tracking-wider">
-                Files generated & pushed
-              </div>
-              <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-                <div className="flex items-center gap-1.5 text-foreground">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" />
-                  <span className="truncate">high_level_design.json</span>
-                  <span className="text-muted-foreground text-[10px]">(HLD)</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-foreground">
-                  <span className="h-1.5 w-1.5 rounded-full bg-blue-500 shrink-0" />
-                  <span className="truncate">sequence_diagram.mmd</span>
-                  <span className="text-muted-foreground text-[10px]">(Flow)</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-foreground">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
-                  <span className="truncate">db_schema.dbml</span>
-                  <span className="text-muted-foreground text-[10px]">(DBML)</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-foreground">
-                  <span className="h-1.5 w-1.5 rounded-full bg-purple-500 shrink-0" />
-                  <span className="truncate">rest_api.json</span>
-                  <span className="text-muted-foreground text-[10px]">(REST)</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-foreground">
-                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500 shrink-0" />
-                  <span className="truncate">README.md</span>
-                  <span className="text-muted-foreground text-[10px]">(Docs)</span>
-                </div>
-              </div>
-              <div className="text-[10px] text-muted-foreground border-t pt-1.5 mt-1.5">
-                Archived under <code className="bg-muted px-1 py-0.5 rounded text-[10px]">designs/{ticketData?.ticket_slug || ticketId || "sd-spec"}/</code>
-              </div>
+            <div className="text-[10px] text-muted-foreground border-t pt-1.5 mt-1.5">
+              Archived under{" "}
+              <code className="bg-muted px-1 py-0.5 rounded text-[10px]">
+                designs/{ticketData?.ticket_slug || ticketId || currentProjectName || "sd-spec"}/
+              </code>
             </div>
           </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <button
-              type="button"
-              onClick={() => setIsCommitDialogOpen(false)}
-              className="inline-flex h-8 items-center justify-center rounded-md border border-input bg-background px-3 text-xs font-medium shadow-xs hover:bg-accent"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleCommitSubmit}
-              disabled={!commitMessage.trim() || isCommitting || (!user?.github_username && !(user as any)?.github_connected)}
-              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground shadow-xs hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
-            >
-              {isCommitting ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Committing...</span>
-                </>
-              ) : (
-                <>
-                  <Github className="h-3.5 w-3.5" />
-                  <span>Commit & Push</span>
-                </>
-              )}
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        }
+      />
 
       {/* Reset Progress Dialog */}
       <AlertDialog open={showResetProgressDialog} onOpenChange={setShowResetProgressDialog}>
@@ -3876,10 +4203,11 @@ ${JSON.stringify(notes, null, 2)}
                   <button
                     type="button"
                     onClick={handleCreateGitStudioProject}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
+                    disabled={isGitCloning}
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all disabled:opacity-50"
                   >
-                    <Github className="w-3.5 h-3.5" />
-                    <span>Initialize Git Project</span>
+                    {isGitCloning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Github className="w-3.5 h-3.5" />}
+                    <span>{isGitCloning ? "Cloning..." : "Clone & Open Project"}</span>
                   </button>
                 </div>
               </div>

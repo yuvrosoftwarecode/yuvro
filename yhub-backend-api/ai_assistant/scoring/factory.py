@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional, Type
 from .base import BaseLabEvaluator
 from .system_design import SystemDesignLabEvaluator
 from .practical import PracticalLabEvaluator
+from .vibe_coding import VibeCodingEvaluator
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,8 @@ class LabScoreEvaluatorFactory:
         "practical": PracticalLabEvaluator,
         "code": PracticalLabEvaluator,
         "programming": PracticalLabEvaluator,
+        "vibe_coding": VibeCodingEvaluator,
+        "vitarka_vibe": VibeCodingEvaluator,
     }
 
     @classmethod

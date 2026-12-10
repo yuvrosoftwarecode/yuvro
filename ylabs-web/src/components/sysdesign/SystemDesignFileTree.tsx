@@ -253,8 +253,30 @@ function TreeFolderNode({
                 <span className="truncate">{node.name}</span>
               </button>
 
-              {!isRoot && (
-                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                <button
+                  type="button"
+                  title="New File"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleNewFile();
+                  }}
+                  className="w-4 h-4 rounded flex items-center justify-center hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <FilePlus className="h-2.5 w-2.5" />
+                </button>
+                <button
+                  type="button"
+                  title="New Folder"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleNewFolder();
+                  }}
+                  className="w-4 h-4 rounded flex items-center justify-center hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <FolderPlus className="h-2.5 w-2.5" />
+                </button>
+                {!isRoot && (
                   <button
                     type="button"
                     title="Delete Folder"
@@ -266,11 +288,15 @@ function TreeFolderNode({
                   >
                     <Trash2 className="h-2.5 w-2.5" />
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent className="w-44">
+            <ContextMenuItem onSelect={handleNewFile}>
+              <FilePlus className="mr-2 h-3.5 w-3.5 text-[#f7931e]" />
+              New File
+            </ContextMenuItem>
             <ContextMenuItem onSelect={handleNewFolder}>
               <FolderPlus className="mr-2 h-3.5 w-3.5 text-[#f7931e]" />
               New Folder
@@ -338,8 +364,10 @@ function TreeFolderNode({
               />
             ))}
 
-          {node.children.map((child) =>
-            child.isFile ? (
+          {node.children
+            .filter((child) => !(child.isFile && child.name === ".gitkeep"))
+            .map((child) =>
+              child.isFile ? (
               <TreeFileNode
                 key={child.path}
                 node={child}
@@ -441,8 +469,15 @@ function TreeFileNode({
 
   const isJson = node.name.endsWith(".json");
   const isMmd = node.name.endsWith(".mmd");
-  const isDbml = node.name.endsWith(".dbml");
+  const isDbml = node.name.endsWith(".dbml") || node.name.endsWith(".sql");
   const isMd = node.name.endsWith(".md");
+  const isPy = node.name.endsWith(".py");
+  const isJsTs =
+    node.name.endsWith(".js") ||
+    node.name.endsWith(".jsx") ||
+    node.name.endsWith(".ts") ||
+    node.name.endsWith(".tsx");
+  const isWeb = node.name.endsWith(".html") || node.name.endsWith(".css");
 
   return (
     <ContextMenu>
@@ -467,6 +502,12 @@ function TreeFileNode({
                 ? "text-emerald-500"
                 : isMd
                 ? "text-purple-500"
+                : isPy
+                ? "text-sky-500"
+                : isJsTs
+                ? "text-yellow-500"
+                : isWeb
+                ? "text-orange-500"
                 : "text-muted-foreground"
             }`}
           />

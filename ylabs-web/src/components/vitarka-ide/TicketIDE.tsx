@@ -1,4 +1,5 @@
 import { SystemDesignBottomPanel } from "@/components/sysdesign/SystemDesignBottomPanel";
+import { SystemDesignFileTree, type InlineTreeAction } from "@/components/sysdesign/SystemDesignFileTree";
 import {
   createFileRoute,
   Link,
@@ -31,8 +32,9 @@ import { CustomTestCaseManager } from "@/components/CustomTestCaseManager";
 import { ExecutionOutputView } from "@/components/ExecutionOutputView";
 import { formatSourceCode } from "@/lib/codeFormatter";
 import { TopNav } from "@/components/TopNav";
-import useAIChat from "@/components/common/ai-buddy/useAIChat";
+import useAIChat, { type AIGatewayAfterResponsePayload } from "@/components/common/ai-buddy/useAIChat";
 import { parsePlanStructure, type PlanTask } from "@/components/common/ai-buddy/AIMentor";
+import type { VibeBehaviouralEventType } from "@/services/vibeEvaluationService";
 import { WalletBalanceBadge } from "@/components/credits/WalletBalanceBadge";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -51,10 +53,10 @@ import {
   CircleDot, Terminal as TerminalIcon, CheckCircle2, XCircle, Clock, Zap,
   MessageSquare, Lock, Unlock, RotateCcw, Copy, Share2, Flag, HelpCircle,
   Sparkles, Gauge, Wand2, Globe, Check, ArrowLeft, PanelLeftClose, PanelLeftOpen, BookOpen,
-  FilePlus, FolderPlus, Pencil, Trash2, X, FlaskConical, Key, Shield, Download,
+  FilePlus, FolderPlus, Trash2, X, FlaskConical, Key, Shield, Download,
   Mic, Paperclip, ChevronUp, Code, LayoutList, Loader2, History, CheckSquare,
   Columns3, PanelRight, PanelLeft, Square, Maximize2, Minimize2, Code2,
-  ListTodo,
+  ListTodo, Eye,
 } from "lucide-react";
 
 import CodeMirror from "@uiw/react-codemirror";
@@ -121,9 +123,20 @@ export function TicketIDE({
   isRecruiterPreview,
   evaluationId,
   onCodeChange,
+  onRefreshWorkspace,
+  onActiveFileChange,
+  onCommitToGithub,
+  onOpenGithubDialog,
   headerActions,
   newProjectButton,
   initialFiles,
+  subHeaderBanner,
+  onIdeEvent,
+  aiDisabled,
+  aiDisabledReason,
+  onBeforeAiSend,
+  onAfterAiResponse,
+  onPlantedAction,
 }: {
   slug: string;
   ticket: any;
@@ -132,9 +145,22 @@ export function TicketIDE({
   isRecruiterPreview?: boolean;
   evaluationId?: string;
   onCodeChange?: (files: Record<string, string>) => void;
+  onRefreshWorkspace?: () => Record<string, string> | void;
+  onActiveFileChange?: (filePath: string) => void;
+  onCommitToGithub?: (commitMessage: string, files: Record<string, string>) => Promise<boolean>;
+  onOpenGithubDialog?: () => void;
   headerActions?: React.ReactNode;
   newProjectButton?: React.ReactNode;
   initialFiles?: Record<string, string>;
+  subHeaderBanner?: React.ReactNode;
+  onIdeEvent?: (eventType: VibeBehaviouralEventType, metadata?: Record<string, any>) => void;
+  aiDisabled?: boolean;
+  aiDisabledReason?: string;
+  onBeforeAiSend?: (prompt: string, mode: string) => Promise<{ allowed: boolean; reason?: string }>;
+  onAfterAiResponse?: (
+    payload: AIGatewayAfterResponsePayload,
+  ) => Promise<{ injected_note?: string; planted_challenge_key?: string } | void>;
+  onPlantedAction?: (plantedChallengeKey: string, action: "accepted" | "rejected" | "questioned" | "fixed") => void;
 }) {
   const navigate = useNavigate();
   const isFromWeeklyTask =
@@ -422,20 +448,49 @@ export function TicketIDE({
     return Array.from(set);
   }, [fileList, files]);
 
+  const isPlaceholderOrHiddenTab = (p: string): boolean => {
+    if (!p) return true;
+    return p.endsWith("/.gitkeep") || p === ".gitkeep" || p.startsWith(".yuvro-developer/");
+  };
+
   const [activeFile, setActiveFile] = useState<FileName>(() => {
     if (initialFiles) {
-      const keys = Object.keys(initialFiles).filter(k => k !== "README.md");
+      if (defaultPrimaryFile && initialFiles[defaultPrimaryFile] !== undefined) {
+        return defaultPrimaryFile;
+      }
+      const keys = Object.keys(initialFiles).filter(
+        (k) => Boolean(k && k.trim()) && !isPlaceholderOrHiddenTab(k) && k !== "README.md"
+      );
       if (keys.length > 0) return keys[0];
+      const fallback = Object.keys(initialFiles).find(
+        (k) => Boolean(k && k.trim()) && !isPlaceholderOrHiddenTab(k)
+      );
+      if (fallback) return fallback;
     }
     return defaultPrimaryFile || (isReal && slug !== "knowledge" ? "" : initialFileList[0]);
   });
 
   const [openTabs, setOpenTabs] = useState<string[]>(() => {
-    if (initialFiles) return Object.keys(initialFiles).filter(k => Boolean(k && k.trim()));
+    if (initialFiles) {
+      const initialActive =
+        defaultPrimaryFile && initialFiles[defaultPrimaryFile] !== undefined
+          ? defaultPrimaryFile
+          : Object.keys(initialFiles).find(
+              (k) => Boolean(k && k.trim()) && !isPlaceholderOrHiddenTab(k) && k !== "README.md"
+            ) ||
+            Object.keys(initialFiles).find(
+              (k) => Boolean(k && k.trim()) && !isPlaceholderOrHiddenTab(k)
+            );
+      return initialActive ? [initialActive] : [];
+    }
     if (defaultPrimaryFile) return [defaultPrimaryFile];
     if (isReal && slug !== "knowledge") return [];
     return [...initialFileList];
   });
+
+  useEffect(() => {
+    onActiveFileChange?.(activeFile);
+  }, [activeFile, onActiveFileChange]);
 
   const [ticketStatus, setTicketStatus] = useState<Status>(() => {
     if (ticket.status === "done" || ticket.status === "in_review" || ticket.status === "backlog" || ticket.status === "in_progress") {
@@ -734,7 +789,57 @@ export function TicketIDE({
   const [quickSearchSelectedIndex, setQuickSearchSelectedIndex] = useState(0);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [planViewMode, setPlanViewMode] = useState<"markdown" | "ui">("markdown");
+  const [markdownViewMode, setMarkdownViewMode] = useState<"preview" | "raw">("preview");
+  const [activePlanFile, setActivePlanFile] = useState<string>(".yuvro-developer/plan/code/1_plan_initial.md");
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const isPlanMarkdownFile = useCallback((p: string): boolean => {
+    if (!p) return false;
+    return p.startsWith(".yuvro-developer/plan/") || (p.endsWith(".md") && p.toLowerCase().includes("plan"));
+  }, []);
+
+  const isGeneralMarkdownFile = useCallback(
+    (p: string): boolean => Boolean(p && p.endsWith(".md") && !isPlanMarkdownFile(p)),
+    [isPlanMarkdownFile]
+  );
+
+  useEffect(() => {
+    if (isPlanMarkdownFile(activeFile)) {
+      onIdeEvent?.("plan_viewed", { file: activeFile });
+    }
+  }, [activeFile, isPlanMarkdownFile, onIdeEvent]);
+
+  const codeEditEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emitDebouncedEditEvent = useCallback(
+    (targetFile: string) => {
+      if (!onIdeEvent) return;
+      if (codeEditEventTimerRef.current) clearTimeout(codeEditEventTimerRef.current);
+      codeEditEventTimerRef.current = setTimeout(() => {
+        if (isPlanMarkdownFile(targetFile)) {
+          onIdeEvent("plan_modified", { file: targetFile, source: "editor" });
+        } else {
+          onIdeEvent("code_modified", { file: targetFile, source: "editor" });
+        }
+      }, 2500);
+    },
+    [onIdeEvent, isPlanMarkdownFile],
+  );
+
+  const planFilesMap = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(files)) {
+      if (isPlanMarkdownFile(k) && k.endsWith(".md")) {
+        out[k] = v;
+      }
+    }
+    return out;
+  }, [files, isPlanMarkdownFile]);
+
+  const resolvedPlanFile = useMemo(() => {
+    if (activePlanFile && files[activePlanFile] !== undefined) return activePlanFile;
+    const keys = Object.keys(planFilesMap).sort((a, b) => b.localeCompare(a));
+    return keys[0] || ".yuvro-developer/plan/code/1_plan_initial.md";
+  }, [activePlanFile, files, planFilesMap]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -939,7 +1044,21 @@ export function TicketIDE({
   useEffect(() => {
     if (!isReal) {
       setFiles(starters);
-      setActiveFile(initialFileList[0]);
+      if (isVitarka) {
+        const target =
+          (defaultPrimaryFile && starters[defaultPrimaryFile] !== undefined
+            ? defaultPrimaryFile
+            : Object.keys(starters).find(
+                (k) => Boolean(k && k.trim()) && !isPlaceholderOrHiddenTab(k) && k !== "README.md"
+              ) ||
+              Object.keys(starters).find(
+                (k) => Boolean(k && k.trim()) && !isPlaceholderOrHiddenTab(k)
+              )) || "";
+        setActiveFile(target);
+        setOpenTabs(target ? [target] : []);
+      } else {
+        setActiveFile(initialFileList[0]);
+      }
     }
     setDirty({});
     setTestsRan(false);
@@ -1087,14 +1206,23 @@ export function TicketIDE({
   function createFile(path: string, contents = "") {
     const trimmed = path.trim().replace(/^\/+/, "");
     if (!trimmed) return;
+    const isGitkeep = trimmed.endsWith("/.gitkeep") || trimmed === ".gitkeep";
     if (files[trimmed] !== undefined) {
-      showToast("File already exists");
+      showToast(isGitkeep ? "Folder already exists" : "File already exists");
       return;
     }
     setFiles((f) => ({ ...f, [trimmed]: contents }));
-    setDirty((d) => ({ ...d, [trimmed]: true }));
-    setOpenTabs((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
-    setActiveFile(trimmed);
+    if (isGitkeep) {
+      const folderPath = trimmed.replace(/\/?\.gitkeep$/, "");
+      if (folderPath) {
+        setOpenFolders((o) => ({ ...o, [folderPath]: true }));
+        showToast(`Created folder: ${folderPath}`);
+      }
+    } else {
+      setDirty((d) => ({ ...d, [trimmed]: true }));
+      setOpenTabs((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+      setActiveFile(trimmed);
+    }
     if (isReal) {
       wsWriteFile(effectiveUserId, labId, sprintId, trimmed, contents, evaluationId)
         .then(() => loadedFiles.current.add(trimmed))
@@ -1110,16 +1238,19 @@ export function TicketIDE({
       return;
     }
     const content = files[oldPath] ?? "";
+    const isGitkeep = oldPath.endsWith("/.gitkeep") || oldPath === ".gitkeep";
     setFiles((f) => {
       const { [oldPath]: _, ...rest } = f;
       return { ...rest, [trimmed]: content };
     });
-    setDirty((d) => {
-      const { [oldPath]: was, ...rest } = d;
-      return { ...rest, [trimmed]: true };
-    });
-    setOpenTabs((tabs) => tabs.map((t) => (t === oldPath ? trimmed : t)));
-    if (activeFile === oldPath) setActiveFile(trimmed);
+    if (!isGitkeep) {
+      setDirty((d) => {
+        const { [oldPath]: _was, ...rest } = d;
+        return { ...rest, [trimmed]: true };
+      });
+      setOpenTabs((tabs) => tabs.map((t) => (t === oldPath ? trimmed : t)));
+      if (activeFile === oldPath) setActiveFile(trimmed);
+    }
     if (isReal) {
       wsWriteFile(effectiveUserId, labId, sprintId, trimmed, content, evaluationId)
         .then(() => deleteWorkspaceFile(effectiveUserId, labId, sprintId, oldPath, evaluationId))
@@ -1161,39 +1292,45 @@ export function TicketIDE({
   function deleteFolder(prefix: string) {
     const targets = Object.keys(files).filter((p) => p === prefix || p.startsWith(prefix + "/"));
     if (targets.length === 0) return;
+    const performDelete = () => {
+      setFiles((f) => {
+        const next = { ...f };
+        targets.forEach((p) => {
+          delete next[p];
+        });
+        return next;
+      });
+      setDirty((d) => {
+        const next = { ...d };
+        targets.forEach((p) => {
+          delete next[p];
+        });
+        return next;
+      });
+      setOpenTabs((tabs) => {
+        const next = tabs.filter((t) => !targets.includes(t));
+        if (targets.includes(activeFile)) {
+          setActiveFile(next.length > 0 ? next[next.length - 1] : "");
+        }
+        return next;
+      });
+      if (isReal) {
+        deleteWorkspaceFile(effectiveUserId, labId, sprintId, prefix, evaluationId)
+          .catch(() => showToast(`⚠ Could not delete folder ${prefix}`));
+      }
+    };
+    const visibleTargets = targets.filter((t) => !t.endsWith("/.gitkeep") && t !== ".gitkeep");
+    if (visibleTargets.length === 0) {
+      performDelete();
+      return;
+    }
     setConfirmDialog({
       isOpen: true,
       title: "Delete Folder",
-      description: `Are you sure you want to delete folder ${prefix}/ and ${targets.length} file(s)?`,
+      description: `Are you sure you want to delete folder ${prefix}/ and ${visibleTargets.length} file(s)?`,
       confirmLabel: "Delete",
       destructive: true,
-      onConfirm: () => {
-        setFiles((f) => {
-          const next = { ...f };
-          targets.forEach((p) => {
-            delete next[p];
-          });
-          return next;
-        });
-        setDirty((d) => {
-          const next = { ...d };
-          targets.forEach((p) => {
-            delete next[p];
-          });
-          return next;
-        });
-        setOpenTabs((tabs) => {
-          const next = tabs.filter((t) => !targets.includes(t));
-          if (targets.includes(activeFile)) {
-            setActiveFile(next.length > 0 ? next[next.length - 1] : "");
-          }
-          return next;
-        });
-        if (isReal) {
-          deleteWorkspaceFile(effectiveUserId, labId, sprintId, prefix, evaluationId)
-            .catch(() => showToast(`⚠ Could not delete folder ${prefix}`));
-        }
-      },
+      onConfirm: performDelete,
     });
   }
   const [output, setOutput] = useState<string>("");
@@ -1562,6 +1699,7 @@ export function TicketIDE({
     const file = activeFile;
 
     if (effectiveTestCommand) {
+      onIdeEvent?.("test_executed", { command: effectiveTestCommand });
       try {
         const { runTestCommand } = await import("@/services/workspaceService");
         const res = await runTestCommand(effectiveUserId, labId, sprintId, effectiveTestCommand, evaluationId);
@@ -1714,8 +1852,16 @@ export function TicketIDE({
             showToast(res.exit_code === 0 ? "Tests ran successfully" : "Execution completed with errors");
           }
         }
+        if (res.exit_code === 0) {
+          onIdeEvent?.("test_passed", { command: effectiveTestCommand, output_preview: outText.slice(0, 400) });
+        } else {
+          onIdeEvent?.("test_failed", { command: effectiveTestCommand, exit_code: res.exit_code, output_preview: outText.slice(0, 400) });
+          onIdeEvent?.("error_encountered", { source: "test_run", exit_code: res.exit_code, output_preview: outText.slice(0, 400) });
+        }
         setBottomTab("preview");
       } catch (err: any) {
+        onIdeEvent?.("test_failed", { command: effectiveTestCommand, error: err?.message });
+        onIdeEvent?.("error_encountered", { source: "test_run_exception", error: err?.message });
         setOutput(err.message || "Error executing tests");
         setExecutionOutput(err.message || "Error executing tests");
         showToast("Test execution failed");
@@ -2598,11 +2744,23 @@ export function TicketIDE({
     if (!commitMessage.trim()) return;
     setIsCommitting(true);
     try {
-      const formattedMessage = `feat(S${sprintNo}-T${ticketNo}) : ${commitMessage}`;
+      const formattedMessage = isVitarka
+        ? commitMessage.trim()
+        : `feat(S${sprintNo}-T${ticketNo}) : ${commitMessage}`;
       const gitName = user?.github_username || user?.username || "Student";
       const gitEmail = user?.github_username
         ? `${user.github_username}@users.noreply.github.com`
         : (user?.email || `${gitName}@users.noreply.github.com`);
+
+      if (onCommitToGithub) {
+        const ok = await onCommitToGithub(formattedMessage, files);
+        if (ok) {
+          setDirty({});
+          setIsCommitDialogOpen(false);
+          setCommitMessage("");
+        }
+        return;
+      }
 
       // 1. Try backend GitHub commit endpoint first (for all enrolled lab tickets)
       if (isReal && ticket.id) {
@@ -2828,6 +2986,7 @@ export function TicketIDE({
     }
     setFiles((f) => ({ ...f, [target]: v }));
     setDirty((d) => ({ ...d, [target]: true }));
+    emitDebouncedEditEvent(target);
   }
 
   const handleResetProgress = async () => {
@@ -3003,7 +3162,7 @@ export function TicketIDE({
             <Globe className="h-3 w-3" />
             Preview
           </button>
-          {(!isEvaluationMode || slug !== "knowledge") && (
+          {!isVitarka && (!isEvaluationMode || slug !== "knowledge") && (
             <button onClick={handleSubmit}
               disabled={submitting}
               className="inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
@@ -3095,6 +3254,8 @@ export function TicketIDE({
           </button>
         </div>
       </div>
+
+      {subHeaderBanner}
 
       {/* MAIN IDE */}
       <div className="flex flex-1 min-h-0">
@@ -3260,48 +3421,55 @@ export function TicketIDE({
               {activeSidebarView === "explorer" && (
                 <>
                   <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground">
-                    <span>Explorer</span>
+                    <span className="font-semibold">{isVitarka ? "Explorer · Vitarka IDE" : "Explorer"}</span>
                     <div className="flex items-center gap-1 normal-case">
+                      <button
+                        title="New File"
+                        onClick={() => {
+                          setInlineAction({ type: "new-file", folderPath: "" });
+                          setOpenFolders(o => ({ ...o, [""]: true, ["__root__"]: true }));
+                        }}
+                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        <FilePlus className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         title="New Folder"
                         onClick={() => {
                           setInlineAction({ type: "new-folder", folderPath: "" });
                           setOpenFolders(o => ({ ...o, [""]: true, ["__root__"]: true }));
                         }}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground"
+                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
                       >
                         <FolderPlus className="h-3.5 w-3.5" />
                       </button>
                       <button
                         title="Refresh Workspace"
-                        onClick={() => loadWorkspaceFiles(true)}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-1 cursor-pointer"
+                        onClick={() => {
+                          if (onRefreshWorkspace) {
+                            const refreshed = onRefreshWorkspace();
+                            if (refreshed && typeof refreshed === "object") {
+                              setFiles(refreshed);
+                            }
+                          } else {
+                            loadWorkspaceFiles(true);
+                          }
+                        }}
+                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-0.5 cursor-pointer"
                       >
-                        <svg
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                          <path d="M3 3v5h5" />
-                        </svg>
+                        <RotateCcw className="h-3.5 w-3.5" />
                       </button>
                       <button
                         title="Collapse Sidebar"
                         onClick={() => setActiveSidebarView(null)}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-1 cursor-pointer"
+                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-0.5 cursor-pointer"
                       >
                         <PanelLeftClose className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
                   <div className="flex-1 overflow-auto px-1 pb-2 min-h-0">
-                    <FileTree
+                    <SystemDesignFileTree
                       rootLabel={isVitarka ? (ticket.title || "Project") : isAlgo ? (ticket.title || "Project") : (kit.rootLabel || "Project")}
                       paths={fileList}
                       activeFile={activeFile}
@@ -3653,18 +3821,18 @@ export function TicketIDE({
                   </div>
                   <div className="p-3 border-b border-border/40 space-y-2">
                     <button
-                      onClick={() => setIsCommitDialogOpen(true)}
+                      onClick={() => (onOpenGithubDialog ? onOpenGithubDialog() : setIsCommitDialogOpen(true))}
                       className="w-full flex items-center justify-center gap-1.5 rounded-md bg-primary py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
                     >
                       <GitBranch className="h-3.5 w-3.5" />
-                      <span>Commit Changes</span>
+                      <span>{isVitarka ? "Push to GitHub" : "Commit Changes"}</span>
                     </button>
                     <div className="flex items-center justify-between text-[10px] text-muted-foreground px-1">
                       <span className="inline-flex items-center gap-1 text-emerald-500 font-medium">
                         <Check className="h-3 w-3" />
-                        Saved in Local Storage
+                        {isVitarka ? "Local + Cloud Sync" : "Saved in Local Storage"}
                       </span>
-                      <span>Unpushed</span>
+                      <span>{isVitarka ? "GitHub" : "Unpushed"}</span>
                     </div>
                   </div>
                   <div className="flex-1 overflow-auto p-2 space-y-1 min-h-0">
@@ -3939,6 +4107,25 @@ export function TicketIDE({
                   </ContextMenu>
                 ))}
                 <div className="ml-auto flex items-center gap-2 pr-3 text-[11px] text-muted-foreground whitespace-nowrap">
+                  {isGeneralMarkdownFile(activeFile) && (
+                    <button
+                      onClick={() => setMarkdownViewMode((m) => (m === "raw" ? "preview" : "raw"))}
+                      title={markdownViewMode === "raw" ? "Switch to Preview" : "Switch to Raw Editor"}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-border/60 hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                    >
+                      {markdownViewMode === "raw" ? (
+                        <>
+                          <Eye className="h-3 w-3 text-[#f7931e]" />
+                          <span>Preview</span>
+                        </>
+                      ) : (
+                        <>
+                          <Code2 className="h-3 w-3 text-[#f7931e]" />
+                          <span>Raw</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                   {isMultiLang && (
                     <button
                       onClick={() => setIsExamplesPanelOpen(true)}
@@ -3946,6 +4133,25 @@ export function TicketIDE({
                     >
                       <BookOpen className="h-3 w-3 text-primary" />
                       Examples
+                    </button>
+                  )}
+                  {isGeneralMarkdownFile(activeFile) && (
+                    <button
+                      onClick={() => setMarkdownViewMode((m) => (m === "raw" ? "preview" : "raw"))}
+                      title={markdownViewMode === "raw" ? "Switch to Preview" : "Switch to Raw Editor"}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-border/60 hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                    >
+                      {markdownViewMode === "raw" ? (
+                        <>
+                          <Eye className="h-3 w-3 text-[#f7931e]" />
+                          <span>Preview</span>
+                        </>
+                      ) : (
+                        <>
+                          <Code2 className="h-3 w-3 text-[#f7931e]" />
+                          <span>Raw</span>
+                        </>
+                      )}
                     </button>
                   )}
                   {isMultiLang && (
@@ -3975,7 +4181,7 @@ export function TicketIDE({
                     tablePath={activeFile.replace("schema:", "")}
                     dbSchemas={dbSchemas}
                   />
-                ) : (activeFile.endsWith(".md") || activeFile.includes("plan")) && planViewMode === "ui" ? (
+                ) : isPlanMarkdownFile(activeFile) && planViewMode === "ui" ? (
                   <PlanTasksPreviewPanel
                     content={code}
                     activeFile={activeFile}
@@ -4005,12 +4211,18 @@ export function TicketIDE({
                       }
                       if (updatedContent !== currentContent) {
                         updateCode(updatedContent);
-                        if (effectiveUserId) {
+                        if (isReal && effectiveUserId) {
                           wsWriteFile(effectiveUserId, labId, sprintId, activeFile, updatedContent, evaluationId).catch(console.error);
                         }
                       }
                     }}
                   />
+                ) : isGeneralMarkdownFile(activeFile) && markdownViewMode === "preview" ? (
+                  <div className="flex-1 min-h-0 overflow-auto p-6 prose prose-sm dark:prose-invert max-w-none leading-relaxed bg-card">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      {code || "(Empty markdown file)"}
+                    </ReactMarkdown>
+                  </div>
                 ) : (
                   <CodeEditor
                     code={code}
@@ -4081,9 +4293,7 @@ export function TicketIDE({
                 </div>
                 <div className={`flex-1 min-h-0 ${bottomTab === "terminal" ? "p-0 overflow-hidden flex flex-col" : "overflow-auto scrollbar-thin p-3 text-xs"}`}>
                   {bottomTab === "plan" && (() => {
-                    const codePlanPath = Object.keys(files).find(
-                      (p) => p.startsWith(".yuvro-developer/plan/") || (p.endsWith(".md") && p.includes("plan"))
-                    ) || ".yuvro-developer/plan/code/1_plan_initial.md";
+                    const codePlanPath = resolvedPlanFile;
                     const codePlanContent = files[codePlanPath] ?? "";
 
                     return (
@@ -4095,11 +4305,14 @@ export function TicketIDE({
                           notes={{}}
                           onNotesChange={() => {}}
                           planContent={codePlanContent}
+                          planFiles={planFilesMap}
+                          activePlanFile={codePlanPath}
+                          onSelectPlanFile={(path) => setActivePlanFile(path)}
                           showTabsInPlanOrder={true}
                           defaultSubTab="plan"
                           onPlanContentChange={(newContent) => {
                             setFiles((prev) => ({ ...prev, [codePlanPath]: newContent }));
-                            if (effectiveUserId) {
+                            if (isReal && effectiveUserId) {
                               wsWriteFile(effectiveUserId, labId, sprintId, codePlanPath, newContent, evaluationId).catch(console.error);
                             }
                           }}
@@ -4116,7 +4329,7 @@ export function TicketIDE({
                               (_, p1, mark, p3) => p1 + (mark.toLowerCase() === "x" ? " " : "x") + p3
                             );
                             setFiles((prev) => ({ ...prev, [codePlanPath]: updated }));
-                            if (effectiveUserId) {
+                            if (isReal && effectiveUserId) {
                               wsWriteFile(effectiveUserId, labId, sprintId, codePlanPath, updated, evaluationId).catch(console.error);
                             }
                           }}
@@ -4257,6 +4470,7 @@ export function TicketIDE({
                       chatTitle={`${labTitle} - Sprint ${sprintNo} - Ticket ${ticketNo}`}
                       persistenceKey={`ticket-${ticket.id}`}
                       planFolder=".yuvro-developer/plan/code"
+                      activePlanFile={resolvedPlanFile}
                       contextGetter={() => {
                         const fileEntries = Object.entries(files);
                         let codeStr = "";
@@ -4322,16 +4536,17 @@ export function TicketIDE({
                         if (targetFile === activeFile || !target) {
                           updateCode(code);
                         }
-                        if (targetFile && effectiveUserId) {
+                        if (targetFile && isReal && effectiveUserId) {
                           wsWriteFile(effectiveUserId, labId, sprintId, targetFile, code, evaluationId).catch(console.error);
                         }
+                        onIdeEvent?.("code_modified", { file: targetFile, source: "ai_apply" });
                         showToast(`Applied code to ${targetFile || "file"}`);
                       }}
                       onApplyFiles={(filesMap) => {
                         const filteredMap: Record<string, string> = {};
                         for (const [k, v] of Object.entries(filesMap)) {
                           // Never overwrite plan markdown files from review changes
-                          if (!k.includes(".yuvro-developer/plan/") && !k.endsWith(".md")) {
+                          if (!isPlanMarkdownFile(k)) {
                             filteredMap[k] = v;
                           }
                         }
@@ -4352,21 +4567,31 @@ export function TicketIDE({
                         }
 
                         Object.entries(filteredMap).forEach(([targetFile, code]) => {
-                          if (effectiveUserId) {
+                          if (isReal && effectiveUserId) {
                             wsWriteFile(effectiveUserId, labId, sprintId, targetFile, code, evaluationId).catch(console.error);
                           }
                         });
+                        onIdeEvent?.("code_modified", { files: targetKeys, source: "ai_apply_multi" });
                         showToast(`Applied changes to ${changedCount} files`);
                       }}
                       onSaveFile={(filePath, content) => {
                         setFiles((prev) => ({ ...prev, [filePath]: content }));
-                        if (effectiveUserId) {
+                        if (isPlanMarkdownFile(filePath)) {
+                          setActivePlanFile(filePath);
+                        }
+                        if (isReal && effectiveUserId) {
                           wsWriteFile(effectiveUserId, labId, sprintId, filePath, content, evaluationId).catch(console.error);
                         }
                       }}
                       onOpenBottomPanel={() => {
                         setBottomTab("plan");
+                        onIdeEvent?.("plan_viewed", { source: "bottom_panel" });
                       }}
+                      aiDisabled={aiDisabled}
+                      aiDisabledReason={aiDisabledReason}
+                      onBeforeAiSend={onBeforeAiSend}
+                      onAfterAiResponse={onAfterAiResponse}
+                      onPlantedAction={onPlantedAction}
                       onClose={() => setSidePanel(null)}
                     />}
                 </div>
@@ -6818,461 +7043,7 @@ function highlight(line: string): string {
 
 /* ---------- VS Code-like File Tree ---------- */
 
-type TreeNode = {
-  name: string;
-  path: string; // full path from root
-  isFile: boolean;
-  children: TreeNode[];
-};
 
-function buildTree(paths: readonly string[]): TreeNode {
-  const root: TreeNode = { name: "", path: "", isFile: false, children: [] };
-  for (const full of paths) {
-    if (!full || !full.trim()) continue;
-    if (full.startsWith("yuvro_scoring_rules") || full.includes("/yuvro_scoring_rules") || full.startsWith("__pycache__") || full.includes("/__pycache__")) continue;
-    const parts = full.split("/");
-    let cursor = root;
-    for (let i = 0; i < parts.length; i++) {
-      const seg = parts[i];
-      if (!seg) continue;
-      const isLast = i === parts.length - 1;
-      const segPath = parts.slice(0, i + 1).join("/");
-      let next = cursor.children.find((c) => c.name === seg && c.isFile === isLast);
-      if (!next) {
-        next = { name: seg, path: segPath, isFile: isLast, children: [] };
-        cursor.children.push(next);
-      }
-      cursor = next;
-    }
-  }
-  // sort: folders first, then alpha
-  const sort = (n: TreeNode) => {
-    n.children.sort((a, b) =>
-      a.isFile === b.isFile ? a.name.localeCompare(b.name) : a.isFile ? 1 : -1,
-    );
-    n.children.forEach(sort);
-  };
-  sort(root);
-  return root;
-}
-
-export type InlineTreeAction =
-  | { type: "new-file"; folderPath: string }
-  | { type: "new-folder"; folderPath: string }
-  | { type: "rename-file"; path: string; currentName: string }
-  | { type: "rename-folder"; path: string; currentName: string };
-
-function InlineInput({
-  initialValue = "",
-  placeholder = "",
-  icon,
-  onCommit,
-  onCancel,
-  paddingLeft,
-}: {
-  initialValue?: string;
-  placeholder?: string;
-  icon: React.ReactNode;
-  onCommit: (val: string) => void;
-  onCancel: () => void;
-  paddingLeft: number;
-}) {
-  const [val, setVal] = useState(initialValue);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.focus();
-      if (initialValue) {
-        const dot = initialValue.lastIndexOf(".");
-        if (dot > 0) {
-          inputRef.current.setSelectionRange(0, dot);
-        } else {
-          inputRef.current.select();
-        }
-      }
-    }
-  }, [initialValue]);
-
-  return (
-    <div
-      style={{ paddingLeft }}
-      className="flex items-center gap-1.5 py-0.5 pr-2 bg-accent/40 rounded my-0.5"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <span className="w-3" />
-      {icon}
-      <input
-        ref={inputRef}
-        type="text"
-        value={val}
-        placeholder={placeholder}
-        onChange={(e) => setVal(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            e.stopPropagation();
-            onCommit(val);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            onCancel();
-          }
-        }}
-        onBlur={() => {
-          onCommit(val);
-        }}
-        className="flex-1 bg-background border border-primary text-foreground text-xs px-1.5 py-0.5 rounded outline-none h-6 min-w-0"
-      />
-    </div>
-  );
-}
-
-type FileTreeProps = {
-  rootLabel: string;
-  paths: readonly string[];
-  activeFile: string;
-  dirty: Record<string, boolean>;
-  inlineAction: InlineTreeAction | null;
-  setInlineAction: (action: InlineTreeAction | null) => void;
-  onOpenFile: (path: string) => void;
-  onCreateFile: (path: string, contents?: string) => void;
-  onRenameFile: (oldPath: string, newPath: string) => void;
-  onDeleteFile: (path: string) => void;
-  onDeleteFolder: (prefix: string) => void;
-  onFormatFile?: (path: string) => void;
-  onCopyFilePath?: (path: string) => void;
-  isFolderOpen: (key: string) => boolean;
-  toggleFolder: (key: string) => void;
-};
-
-function FileTree(props: FileTreeProps) {
-  const tree = useMemo(() => buildTree(props.paths), [props.paths]);
-  return (
-    <div className="space-y-0.5">
-      <TreeFolderNode
-        node={{ ...tree, name: props.rootLabel, path: "" }}
-        depth={0}
-        isRoot
-        {...props}
-      />
-    </div>
-  );
-}
-
-function TreeFolderNode({
-  node,
-  depth,
-  isRoot,
-  activeFile,
-  dirty,
-  inlineAction,
-  setInlineAction,
-  onOpenFile,
-  onCreateFile,
-  onRenameFile,
-  onDeleteFile,
-  onDeleteFolder,
-  onFormatFile,
-  onCopyFilePath,
-  isFolderOpen,
-  toggleFolder,
-}: { node: TreeNode; depth: number; isRoot?: boolean } & Omit<
-  FileTreeProps,
-  "paths" | "rootLabel"
->) {
-  const key = node.path || "__root__";
-  const open = isFolderOpen(key);
-  const pad = { paddingLeft: depth * 10 + 4 };
-
-  const isRenamingThis = inlineAction?.type === "rename-folder" && inlineAction.path === node.path;
-  const isCreatingInside = inlineAction && (inlineAction.type === "new-file" || inlineAction.type === "new-folder") && inlineAction.folderPath === node.path;
-
-  const handleNewFile = () => {
-    if (!open) toggleFolder(key);
-    setInlineAction({ type: "new-file", folderPath: node.path });
-  };
-  const handleNewFolder = () => {
-    if (!open) toggleFolder(key);
-    setInlineAction({ type: "new-folder", folderPath: node.path });
-  };
-
-  return (
-    <div>
-      {isRenamingThis ? (
-        <InlineInput
-          initialValue={node.name}
-          icon={<FolderOpen className="h-3 w-3 shrink-0 text-info" />}
-          paddingLeft={depth * 10 + 4}
-          onCommit={(nextName) => {
-            const trimmed = nextName.trim().replace(/\/+$/, "");
-            if (trimmed && trimmed !== node.name) {
-              const parts = node.path.split("/");
-              parts[parts.length - 1] = trimmed;
-              const newPath = parts.join("/");
-              const prefix = node.path + "/";
-              const newPrefix = newPath + "/";
-              const affected = props_get_paths_under(node, prefix);
-              affected.forEach((p) => onRenameFile(p, p.replace(prefix, newPrefix)));
-            }
-            setInlineAction(null);
-          }}
-          onCancel={() => setInlineAction(null)}
-        />
-      ) : (
-        <ContextMenu>
-          <ContextMenuTrigger asChild>
-            <div
-              style={pad}
-              className="group flex w-full items-center justify-between rounded py-0.5 pr-1 text-left hover:bg-accent/60"
-            >
-              <button
-                onClick={() => toggleFolder(key)}
-                className="flex items-center gap-1 min-w-0 flex-1 text-left cursor-pointer"
-              >
-                {open ? (
-                  <ChevronDown className="h-3 w-3 shrink-0" />
-                ) : (
-                  <ChevronRight className="h-3 w-3 shrink-0" />
-                )}
-                {open ? (
-                  <FolderOpen className="h-3 w-3 shrink-0 text-info" />
-                ) : (
-                  <Folder className="h-3 w-3 shrink-0 text-info" />
-                )}
-                <span className="truncate">{node.name}</span>
-              </button>
-
-              {!isRoot && (
-                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button
-                    type="button"
-                    title="Delete Folder"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteFolder(node.path);
-                    }}
-                    className="w-4 h-4 rounded flex items-center justify-center hover:bg-red-500/10 text-muted-foreground hover:text-red-500 cursor-pointer"
-                  >
-                    <Trash2 className="h-2.5 w-2.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-          </ContextMenuTrigger>
-          <ContextMenuContent className="w-44">
-            <ContextMenuItem onSelect={handleNewFolder}>
-              <FolderPlus className="mr-2 h-3.5 w-3.5" />
-              New Folder
-            </ContextMenuItem>
-            {!isRoot && (
-              <>
-                <ContextMenuSeparator />
-                <ContextMenuItem
-                  onSelect={() => {
-                    setInlineAction({ type: "rename-folder", path: node.path, currentName: node.name });
-                  }}
-                >
-                  <Pencil className="mr-2 h-3.5 w-3.5" />
-                  Rename Folder
-                </ContextMenuItem>
-                <ContextMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onSelect={() => onDeleteFolder(node.path)}
-                >
-                  <Trash2 className="mr-2 h-3.5 w-3.5" />
-                  Delete Folder
-                </ContextMenuItem>
-              </>
-            )}
-          </ContextMenuContent>
-        </ContextMenu>
-      )}
-
-      {open && (
-        <div>
-          {isCreatingInside && (
-            inlineAction?.type === "new-file" ? (
-              <InlineInput
-                placeholder="filename.py"
-                icon={<FileCode2 className="h-3 w-3 shrink-0 text-muted-foreground" />}
-                paddingLeft={(depth + 1) * 10 + 4}
-                onCommit={(name) => {
-                  const trimmed = name.trim();
-                  if (trimmed) {
-                    const fullPath = node.path ? `${node.path}/${trimmed}` : trimmed;
-                    onCreateFile(fullPath);
-                  }
-                  setInlineAction(null);
-                }}
-                onCancel={() => setInlineAction(null)}
-              />
-            ) : (
-              <InlineInput
-                placeholder="folder-name"
-                icon={<Folder className="h-3 w-3 shrink-0 text-info" />}
-                paddingLeft={(depth + 1) * 10 + 4}
-                onCommit={(name) => {
-                  const trimmed = name.trim().replace(/\/+$/, "");
-                  if (trimmed) {
-                    const fullPath = node.path ? `${node.path}/${trimmed}` : trimmed;
-                    onCreateFile(`${fullPath}/.gitkeep`, "");
-                  }
-                  setInlineAction(null);
-                }}
-                onCancel={() => setInlineAction(null)}
-              />
-            )
-          )}
-
-          {node.children.map((child) =>
-            child.isFile ? (
-              <TreeFileNode
-                key={child.path}
-                node={child}
-                depth={depth + 1}
-                active={activeFile === child.path}
-                modified={dirty[child.path]}
-                inlineAction={inlineAction}
-                setInlineAction={setInlineAction}
-                onOpenFile={onOpenFile}
-                onRenameFile={onRenameFile}
-                onDeleteFile={onDeleteFile}
-                onFormatFile={onFormatFile}
-                onCopyFilePath={onCopyFilePath}
-              />
-            ) : (
-              <TreeFolderNode
-                key={child.path}
-                node={child}
-                depth={depth + 1}
-                activeFile={activeFile}
-                dirty={dirty}
-                inlineAction={inlineAction}
-                setInlineAction={setInlineAction}
-                onOpenFile={onOpenFile}
-                onCreateFile={onCreateFile}
-                onRenameFile={onRenameFile}
-                onDeleteFile={onDeleteFile}
-                onDeleteFolder={onDeleteFolder}
-                onFormatFile={onFormatFile}
-                onCopyFilePath={onCopyFilePath}
-                isFolderOpen={isFolderOpen}
-                toggleFolder={toggleFolder}
-              />
-            ),
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// helper: collect file paths under a folder node
-function props_get_paths_under(node: TreeNode, _prefix: string): string[] {
-  const out: string[] = [];
-  const walk = (n: TreeNode) => {
-    if (n.isFile) out.push(n.path);
-    else n.children.forEach(walk);
-  };
-  walk(node);
-  return out;
-}
-
-function TreeFileNode({
-  node,
-  depth,
-  active,
-  modified,
-  inlineAction,
-  setInlineAction,
-  onOpenFile,
-  onRenameFile,
-  onDeleteFile,
-  onFormatFile,
-  onCopyFilePath,
-}: {
-  node: TreeNode;
-  depth: number;
-  active: boolean;
-  modified?: boolean;
-  inlineAction: InlineTreeAction | null;
-  setInlineAction: (action: InlineTreeAction | null) => void;
-  onOpenFile: (path: string) => void;
-  onRenameFile: (oldPath: string, newPath: string) => void;
-  onDeleteFile: (path: string) => void;
-  onFormatFile?: (path: string) => void;
-  onCopyFilePath?: (path: string) => void;
-}) {
-  const pad = { paddingLeft: depth * 10 + 4 };
-  const isRenaming = inlineAction?.type === "rename-file" && inlineAction.path === node.path;
-
-  if (isRenaming) {
-    return (
-      <InlineInput
-        initialValue={node.name}
-        icon={<FileCode2 className="h-3 w-3 shrink-0 text-info" />}
-        paddingLeft={depth * 10 + 4}
-        onCommit={(nextName) => {
-          const trimmed = nextName.trim();
-          if (trimmed && trimmed !== node.name) {
-            const parts = node.path.split("/");
-            parts[parts.length - 1] = trimmed;
-            onRenameFile(node.path, parts.join("/"));
-          }
-          setInlineAction(null);
-        }}
-        onCancel={() => setInlineAction(null)}
-      />
-    );
-  }
-
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <button
-          onClick={() => onOpenFile(node.path)}
-          style={pad}
-          className={`flex w-full items-center gap-1.5 rounded py-0.5 pr-1 text-left ${active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60"
-            }`}
-        >
-          <span className="w-3" />
-          <FileCode2 className="h-3 w-3 shrink-0" />
-          <span className="flex-1 truncate">{node.name}</span>
-          {modified && <span className="h-1.5 w-1.5 rounded-full bg-warning" />}
-        </button>
-      </ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
-        <ContextMenuItem onSelect={() => onOpenFile(node.path)}>Open</ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem onSelect={() => onFormatFile?.(node.path)}>
-          <Wand2 className="mr-2 h-3.5 w-3.5 text-primary" />
-          Format
-        </ContextMenuItem>
-        <ContextMenuItem onSelect={() => onCopyFilePath?.(node.path)}>
-          <Copy className="mr-2 h-3.5 w-3.5" />
-          Copy File Path
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem
-          onSelect={() => {
-            setInlineAction({ type: "rename-file", path: node.path, currentName: node.name });
-          }}
-        >
-          <Pencil className="mr-2 h-3.5 w-3.5" />
-          Rename
-        </ContextMenuItem>
-        <ContextMenuItem
-          className="text-destructive focus:text-destructive"
-          onSelect={() => onDeleteFile(node.path)}
-        >
-          <Trash2 className="mr-2 h-3.5 w-3.5" />
-          Delete
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  );
-}
 
 /* ---------- SQL Mock DB Schema ---------- */
 

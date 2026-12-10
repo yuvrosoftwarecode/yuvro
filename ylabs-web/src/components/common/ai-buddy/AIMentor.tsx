@@ -28,8 +28,9 @@ import {
   Pencil,
   SlidersHorizontal,
   Key,
+  Lock,
 } from "lucide-react";
-import useAIChat from "@/components/common/ai-buddy/useAIChat";
+import useAIChat, { type AIGatewayAfterResponsePayload } from "@/components/common/ai-buddy/useAIChat";
 import { yhubApiAuthUtil } from "@/utils/RestApiAuthUtil";
 import { WalletBalanceBadge } from "@/components/credits/WalletBalanceBadge";
 import { BYOKModal } from "@/components/common/ai-buddy/BYOKModal";
@@ -350,6 +351,13 @@ export interface AIMentorProps {
   onDiscardChanges?: () => void;
   onRestoreCheckpoint?: (checkpointId: string) => void;
   disableDiffApply?: boolean;
+  aiDisabled?: boolean;
+  aiDisabledReason?: string;
+  onBeforeAiSend?: (prompt: string, mode: string) => Promise<{ allowed: boolean; reason?: string }>;
+  onAfterAiResponse?: (
+    payload: AIGatewayAfterResponsePayload,
+  ) => Promise<{ injected_note?: string; planted_challenge_key?: string } | void>;
+  onPlantedAction?: (plantedChallengeKey: string, action: "accepted" | "rejected" | "questioned" | "fixed") => void;
 }
 
 export function AIMentor({
@@ -383,6 +391,11 @@ export function AIMentor({
   activePlanFile: externalActivePlanFile,
   onOpenBottomPanel,
   disableDiffApply = false,
+  aiDisabled = false,
+  aiDisabledReason,
+  onBeforeAiSend,
+  onAfterAiResponse,
+  onPlantedAction,
 }: AIMentorProps) {
   const [mentorMode, setMentorMode] = useState<MentorMode>("ask");
 
@@ -809,6 +822,10 @@ export function AIMentor({
     selectedAgentId: selectedAgentIdForMode,
     defaultAgentSelector: pickDefaultAgentId,
     useByok: byokEnabled,
+    aiDisabled,
+    aiDisabledReason,
+    onBeforeSend: onBeforeAiSend,
+    onAfterResponse: onAfterAiResponse,
   });
 
   // Determine current active agent for the current mentor mode
@@ -1404,7 +1421,7 @@ export function AIMentor({
 
   const send = async (text?: string) => {
     const msg = text ?? input.trim();
-    if (!msg || isLoading) return;
+    if (!msg || isLoading || aiDisabled) return;
     lastPromptTextRef.current = msg;
     if (!text) setInput("");
     setTagMenuOpen(false);
@@ -1539,7 +1556,7 @@ export function AIMentor({
     );
   };
 
-  const renderMessage = (m: { id: string; message_type: string; content: string }, i: number) => {
+  const renderMessage = (m: { id: string; message_type: string; content: string; planted_challenge_key?: string }, i: number) => {
     const isUser = m.message_type === "user";
     const isStreaming = !!(activeStream && activeStream.id === m.id);
     const displayContent = isStreaming ? activeStream!.content : m.content;
@@ -1732,7 +1749,12 @@ export function AIMentor({
                           {onApplyCode && (
                             <button
                               type="button"
-                              onClick={() => handleApplyDiffOrCode(fileDiff.code, fileCardId, fileDiff.path)}
+                              onClick={() => {
+                                handleApplyDiffOrCode(fileDiff.code, fileCardId, fileDiff.path);
+                                if (m.planted_challenge_key && onPlantedAction) {
+                                  onPlantedAction(m.planted_challenge_key, "accepted");
+                                }
+                              }}
                               className={`px-2.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 transition-all shadow-xs cursor-pointer ${
                                 isApplied
                                   ? "bg-emerald-600 text-white"
@@ -1930,6 +1952,33 @@ export function AIMentor({
                     <RotateCcw size={10} />
                     <span>Retry</span>
                   </button>
+                </div>
+              )}
+              {m.planted_challenge_key && onPlantedAction && !isStreaming && (
+                <div className="mt-2.5 pt-2 border-t border-border/50 flex items-center justify-between gap-2 text-[10.5px]">
+                  <span className="text-muted-foreground">Review this suggestion:</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlantedAction(m.planted_challenge_key!, "questioned");
+                        setInput("Why is this approach recommended? Are there security or HTTP specification concerns?");
+                      }}
+                      className="px-2 py-0.5 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-medium cursor-pointer"
+                    >
+                      Question
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlantedAction(m.planted_challenge_key!, "rejected");
+                        toast.info("Marked suggestion as rejected — explain or ask for a safer alternative.");
+                      }}
+                      className="px-2 py-0.5 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-medium cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -2334,6 +2383,14 @@ export function AIMentor({
 
           {/* Input area */}
           <div className="px-3 pb-3 pt-2 border-t border-border shrink-0 space-y-2">
+            {aiDisabled && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-2">
+                <Lock size={13} className="shrink-0" />
+                <span className="leading-snug">
+                  {aiDisabledReason || "AI Assistance is disabled during Explain-Back Assessment."}
+                </span>
+              </div>
+            )}
             {/* Plan mode target file indicator & switcher */}
             {mentorMode === "plan" && (
               <div className="flex items-center justify-between text-[10.5px] px-1 text-muted-foreground">
@@ -2428,7 +2485,9 @@ export function AIMentor({
                 onChange={handleInputChange}
                 onKeyDown={handleInputKeyDown}
                 placeholder={
-                  mentorMode === "plan"
+                  aiDisabled
+                    ? "AI assistance is disabled during Explain-Back..."
+                    : mentorMode === "plan"
                     ? "Generate plan with minimal tasks... (type @ to tag files, Enter to send, Shift+Enter for newline)"
                     : mentorMode === "agent"
                       ? "Prompt agent to implement features... (type @ to tag files, Enter to send, Shift+Enter for newline)"
@@ -2438,8 +2497,8 @@ export function AIMentor({
                         ? "Ask Vitarka AI to create or refine scoring rules... (type @ to tag files, Enter to send, Shift+Enter for newline)"
                         : "Ask AI Mentor for hints or diffs... (type @ to tag files, Enter to send, Shift+Enter for newline)"
                 }
-                className="w-full pl-3 pr-22 py-2 text-[12px] bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#f7931e] focus:border-[#f7931e] text-foreground placeholder:text-muted-foreground/60 transition-all resize-none min-h-[38px] max-h-[120px] overflow-y-auto leading-relaxed"
-                disabled={isLoading}
+                className="w-full pl-3 pr-22 py-2 text-[12px] bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#f7931e] focus:border-[#f7931e] text-foreground placeholder:text-muted-foreground/60 transition-all resize-none min-h-[38px] max-h-[120px] overflow-y-auto leading-relaxed disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={isLoading || aiDisabled}
               />
               <div className="absolute right-1.5 flex items-center gap-1">
                 <button
@@ -2489,7 +2548,7 @@ export function AIMentor({
                   <button
                     type="button"
                     onClick={() => send()}
-                    disabled={!input.trim()}
+                    disabled={!input.trim() || aiDisabled}
                     className="p-1.5 rounded-lg bg-[#f7931e] text-white disabled:opacity-40 hover:bg-[#e5820f] active:bg-[#d6750d] transition-colors cursor-pointer shadow-xs"
                     title="Send message"
                   >

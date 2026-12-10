@@ -15,7 +15,9 @@ from .views import (
     LearnRecurringTaskEnrollmentViewSet,
     WeeklyTaskViewSet,
     WeeklyTaskEnrollmentViewSet,
+    VitarkaProjectViewSet,
 )
+from .vibe_views import VibeEvaluationViewSet
 
 router = DefaultRouter()
 router.register(r'labs', LabViewSet)
@@ -28,6 +30,8 @@ router.register(r'learn-recurring-tasks', LearnRecurringTaskViewSet, basename='l
 router.register(r'learn-recurring-task-enrollments', LearnRecurringTaskEnrollmentViewSet, basename='learn-recurring-task-enrollment')
 router.register(r'weekly-tasks', WeeklyTaskViewSet, basename='weekly-task')
 router.register(r'weekly-task-enrollments', WeeklyTaskEnrollmentViewSet, basename='weekly-task-enrollment')
+router.register(r'vitarka-projects', VitarkaProjectViewSet, basename='vitarka-project')
+router.register(r'vibe-evaluation', VibeEvaluationViewSet, basename='vibe-evaluation')
 
 urlpatterns = [
     path('stats/', student_stats_view, name='student-stats'),
