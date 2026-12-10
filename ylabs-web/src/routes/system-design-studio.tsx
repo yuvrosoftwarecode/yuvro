@@ -3,10 +3,10 @@ import { labs, tickets, type Status } from "@/lib/dummy";
 import { invalidateStudentStats } from "@/lib/studentStats";
 import { Button } from "@/components/ui/button";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import restApiAuthUtil from "@/utils/RestApiAuthUtil";
+import restApiAuthUtil, { yhubApiAuthUtil } from "@/utils/RestApiAuthUtil";
 import { toast } from "sonner";
 import {
   ArrowRight,
@@ -22,14 +22,22 @@ import {
   Lock,
   Github,
   FolderKanban,
+  FolderPlus,
   Trash2,
   Plus,
   Pencil,
   Eye,
   AlertTriangle,
+  Download,
+  FileCode2,
+  GitBranch,
+  Database,
+  FileText,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { GitHubRepoModal, type GitHubRepoMeta } from "@/components/common/GitHubRepoModal";
+import { BYOKModal } from "@/components/common/ai-buddy/BYOKModal";
+import { userKeysService, type UserAIKeyItem, BYOK_KEYS_UPDATED_EVENT } from "@/services/userKeysService";
 import {
   Dialog,
   DialogContent,
@@ -38,6 +46,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -64,7 +80,25 @@ import { DiagramBoard, HldPalette, type SDNode, type SDEdge, type Sel } from "@/
 import { useCreditWallet } from "@/context/CreditWalletContext";
 import { type PlanTask } from "@/components/common/ai-buddy/AIMentor";
 import { AdminShell } from "@/components/admin/AdminShell";
-import NewSystemDesignStudio, { type DesignView } from "@/features/system-design-studio/SystemDesignStudio";
+import NewSystemDesignStudio, {
+  type AISession,
+  type ChatMessage,
+  type DesignView,
+  type MentorHistoryItem,
+  type MentorMode,
+  type Plan,
+  type PlanStep,
+} from "@/features/system-design-studio/SystemDesignStudio";
+import {
+  buildSystemDesignContext,
+  createRealStudioApi,
+  loadPlanFromFiles,
+  runAIRequest,
+  type BackendAgent,
+  type BoardSnapshot,
+  type ChatHistorySession,
+  type ChatTranscriptMessage,
+} from "@/features/system-design-studio/studioApi";
 
 export const Route = createFileRoute("/system-design-studio")({
   head: () => ({ meta: [{ title: "System Design Studio · Yuvro Labs" }] }),
@@ -441,7 +475,7 @@ function ExamplesDialog({ tab, scenario, subject, onClose, onUseTab, onLoadAll }
 
 function Studio() {
   const { user } = useAuth();
-  const { wallet } = useCreditWallet();
+  const { wallet, refreshWallet } = useCreditWallet();
   const [solutionNotesMode, setSolutionNotesMode] = useState<"write" | "preview">("write");
   const isAdmin = user && (user.roles?.ylabs === "admin" || user.role === "admin");
 
@@ -612,7 +646,7 @@ export function SystemDesignStudio({
   const [realLabId, setRealLabId] = useState<string | null>(null);
 
   const { user } = useAuth();
-  const { wallet } = useCreditWallet();
+  const { wallet, refreshWallet } = useCreditWallet();
   const [solutionNotesMode, setSolutionNotesMode] = useState<"write" | "preview">("write");
   const isFromWeeklyTask =
     (typeof window !== "undefined" &&
@@ -1137,7 +1171,9 @@ export function SystemDesignStudio({
               const newKey = k.replace(/^\.yuvro-developer\/plan\/hld\b/, ".yuvro-developer/plan/high-level-design");
               migratedPlans[newKey] = v;
             }
-            setSessionPlanFiles((p) => ({ ...p, ...migratedPlans }));
+            setSessionPlanFiles(migratedPlans);
+            const remotePlan = loadPlanFromFiles(migratedPlans);
+            if (remotePlan && !planRef.current) setLoadedPlan(remotePlan);
           }
           if (d.customFiles && typeof d.customFiles === "object") {
             setCustomFiles(d.customFiles);
@@ -1437,23 +1473,18 @@ export function SystemDesignStudio({
     return (saved?.customFiles as Record<string, string>) || {};
   });
   const [sessionPlanFiles, setSessionPlanFiles] = useState<Record<string, string>>(() => {
-    const initialPlans: Record<string, string> = {
-      ".yuvro-developer/plan/high-level-design/1_plan_initial.md": "",
-      ".yuvro-developer/plan/sequence-diagram/1_plan_initial.md": "",
-      ".yuvro-developer/plan/db-schema/1_plan_initial.md": "",
-      ".yuvro-developer/plan/rest-api/1_plan_initial.md": "",
-    };
     if (saved?.plans && typeof saved.plans === "object") {
-      // Migrate legacy .yuvro-developer/plan/hld/... to .yuvro-developer/plan/high-level-design/... if present
       const migratedPlans: Record<string, string> = {};
       for (const [k, v] of Object.entries(saved.plans)) {
         const newKey = k.replace(/^\.yuvro-developer\/plan\/hld\b/, ".yuvro-developer/plan/high-level-design");
         migratedPlans[newKey] = v;
       }
-      return { ...initialPlans, ...migratedPlans };
+      return migratedPlans;
     }
-    return initialPlans;
+    return {};
   });
+  const [loadedPlan, setLoadedPlan] = useState<Plan | null>(() => loadPlanFromFiles(saved?.plans));
+  const planRef = useRef<Plan | null>(loadedPlan);
 
   // State for file viewer/editor in System Design Studio
   const [activeStudioFile, setActiveStudioFile] = useState<string | null>(null);
@@ -1580,7 +1611,7 @@ export function SystemDesignStudio({
     }
   };
 
-  const handleApplyMentorCode = (code: string, targetFile?: string) => {
+  const handleApplyMentorCode = (code: string, targetFile?: string): boolean => {
     let file = targetFile || activeDesignFile;
     const cleanCode = code.trim();
 
@@ -1638,12 +1669,15 @@ export function SystemDesignStudio({
             return { id, from, to, label };
           });
 
+          designRef.current = { ...designRef.current, nodes: normalizedNodes, edges: normalizedEdges };
           setNodes(normalizedNodes);
           setEdges(normalizedEdges);
           setTab("hld");
           toast.success(`Applied HLD Architecture (${normalizedNodes.length} nodes, ${normalizedEdges.length} connections)`);
+          return true;
         } else {
           toast.warning("No nodes or edges found in HLD response");
+          return false;
         }
       } else if (
         file.endsWith("sequence_diagram.mmd") ||
@@ -1656,9 +1690,11 @@ export function SystemDesignStudio({
         if (seqText.startsWith("```")) {
           seqText = seqText.replace(/^```[a-zA-Z0-9_-]*\n?/, "").replace(/\n?```$/, "").trim();
         }
+        designRef.current = { ...designRef.current, seq: seqText };
         setSeq(seqText);
         setTab("sequence");
         toast.success("Applied Sequence Diagram changes");
+        return Boolean(seqText);
       } else if (
         file.endsWith("db_schema.dbml") ||
         file.endsWith("schema.dbml") ||
@@ -1670,9 +1706,11 @@ export function SystemDesignStudio({
         if (dbmlText.startsWith("```")) {
           dbmlText = dbmlText.replace(/^```[a-zA-Z0-9_-]*\n?/, "").replace(/\n?```$/, "").trim();
         }
+        designRef.current = { ...designRef.current, schema: dbmlText };
         setSchema(dbmlText);
         setTab("schema");
         toast.success("Applied DBML Schema changes");
+        return Boolean(dbmlText);
       } else if (
         file.endsWith("rest_api.json") ||
         file.endsWith("apis.json") ||
@@ -1698,24 +1736,30 @@ export function SystemDesignStudio({
             response: typeof item.response === "object" ? JSON.stringify(item.response, null, 2) : (item.response ? String(item.response) : ""),
           }));
 
+          designRef.current = { ...designRef.current, apis: normalizedApis };
           setApis(normalizedApis);
           setTab("api");
           toast.success(`Applied REST API changes (${normalizedApis.length} endpoints)`);
+          return true;
         } else {
           toast.warning("No REST API endpoints found in response");
+          return false;
         }
       } else if (file.includes("plan") || file.endsWith(".md")) {
         setPlanContent(cleanCode);
         setSessionPlanFiles((prev) => ({ ...prev, [file]: cleanCode }));
         toast.success("Updated System Design Plan");
+        return false;
       } else {
         // Save to custom files
         setCustomFiles((prev) => ({ ...prev, [file]: cleanCode }));
         toast.info("Saved file " + file);
+        return false;
       }
     } catch (e: any) {
       console.error("Failed to parse and apply changes:", e, "Code was:", cleanCode);
       toast.error("Failed to parse and apply changes: " + e.message);
+      return false;
     }
   };
 
@@ -2220,7 +2264,9 @@ export function SystemDesignStudio({
               const newKey = k.replace(/^\.yuvro-developer\/plan\/hld\b/, ".yuvro-developer/plan/high-level-design");
               migratedPlans[newKey] = v;
             }
-            setSessionPlanFiles((prev) => ({ ...prev, ...migratedPlans }));
+            setSessionPlanFiles(migratedPlans);
+            const remotePlan = loadPlanFromFiles(migratedPlans);
+            if (remotePlan && !planRef.current) setLoadedPlan(remotePlan);
           }
           if (res.user_design.customFiles && typeof res.user_design.customFiles === "object") {
             setCustomFiles((prev) => ({ ...prev, ...res.user_design.customFiles }));
@@ -2611,6 +2657,9 @@ export function SystemDesignStudio({
       } catch { }
       setElapsed(0);
       apply(EMPTY);
+      setSessionPlanFiles({});
+      setLoadedPlan(null);
+      planRef.current = null;
       setTicketStatus("backlog");
       setEvaluation(null);
       setIsDrawerOpen(false);
@@ -2969,6 +3018,395 @@ export function SystemDesignStudio({
       ? Math.round(evaluation.score)
       : 0;
 
+  // Live refs for StudioApi so board checks and persistence always inspect real state
+  const designRef = useRef<BoardSnapshot>({ nodes, edges, seq, schema, apis, notes });
+  designRef.current = { nodes, edges, seq, schema, apis, notes };
+  const activeTabRef = useRef<DesignView>(tab);
+  activeTabRef.current = tab;
+  const planPromptRef = useRef<string | null>(null);
+
+  // Real AI agents (models), BYOK state, and chat history
+  const [agents, setAgents] = useState<BackendAgent[]>([]);
+  const [selectedModelName, setSelectedModelName] = useState<string>("DeepSeek Flash");
+  const [byokKeys, setByokKeys] = useState<UserAIKeyItem[]>([]);
+  const [byokEnabled, setByokEnabled] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("ai-mentor-byok-enabled") === "true";
+    }
+    return false;
+  });
+  const [isBYOKModalOpen, setIsBYOKModalOpen] = useState(false);
+  const [historyItems, setHistoryItems] = useState<MentorHistoryItem[]>([]);
+  const chatSessionIdsRef = useRef<Partial<Record<MentorMode, string | null>>>({});
+
+  // Session viewer state
+  const [sessionViewer, setSessionViewer] = useState<{
+    open: boolean;
+    session: AISession | null;
+    step: PlanStep | null;
+    loading: boolean;
+    title: string;
+    messages: ChatTranscriptMessage[];
+  }>({ open: false, session: null, step: null, loading: false, title: "", messages: [] });
+
+  useEffect(() => {
+    if (!user) return;
+    yhubApiAuthUtil
+      .get<BackendAgent[]>("/agents/")
+      .then((list) => {
+        if (!Array.isArray(list) || list.length === 0) return;
+        setAgents(list);
+        const preferred =
+          list.find((a) => a.provider === "deepseek" && (a.model_name === "deepseek-chat" || a.model_name === "deepseek-flash")) ||
+          list.find((a) => a.provider === "deepseek") ||
+          list[0];
+        if (preferred?.name) setSelectedModelName(preferred.name);
+      })
+      .catch(() => { });
+  }, [user]);
+
+  const fetchByokKeys = useCallback(async () => {
+    if (!user) return;
+    const list = await userKeysService.getKeys();
+    setByokKeys(list);
+  }, [user]);
+
+  useEffect(() => {
+    void fetchByokKeys();
+    const handler = () => void fetchByokKeys();
+    window.addEventListener(BYOK_KEYS_UPDATED_EVENT, handler);
+    return () => window.removeEventListener(BYOK_KEYS_UPDATED_EVENT, handler);
+  }, [fetchByokKeys]);
+
+  const activeAgent = useMemo<BackendAgent | null>(() => {
+    return agents.find((a) => a.name === selectedModelName) || agents[0] || null;
+  }, [agents, selectedModelName]);
+
+  const activeAgentRef = useRef<BackendAgent | null>(activeAgent);
+  activeAgentRef.current = activeAgent;
+  const byokEnabledRef = useRef<boolean>(byokEnabled);
+  byokEnabledRef.current = byokEnabled;
+
+  const handleByokToggle = () => {
+    const next = !byokEnabled;
+    setByokEnabled(next);
+    try {
+      localStorage.setItem("ai-mentor-byok-enabled", String(next));
+    } catch { }
+    if (next) {
+      setIsBYOKModalOpen(true);
+    }
+  };
+
+  const applyAgentResponseBlocks = useCallback(
+    (raw: string, targetView: DesignView): boolean => {
+      const blocks: Array<{ fileHint?: string; code: string }> = [];
+      const fenceRe = /```([a-zA-Z0-9_-]*)(?:[^\n]*?(?:file|path)=["']?([^"'\s]+)["']?)?[^\n]*\n([\s\S]*?)```/gi;
+      let match: RegExpExecArray | null;
+      while ((match = fenceRe.exec(raw)) !== null) {
+        blocks.push({ fileHint: match[2] || match[1], code: match[3].trim() });
+      }
+      if (blocks.length === 0) {
+        const fallbackFile =
+          targetView === "hld"
+            ? "high_level_design.json"
+            : targetView === "schema"
+              ? "db_schema.dbml"
+              : targetView === "sequence"
+                ? "sequence_diagram.mmd"
+                : "rest_api.json";
+        if (raw.includes('"nodes"') || raw.includes("Table ") || raw.includes("sequenceDiagram") || raw.includes('"path"')) {
+          return handleApplyMentorCode(raw, fallbackFile);
+        }
+        return false;
+      }
+      let anyApplied = false;
+      for (const blk of blocks) {
+        const fileTarget =
+          blk.fileHint && blk.fileHint.includes(".")
+            ? blk.fileHint
+            : blk.fileHint === "mermaid" || blk.code.includes("sequenceDiagram")
+              ? "sequence_diagram.mmd"
+              : blk.fileHint === "dbml" || blk.code.includes("Table ")
+                ? "db_schema.dbml"
+                : blk.code.includes('"nodes"')
+                  ? "high_level_design.json"
+                  : blk.code.includes('"path"')
+                    ? "rest_api.json"
+                    : undefined;
+        if (fileTarget && handleApplyMentorCode(blk.code, fileTarget)) {
+          anyApplied = true;
+        }
+      }
+      return anyApplied;
+    },
+    [activeDesignFile, tab]
+  );
+
+  const persistPlanFiles = useCallback(
+    async (plan: Plan | null, files: Record<string, string>) => {
+      planRef.current = plan;
+      setSessionPlanFiles(files);
+      const board = designRef.current;
+      const designPayload = { ...board, plans: files, customFiles };
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(designPayload));
+      } catch { }
+
+      if (ticketId && !isLandingPage) {
+        await restApiAuthUtil
+          .post(`/lab/tickets/${ticketId}/system-design/`, {
+            ...designPayload,
+            is_submitted: false,
+          })
+          .catch(() => { });
+      } else if (isPureStudio && user && !isLandingPage) {
+        await syncSystemDesignProjectToDb({
+          id: currentProjectId || "sd_studio_default",
+          name: currentProjectName,
+          createdAt: activeSavedProject?.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          design: designPayload,
+          notes: board.notes,
+          githubRepoName: activeRepoName,
+          githubRepoUrl: activeRepoUrl,
+          githubBranch: activeRepoBranch,
+        });
+      }
+    },
+    [storageKey, ticketId, isLandingPage, isPureStudio, user, currentProjectId, currentProjectName, activeSavedProject, activeRepoName, activeRepoUrl, activeRepoBranch, customFiles]
+  );
+
+  const studioApi = useMemo(
+    () =>
+      createRealStudioApi({
+        problemName: realProblemName,
+        getBoard: () => designRef.current,
+        getPlan: () => planRef.current,
+        getActiveTab: () => activeTabRef.current,
+        getSelectedAgent: () => activeAgentRef.current,
+        getByokEnabled: () => byokEnabledRef.current,
+        getPlanPromptHint: () => planPromptRef.current,
+        applyAgentResponse: applyAgentResponseBlocks,
+        persistPlanFiles,
+      }),
+    [realProblemName, applyAgentResponseBlocks, persistPlanFiles]
+  );
+
+  const handleMentorSend = async (
+    text: string,
+    activeMode: MentorMode,
+    modelName: string,
+    useByokFlag: boolean,
+    onToken: (accumulated: string) => void
+  ): Promise<string> => {
+    const agent = agents.find((a) => a.name === modelName) || activeAgentRef.current;
+    const backendMode = activeMode === "fix" ? "bugfix" : activeMode;
+    const context = buildSystemDesignContext(realProblemName, tab, designRef.current);
+    const res = await runAIRequest({
+      prompt: text,
+      pageContent: `${context}\n\n[MODE: ${activeMode.toUpperCase()}]`,
+      mode: backendMode,
+      title: `${realProblemName} · ${activeMode}`,
+      agent,
+      byok: useByokFlag,
+      sessionId: chatSessionIdsRef.current[activeMode] || null,
+      onToken,
+    });
+    if (res.sessionId) {
+      chatSessionIdsRef.current[activeMode] = res.sessionId;
+    }
+    if (activeMode === "agent" || activeMode === "fix") {
+      applyAgentResponseBlocks(res.content, tab);
+    }
+    if (!useByokFlag) {
+      void refreshWallet(false);
+    }
+    return res.content;
+  };
+
+  const handleLoadChatHistory = async (activeMode: MentorMode) => {
+    if (!user) return;
+    const backendMode = activeMode === "fix" ? "bugfix" : activeMode;
+    try {
+      const list = await yhubApiAuthUtil.get<ChatHistorySession[]>(
+        `/sessions/?mode=${encodeURIComponent(backendMode)}`
+      );
+      if (Array.isArray(list)) {
+        setHistoryItems(
+          list.map((s) => ({
+            id: s.id,
+            title: s.title || "Chat session",
+            createdAt: s.created_at,
+            mode: s.metadata?.mode || s.extra_params?.mode || s.mode || activeMode,
+            messageCount: s.message_count,
+          }))
+        );
+      }
+    } catch { }
+  };
+
+  const handleSelectChatHistory = async (sessionId: string, activeMode: MentorMode): Promise<ChatMessage[]> => {
+    chatSessionIdsRef.current[activeMode] = sessionId;
+    const data = await yhubApiAuthUtil.get<{ id: string; messages: ChatTranscriptMessage[] }>(
+      `/sessions/${sessionId}/`
+    );
+    return (data?.messages || []).map((m) => ({
+      id: m.id,
+      role: m.message_type === "user" ? "user" : "mentor",
+      text: m.content,
+    }));
+  };
+
+  const handleOpenStepSession = async (session: AISession, step: PlanStep) => {
+    setSessionViewer({
+      open: true,
+      session,
+      step,
+      loading: !session.id.startsWith("local-") && session.id.length > 8,
+      title: `Step ${step.number}: ${step.title}`,
+      messages: [],
+    });
+    if (!session.id.startsWith("local-") && session.id.length > 8 && user) {
+      try {
+        const data = await yhubApiAuthUtil.get<{ title?: string; messages?: ChatTranscriptMessage[] }>(
+          `/sessions/${session.id}/`
+        );
+        setSessionViewer((prev) => ({
+          ...prev,
+          loading: false,
+          title: data?.title || prev.title,
+          messages: Array.isArray(data?.messages) ? data.messages : [],
+        }));
+      } catch {
+        setSessionViewer((prev) => ({ ...prev, loading: false }));
+      }
+    } else {
+      setSessionViewer((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  const fileMenuNode = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-transparent px-3 text-[13px] font-medium text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+        >
+          File ▾
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-56">
+        <DropdownMenuItem
+          onClick={() => {
+            setProjectModalTab("new");
+            setNewProjectName("");
+            setProjectError("");
+            setIsProjectModalOpen(true);
+          }}
+          className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
+        >
+          <FolderPlus className="w-3.5 h-3.5 text-[#5E7DD5]" />
+          <div className="flex flex-col">
+            <span className="font-medium">New Project</span>
+            <span className="text-[10px] text-muted-foreground">Blank architecture design</span>
+          </div>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            setProjectModalTab("git");
+            setGitStudioRepoUrl("");
+            setProjectError("");
+            setIsProjectModalOpen(true);
+          }}
+          className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
+        >
+          <Github className="w-3.5 h-3.5 text-[#5E7DD5]" />
+          <div className="flex flex-col">
+            <span className="font-medium">New Git Project</span>
+            <span className="text-[10px] text-muted-foreground">Clone or link GitHub architecture</span>
+          </div>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            setProjectModalTab("existing");
+            setIsProjectModalOpen(true);
+          }}
+          className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
+        >
+          <FolderKanban className="w-3.5 h-3.5 text-muted-foreground" />
+          <div className="flex items-center justify-between flex-1">
+            <span>Existing Projects</span>
+            {savedProjects.length > 0 && (
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground">
+                {savedProjects.length}
+              </span>
+            )}
+          </div>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={() => setShowResetProgressDialog(true)}
+          className="cursor-pointer text-xs flex items-center gap-2 py-1.5 text-destructive focus:text-destructive"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Reset Progress</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const exportMenuNode = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+        >
+          Export ▾
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuLabel className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+          Export Options
+        </DropdownMenuLabel>
+        <DropdownMenuItem onClick={exportAll4} className="cursor-pointer flex flex-col items-start py-2">
+          <span className="font-semibold text-xs flex items-center gap-1.5 text-foreground">
+            <Boxes className="h-3.5 w-3.5 text-[#5E7DD5]" />
+            Export All 4 Tabs at Once
+          </span>
+          <span className="text-[11px] text-muted-foreground mt-0.5">
+            Downloads complete JSON with HLD, Sequence, DBML Schema & REST APIs
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={exportCurrentTab} className="cursor-pointer flex flex-col items-start py-2">
+          <span className="font-medium text-xs flex items-center gap-1.5 text-foreground">
+            <FileCode2 className="h-3.5 w-3.5 text-[#5E7DD5]" />
+            Export Active Tab Only ({tabLabel(tab)})
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={exportHld} className="text-xs cursor-pointer py-1.5">
+          <Boxes className="h-3.5 w-3.5 mr-2 text-[#5E7DD5]" />
+          Export HLD Architecture (.json)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={exportSequence} className="text-xs cursor-pointer py-1.5">
+          <GitBranch className="h-3.5 w-3.5 mr-2 text-[#5E7DD5]" />
+          Export Sequence Diagram (.mmd)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={exportSchema} className="text-xs cursor-pointer py-1.5">
+          <Database className="h-3.5 w-3.5 mr-2 text-[#5E7DD5]" />
+          Export DB Schema (.dbml)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={exportApis} className="text-xs cursor-pointer py-1.5">
+          <FileText className="h-3.5 w-3.5 mr-2 text-[#5E7DD5]" />
+          Export REST APIs (.json)
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return (
     <div className={isLandingPage ? "h-full w-full" : "h-screen w-full"}>
       <NewSystemDesignStudio
@@ -2977,6 +3415,8 @@ export function SystemDesignStudio({
         componentPalette={componentPaletteNode}
         renderCanvas={renderCanvas}
         solutionEditor={solutionEditorNode}
+        initialPlan={loadedPlan}
+        api={studioApi}
         status={{
           activeFile: activeDesignFile,
           activeTabLabel: tabLabel(tab),
@@ -2987,10 +3427,116 @@ export function SystemDesignStudio({
           aiCredits: wallet?.total_available ?? 0,
         }}
         score={realScore}
+        onScoreClick={() => setIsDrawerOpen(true)}
         problem={{ id: realProblemId, name: realProblemName }}
         onExit={handleExitStudio}
         onTabChange={(nextTab) => setTab(nextTab)}
+        onPlanChange={(p) => {
+          planRef.current = p;
+        }}
+        onPlanPromptChange={(promptText) => {
+          planPromptRef.current = promptText;
+        }}
+        onMentorSend={handleMentorSend}
+        onNewChat={(activeMode) => {
+          chatSessionIdsRef.current[activeMode] = null;
+        }}
+        historyItems={historyItems}
+        onLoadHistory={handleLoadChatHistory}
+        onSelectHistory={handleSelectChatHistory}
+        onViewSession={handleOpenStepSession}
+        models={agents.length ? agents.map((a) => a.name) : undefined}
+        model={selectedModelName}
+        onModelChange={setSelectedModelName}
+        byokOn={byokEnabled}
+        onByokToggle={handleByokToggle}
+        fileMenuSlot={fileMenuNode}
+        exportMenuSlot={exportMenuNode}
+        onCommit={() => setIsCommitDialogOpen(true)}
+        committing={isCommitting}
+        onRun={handleRun}
+        running={running}
+        onSubmit={handleSubmit}
+        submitting={submitting}
+        onStatusNotice={(msg, kind) => {
+          if (kind === "error") toast.error(msg);
+          else toast.info(msg);
+        }}
       />
+
+      {/* BYOK API-Key Settings Modal */}
+      <BYOKModal
+        isOpen={isBYOKModalOpen}
+        onClose={() => setIsBYOKModalOpen(false)}
+        agents={agents}
+        initialProvider={activeAgent?.provider ?? null}
+        onKeysChanged={() => void fetchByokKeys()}
+      />
+
+      {/* Session Viewer Modal */}
+      <Dialog
+        open={sessionViewer.open}
+        onOpenChange={(open) => setSessionViewer((prev) => ({ ...prev, open }))}
+      >
+        <DialogContent className="max-w-2xl max-h-[80vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-semibold">
+              {sessionViewer.title || "AI Session Details"}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {sessionViewer.session
+                ? `${sessionViewer.session.type} · ${sessionViewer.session.time} · ${sessionViewer.session.durationSec}s · ${sessionViewer.session.model}${
+                    sessionViewer.session.type === "Agent"
+                      ? sessionViewer.session.boardChanged
+                        ? " · Board updated"
+                        : " · No board change"
+                      : ""
+                  }`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-3 py-2">
+            {sessionViewer.loading ? (
+              <div className="flex items-center justify-center py-8 text-xs text-muted-foreground gap-2">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading session transcript…
+              </div>
+            ) : sessionViewer.messages.length > 0 ? (
+              sessionViewer.messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`rounded-lg p-3 text-xs leading-relaxed ${
+                    m.message_type === "user"
+                      ? "bg-slate-100 text-slate-900 ml-8"
+                      : "bg-[#EEF3FC]/60 border border-[#BFD0F2] text-slate-800 mr-4"
+                  }`}
+                >
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    {m.message_type === "user" ? "You" : "AI Mentor"}
+                  </div>
+                  <div className="whitespace-pre-wrap">{m.content}</div>
+                </div>
+              ))
+            ) : (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
+                Session recorded at {sessionViewer.session?.time} using {sessionViewer.session?.model}.
+                {sessionViewer.session?.type === "Agent" && !sessionViewer.session?.boardChanged
+                  ? " The Agent run did not modify the board."
+                  : ""}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setSessionViewer((prev) => ({ ...prev, open: false }))}
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Clear Architecture Board Dialog */}
       <AlertDialog open={showClearBoardDialog} onOpenChange={setShowClearBoardDialog}>

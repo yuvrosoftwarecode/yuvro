@@ -1,7 +1,4 @@
 // SystemDesignStudio.tsx — Yuvro Labs System Design Studio (learner side), screens 1–5
-// Paste this ONE file into your React + Tailwind app (e.g. src/pages/SystemDesignStudio.tsx).
-// No extra packages, no Tailwind config changes. Then: <SystemDesignStudio /> — runs on sample data.
-// Replace mockApi / mockPlan with your backend when ready (search "mock").
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
@@ -76,7 +73,7 @@ export interface StatusBarInfo {
   aiCredits: number;
 }
 
-/** Wire these to your backend. A mock version lives in mockData.ts. */
+/** Wire these to your backend via createRealStudioApi(). */
 export interface StudioApi {
   /** Ask the AI for a plan. Return sections only; versioning is handled by usePlan. */
   generatePlan: () => Promise<PlanSection[]>;
@@ -174,124 +171,36 @@ function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
 }
 
-// ===== mockData =====
-const sections: PlanSection[] = [
-  {
-    id: "s1",
-    view: "hld",
-    title: "Architecture",
-    steps: [
-      {
-        id: "1.1",
-        number: "1.1",
-        title: "Identify client and service nodes",
-        whatToDo: "Place the client, load balancer, URL service and database on the board.",
-        checks: [
-          { id: "c1", label: "Web Client on board", passed: true },
-          { id: "c2", label: "Load Balancer on board", passed: true },
-        ],
-        notes: "",
-        sessions: [],
-      },
-      {
-        id: "1.2",
-        number: "1.2",
-        title: "Define edge connections",
-        whatToDo:
-          "Connect the nodes from 1.1 so a request flows Web Client → Load Balancer → URL Service → database. Label the read (redirect) and write (create) paths.",
-        checks: [
-          { id: "c3", label: "Web Client → Load Balancer", passed: true },
-          { id: "c4", label: "Load Balancer → URL Service", passed: false },
-          { id: "c5", label: "Read and write paths labelled", passed: false },
-        ],
-        notes:
-          "- LB must be stateless round-robin, **no sticky sessions**\n- Redirect path is hot (100:1) → cache before Postgres?\n- Q: does create go through the cache at all? → write-through vs lazy",
-        sessions: [
-          { id: "a2", type: "Agent", time: "14:21", durationSec: 1, model: "DeepSeek Flash", boardChanged: false },
-          { id: "a1", type: "Hint", time: "14:19", durationSec: 3, model: "DeepSeek Flash", boardChanged: true },
-        ],
-      },
-      { id: "1.3", number: "1.3", title: "Add Redis cache on the read path", whatToDo: "Add a cache between the URL service and the database for redirects.", checks: [{ id: "c6", label: "Cache node on read path", passed: false }], notes: "", sessions: [] },
-    ],
-  },
-  {
-    id: "s2",
-    view: "schema",
-    title: "Database Schema",
-    steps: [
-      { id: "2.1", number: "2.1", title: "Model urls and users tables", whatToDo: "Create the urls and users tables with keys.", checks: [{ id: "c7", label: "urls table with unique short_code", passed: false }], notes: "", sessions: [] },
-      { id: "2.2", number: "2.2", title: "Add clicks for analytics", whatToDo: "Store each redirect for stats.", checks: [{ id: "c8", label: "clicks table references urls", passed: false }], notes: "", sessions: [] },
-    ],
-  },
-  {
-    id: "s3",
-    view: "sequence",
-    title: "Sequence Diagram",
-    steps: [{ id: "3.1", number: "3.1", title: "Draw redirect with cache hit / miss", whatToDo: "Show the alt block for cache hit and miss.", checks: [{ id: "c9", label: "alt block with hit and miss", passed: false }], notes: "", sessions: [] }],
-  },
-  {
-    id: "s4",
-    view: "api",
-    title: "REST API",
-    steps: [
-      { id: "4.1", number: "4.1", title: "Create and redirect endpoints", whatToDo: "POST /api/v1/urls and GET /{short_code}.", checks: [{ id: "c10", label: "POST create endpoint", passed: false }, { id: "c11", label: "GET redirect returns 301", passed: false }], notes: "", sessions: [] },
-      { id: "4.2", number: "4.2", title: "Stats endpoint", whatToDo: "Read click stats for a short code.", checks: [{ id: "c12", label: "GET stats endpoint", passed: false }], notes: "", sessions: [] },
-    ],
-  },
-];
-
-const mockPlan: Plan = {
-  id: "url-shortener",
-  name: "URL shortener system design",
-  fileName: "4_plan_url_shortener_system_design.md",
-  filePath: ".yuvro-developer/plan/4_plan_url_shortener_system_design.md",
-  createdAt: "09/12/2026, 14:19:04",
-  versions: [
-    { version: 1, createdAt: "10:40", label: "initial", sections: sections.slice(0, 1) },
-    { version: 2, createdAt: "11:12", sections: sections.slice(0, 2) },
-    { version: 3, createdAt: "12:40", sections: sections.slice(0, 3) },
-    { version: 4, createdAt: "14:19", sections },
-  ],
-  currentVersion: 4,
-};
-
-const mockStatus: StatusBarInfo = {
-  activeFile: ".yuvro-developer/plan/4_plan_url_shortener_system_design.md",
-  activeTabLabel: "HLD Architecture",
-  components: 2,
-  connections: 1,
-  apiEndpoints: 0,
-  branch: "main",
-  aiCredits: 35369,
-};
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Replace with real calls. */
-const mockApi: StudioApi = {
+// ===== defaultApiFallback =====
+const emptyStudioApi: StudioApi = {
   async generatePlan() {
-    await wait(600);
-    return sections;
+    return [];
   },
-  async checkStep(stepId) {
-    await wait(300);
-    const step = sections.flatMap((s) => s.steps).find((s) => s.id === stepId);
-    return step ? step.checks : [];
+  async checkStep() {
+    return [];
   },
   async runAgentOnStep() {
-    await wait(800);
-    return { id: crypto.randomUUID(), type: "Agent", time: nowTime(), durationSec: 1, model: "DeepSeek Flash", boardChanged: false };
+    return { id: crypto.randomUUID(), type: "Agent", time: nowTime(), durationSec: 0, model: "AI Mentor", boardChanged: false };
   },
   async getHint() {
-    await wait(500);
     return {
-      session: { id: crypto.randomUUID(), type: "Hint", time: nowTime(), durationSec: 2, model: "DeepSeek Flash", boardChanged: true },
-      hint: "Which component receives the request right after the load balancer?",
+      session: { id: crypto.randomUUID(), type: "Hint", time: nowTime(), durationSec: 0, model: "AI Mentor", boardChanged: false },
+      hint: "Review the step instructions against your current board.",
     };
   },
   async savePlan() {
-    /* persist to your backend / plan files here */
+    /* handled by caller */
   },
+};
+
+const emptyStatus: StatusBarInfo = {
+  activeFile: "high_level_design.json",
+  activeTabLabel: "HLD Architecture",
+  components: 0,
+  connections: 0,
+  apiEndpoints: 0,
+  branch: "main",
+  aiCredits: 0,
 };
 
 // ===== usePlan =====
@@ -301,14 +210,37 @@ const UNDO_MS = 10_000;
  * One plan per problem. Every change that regenerates or restores creates a NEW VERSION,
  * never a new file. "New chat" must never call anything in here.
  */
-function usePlan(initial: Plan | null, api: StudioApi) {
+function usePlan(
+  initial: Plan | null,
+  api: StudioApi,
+  onPlanSync?: (plan: Plan | null) => void,
+  onStatusNotice?: (msg: string, kind?: "info" | "error") => void
+) {
   const [plan, setPlan] = useState<Plan | null>(initial);
   const [deleted, setDeleted] = useState<Plan | null>(null); // kept for Undo
   const [busy, setBusy] = useState(false);
   const undoTimer = useRef<number | null>(null);
+  const skipNextSaveRef = useRef(true);
+  const hasUserMutatedRef = useRef(false);
 
-  // Persist on every change
+  // Sync asynchronous backend hydration when user has not mutated or deleted locally
   useEffect(() => {
+    if (!hasUserMutatedRef.current && initial !== null && plan === null && deleted === null) {
+      skipNextSaveRef.current = true;
+      setPlan(initial);
+    }
+  }, [initial, plan, deleted]);
+
+  useEffect(() => {
+    onPlanSync?.(plan);
+  }, [plan, onPlanSync]);
+
+  // Persist on every user change
+  useEffect(() => {
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
     void api.savePlan(plan);
   }, [plan, api]);
 
@@ -317,6 +249,7 @@ function usePlan(initial: Plan | null, api: StudioApi) {
   }, []);
 
   const updateSteps = useCallback((fn: (step: PlanStep) => PlanStep) => {
+    hasUserMutatedRef.current = true;
     setPlan((p) => {
       if (!p) return p;
       return {
@@ -331,37 +264,52 @@ function usePlan(initial: Plan | null, api: StudioApi) {
   }, []);
 
   const addVersion = useCallback((sections: PlanSection[], label?: string) => {
+    hasUserMutatedRef.current = true;
+    let added = false;
     setPlan((p) => {
       if (!p) return p;
       const latest = currentVersion(p);
       if (sameSections(latest.sections, sections)) return p; // identical → don't save
+      added = true;
       const next = Math.max(...p.versions.map((v) => v.version)) + 1;
       return { ...p, versions: [...p.versions, { version: next, createdAt: nowTime(), label, sections }], currentVersion: next };
     });
-  }, []);
+    if (!added) {
+      onStatusNotice?.("Plan is unchanged from the current version, so no duplicate version was saved.", "info");
+    }
+  }, [onStatusNotice]);
 
   /** First plan for this problem (empty state → "Create my plan"). */
   const createPlan = useCallback(
-    async (meta: Pick<Plan, "id" | "name" | "fileName" | "filePath">) => {
+    async (meta: Pick<Plan, "id" | "name" | "fileName" | "filePath">): Promise<boolean> => {
       setBusy(true);
       try {
         const sections = await api.generatePlan();
-        if (!sections.length) return; // never save an empty plan
+        if (!sections.length) {
+          onStatusNotice?.("Could not generate plan steps. Please try again.", "error");
+          return false; // never save an empty plan
+        }
+        hasUserMutatedRef.current = true;
         setPlan({
           ...meta,
           createdAt: new Date().toLocaleString("en-GB"),
           versions: [{ version: 1, createdAt: nowTime(), label: "initial", sections }],
           currentVersion: 1,
         });
+        return true;
+      } catch (err: any) {
+        onStatusNotice?.(err?.message || "Failed to generate plan.", "error");
+        return false;
       } finally {
         setBusy(false);
       }
     },
-    [api]
+    [api, onStatusNotice]
   );
 
   /** "Write it myself": start an empty plan the student fills in the Document view. */
   const createBlankPlan = useCallback((meta: Pick<Plan, "id" | "name" | "fileName" | "filePath">) => {
+    hasUserMutatedRef.current = true;
     setPlan({
       ...meta,
       createdAt: new Date().toLocaleString("en-GB"),
@@ -370,19 +318,27 @@ function usePlan(initial: Plan | null, api: StudioApi) {
     });
   }, []);
 
-  const regenerate = useCallback(async () => {
+  const regenerate = useCallback(async (): Promise<boolean> => {
     setBusy(true);
     try {
       const sections = await api.generatePlan();
-      if (sections.length) addVersion(sections);
+      if (sections.length) {
+        addVersion(sections);
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      onStatusNotice?.(err?.message || "Failed to regenerate plan.", "error");
+      return false;
     } finally {
       setBusy(false);
     }
-  }, [api, addVersion]);
+  }, [api, addVersion, onStatusNotice]);
 
   /** Restore copies an old version into a new latest version, so history stays linear. */
   const restoreVersion = useCallback(
     (version: number) => {
+      hasUserMutatedRef.current = true;
       setPlan((p) => {
         if (!p) return p;
         const src = p.versions.find((v) => v.version === version);
@@ -396,10 +352,12 @@ function usePlan(initial: Plan | null, api: StudioApi) {
 
   /** Just switch which version is being viewed (Version dropdown). */
   const viewVersion = useCallback((version: number) => {
+    hasUserMutatedRef.current = true;
     setPlan((p) => (p ? { ...p, currentVersion: version } : p));
   }, []);
 
   const rename = useCallback((name: string) => {
+    hasUserMutatedRef.current = true;
     setPlan((p) => (p && name.trim() ? { ...p, name: name.trim() } : p));
   }, []);
 
@@ -409,6 +367,7 @@ function usePlan(initial: Plan | null, api: StudioApi) {
   }, [updateSteps]);
 
   const deletePlan = useCallback(() => {
+    hasUserMutatedRef.current = true;
     setPlan((p) => {
       setDeleted(p);
       return null;
@@ -418,6 +377,7 @@ function usePlan(initial: Plan | null, api: StudioApi) {
   }, []);
 
   const undoDelete = useCallback(() => {
+    hasUserMutatedRef.current = true;
     if (undoTimer.current) window.clearTimeout(undoTimer.current);
     setDeleted((d) => {
       if (d) setPlan(d);
@@ -430,6 +390,7 @@ function usePlan(initial: Plan | null, api: StudioApi) {
   }, [updateSteps]);
 
   const setMarkdown = useCallback((markdown: string) => {
+    hasUserMutatedRef.current = true;
     setPlan((p) =>
       p ? { ...p, versions: p.versions.map((v) => (v.version === p.currentVersion ? { ...v, markdownOverride: markdown } : v)) } : p
     );
@@ -445,20 +406,32 @@ function usePlan(initial: Plan | null, api: StudioApi) {
 
   const runAgent = useCallback(
     async (stepId: string) => {
-      const session = await api.runAgentOnStep(stepId);
-      updateSteps((s) => (s.id === stepId ? { ...s, sessions: [session, ...s.sessions] } : s));
-      await checkStep(stepId); // status always comes from the board, never from "AI finished"
+      setBusy(true);
+      try {
+        const session = await api.runAgentOnStep(stepId);
+        updateSteps((s) => (s.id === stepId ? { ...s, sessions: [session, ...s.sessions] } : s));
+        await checkStep(stepId); // status always comes from the board, never from "AI finished"
+      } catch (err: any) {
+        onStatusNotice?.(err?.message || "Agent failed to run step.", "error");
+      } finally {
+        setBusy(false);
+      }
     },
-    [api, updateSteps, checkStep]
+    [api, updateSteps, checkStep, onStatusNotice]
   );
 
   const getHint = useCallback(
-    async (stepId: string) => {
-      const { session, hint } = await api.getHint(stepId);
-      updateSteps((s) => (s.id === stepId ? { ...s, sessions: [session, ...s.sessions] } : s));
-      return hint;
+    async (stepId: string): Promise<string | null> => {
+      try {
+        const { session, hint } = await api.getHint(stepId);
+        updateSteps((s) => (s.id === stepId ? { ...s, sessions: [session, ...s.sessions] } : s));
+        return hint;
+      } catch (err: any) {
+        onStatusNotice?.(err?.message || "Failed to fetch hint.", "error");
+        return null;
+      }
     },
-    [api, updateSteps]
+    [api, updateSteps, onStatusNotice]
   );
 
   const markDoneMyself = useCallback((stepId: string) => {
@@ -688,19 +661,25 @@ const tabs: { value: DesignView; label: string }[] = [
   { value: "api", label: "REST API" },
 ];
 
-interface StudioHeaderProps {
+export interface StudioHeaderProps {
   activeTab: DesignView;
   onTabChange: (tab: DesignView) => void;
   score: number;
+  onScoreClick?: () => void;
   branch: string;
   layout: LayoutMode;
   onLayoutChange: (l: LayoutMode) => void;
   onExit: () => void;
   onFileMenu: () => void; // put Reset inside this menu
+  fileMenuSlot?: ReactNode;
   onExport: () => void;
+  exportMenuSlot?: ReactNode;
   onCommit: () => void;
+  committing?: boolean;
   onRun: () => void;
+  running?: boolean;
   onSubmit: () => void;
+  submitting?: boolean;
   onFullscreen: () => void;
 }
 
@@ -725,7 +704,7 @@ function StudioHeader(p: StudioHeaderProps) {
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3">
       <Button onClick={p.onExit}>‹ Exit</Button>
-      <Button variant="ghost" onClick={p.onFileMenu}>File ▾</Button>
+      {p.fileMenuSlot ?? <Button variant="ghost" onClick={p.onFileMenu}>File ▾</Button>}
       <Divider />
       <nav aria-label="Design views" className="flex gap-0.5 rounded-[10px] bg-slate-100 p-[3px]">
         {tabs.map((t) => {
@@ -748,15 +727,19 @@ function StudioHeader(p: StudioHeaderProps) {
       </nav>
 
       <div className="ml-auto flex items-center gap-2">
-        <span className="flex h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-600">
+        <button
+          type="button"
+          onClick={p.onScoreClick}
+          className="flex h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+        >
           Score <b className="text-slate-900">{p.score}%</b>
-        </span>
-        <Button onClick={p.onExport}>Export ▾</Button>
-        <Button className="font-mono text-xs" title="Current branch">{p.branch}</Button>
-        <Button onClick={p.onCommit}>Commit</Button>
+        </button>
+        {p.exportMenuSlot ?? <Button onClick={p.onExport}>Export ▾</Button>}
+        <Button className="font-mono text-xs" title="Current branch" onClick={p.onCommit}>{p.branch}</Button>
+        <Button onClick={p.onCommit} disabled={p.committing}>{p.committing ? "Pushing…" : "Commit"}</Button>
         <Divider />
-        <Button variant="tint" onClick={p.onRun}>Run</Button>
-        <Button variant="primary" onClick={p.onSubmit} className="px-4">Submit</Button>
+        <Button variant="tint" onClick={p.onRun} disabled={p.running}>{p.running ? "Evaluating…" : "Run"}</Button>
+        <Button variant="primary" onClick={p.onSubmit} disabled={p.submitting} className="px-4">{p.submitting ? "Submitting…" : "Submit"}</Button>
         <Divider />
         <div role="group" aria-label="Layout" className="flex rounded-lg border border-slate-200 p-0.5">
           {layoutBtn("canvas", "Canvas only", <Icon.LayoutOne />)}
@@ -778,12 +761,20 @@ function StudioHeader(p: StudioHeaderProps) {
 }
 
 // ===== AIMentor =====
-interface ChatMessage {
+export interface ChatMessage {
   id: string;
   role: "user" | "mentor";
   text: string;
   /** When the mentor created or updated the plan, show the plan card. */
   planCard?: boolean;
+}
+
+export interface MentorHistoryItem {
+  id: string;
+  title: string;
+  createdAt?: string;
+  mode?: string;
+  messageCount?: number;
 }
 
 interface AIMentorProps {
@@ -795,6 +786,8 @@ interface AIMentorProps {
   /** Clears the conversation ONLY. Must never create or touch a plan. */
   onNewChat: () => void;
   onHistory: () => void;
+  historyItems?: MentorHistoryItem[];
+  onSelectHistory?: (sessionId: string) => void;
   onClose: () => void;
   plan: Plan | null;
   onOpenPlan: () => void;
@@ -803,6 +796,7 @@ interface AIMentorProps {
   onModelChange: (m: string) => void;
   byokOn: boolean;
   onByokToggle: () => void; // open your key settings when turning on
+  tagFiles?: string[];
   busy?: boolean;
 }
 
@@ -820,16 +814,77 @@ const placeholders: Record<MentorMode, string> = {
   fix: "Describe the problem, or paste the error…",
 };
 
+const emptyModeDescriptions: Record<MentorMode, (hasPlan: boolean) => string> = {
+  ask: (hasPlan) =>
+    hasPlan
+      ? "Ask anything about your design, trade-offs, or bottlenecks across all four views."
+      : "Ask any question about system design, or switch to Plan to break down the problem.",
+  plan: (hasPlan) =>
+    hasPlan
+      ? "Describe how to refine your plan. Updates save as a new version in history."
+      : "No plan yet. Ask me to generate a step-by-step plan, or open the plan workspace.",
+  agent: () => "Tell the Agent which component, schema table, sequence flow, or endpoint to draft onto the board.",
+  fix: () => "Paste an evaluation issue, schema error, or missing check and I will help diagnose and fix it.",
+};
+
 function AIMentor(p: AIMentorProps) {
   const [text, setText] = useState("");
   const [modelOpen, setModelOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [tagMenuOpen, setTagMenuOpen] = useState(false);
+  const [listening, setListening] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setHistoryOpen(false);
+  }, [p.mode]);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [p.messages, p.busy]);
 
   const send = () => {
     const t = text.trim();
-    if (!t) return;
+    if (!t || p.busy) return;
+    setTagMenuOpen(false);
     p.onSend(t);
     setText("");
   };
+
+  const handleVoice = () => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) return;
+    try {
+      const rec = new SR();
+      rec.lang = "en-US";
+      rec.interimResults = false;
+      setListening(true);
+      rec.onresult = (ev: any) => {
+        const transcript = ev?.results?.[0]?.[0]?.transcript;
+        if (transcript) setText((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      };
+      rec.onend = () => setListening(false);
+      rec.onerror = () => setListening(false);
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const availableTags = useMemo(() => {
+    const base = p.tagFiles && p.tagFiles.length ? p.tagFiles : ["high_level_design.json", "db_schema.dbml", "sequence_diagram.mmd", "rest_api.json"];
+    return p.plan ? [...base, p.plan.fileName] : base;
+  }, [p.tagFiles, p.plan]);
+
+  const filteredHistory = useMemo(() => {
+    const items = p.historyItems || [];
+    return items.filter((item) => {
+      if (item.mode) return item.mode === p.mode || (p.mode === "fix" && item.mode === "bugfix");
+      return true;
+    });
+  }, [p.historyItems, p.mode]);
 
   const version = p.plan ? currentVersion(p.plan) : null;
   const sectionCount = version?.sections.length ?? 0;
@@ -844,50 +899,92 @@ function AIMentor(p: AIMentorProps) {
             <span className="text-sm font-semibold text-slate-900">AI Mentor</span>
             <span className="text-xs text-slate-500">Sees {p.activeTabLabel} + 3 linked views</span>
           </div>
-          <Button size="sm" className="ml-auto" onClick={p.onNewChat} title="Start a new conversation. Your plan is not affected.">
+          <Button size="sm" className="ml-auto" onClick={() => { setHistoryOpen(false); p.onNewChat(); }} title="Start a new conversation. Your plan is not affected.">
             + New chat
           </Button>
-          <IconButton label="Chat history" onClick={p.onHistory}><Icon.Clock /></IconButton>
+          <IconButton
+            label="Chat history"
+            className={historyOpen ? "bg-[#EEF3FC] text-[#4F6CC4]" : ""}
+            onClick={() => {
+              const next = !historyOpen;
+              setHistoryOpen(next);
+              if (next) p.onHistory();
+            }}
+          >
+            <Icon.Clock />
+          </IconButton>
           <IconButton label="Close mentor" onClick={p.onClose}><Icon.Close /></IconButton>
         </div>
         <Segmented role="tablist" label="Mentor mode" value={p.mode} options={modes} onChange={p.onModeChange} />
       </div>
 
-      {/* Conversation */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-4">
-        {p.messages.length === 0 && (
-          <p className="text-[13px] leading-relaxed text-slate-600">
-            {p.plan ? "Ask anything about your design, or switch to Plan to change your plan." : "No plan yet. Switch to Plan, or open the plan to create one."}
-          </p>
-        )}
-        {p.messages.map((m) =>
-          m.role === "user" ? (
-            <div key={m.id} className="max-w-[85%] self-end rounded-xl rounded-br-sm bg-slate-100 px-3 py-2 text-[13px] leading-normal text-slate-900">
-              {m.text}
-            </div>
+      {/* Conversation or History */}
+      {historyOpen ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3.5 py-4">
+          <div className="flex items-center justify-between">
+            <SectionLabel>Past {modes.find((m) => m.value === p.mode)?.label} chats</SectionLabel>
+            <button type="button" onClick={() => setHistoryOpen(false)} className="text-xs text-[#4F6CC4] hover:underline">
+              Back to chat
+            </button>
+          </div>
+          {filteredHistory.length === 0 ? (
+            <p className="text-[13px] text-slate-500">No past chats in this mode yet.</p>
           ) : (
-            <div key={m.id} className="flex flex-col gap-3">
-              <div className="whitespace-pre-line text-[13px] leading-relaxed text-slate-800">{m.text}</div>
-              {m.planCard && p.plan && (
-                <div className="flex flex-col gap-2 rounded-[10px] border border-slate-200 p-3">
-                  <div className="flex items-center gap-2">
-                    <Badge>Plan v{p.plan.currentVersion}</Badge>
-                    <span className="text-[13px] font-semibold text-slate-900">{p.plan.name}</span>
+            filteredHistory.map((h) => (
+              <button
+                key={h.id}
+                type="button"
+                onClick={() => {
+                  p.onSelectHistory?.(h.id);
+                  setHistoryOpen(false);
+                }}
+                className="flex flex-col gap-0.5 rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-[#EEF3FC] hover:border-[#BFD0F2]"
+              >
+                <span className="truncate text-[13px] font-medium text-slate-900">{h.title || "Chat session"}</span>
+                <span className="text-[11px] text-slate-500">
+                  {h.createdAt ? new Date(h.createdAt).toLocaleDateString() : "Recent"}
+                  {h.messageCount !== undefined ? ` · ${h.messageCount} msgs` : ""}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      ) : (
+        <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-4">
+          {p.messages.length === 0 && (
+            <p className="text-[13px] leading-relaxed text-slate-600">
+              {emptyModeDescriptions[p.mode](Boolean(p.plan))}
+            </p>
+          )}
+          {p.messages.map((m) =>
+            m.role === "user" ? (
+              <div key={m.id} className="max-w-[85%] self-end rounded-xl rounded-br-sm bg-slate-100 px-3 py-2 text-[13px] leading-normal text-slate-900">
+                {m.text}
+              </div>
+            ) : (
+              <div key={m.id} className="flex flex-col gap-3">
+                <div className="whitespace-pre-line text-[13px] leading-relaxed text-slate-800">{m.text || (p.busy ? "Thinking…" : "")}</div>
+                {m.planCard && p.plan && (
+                  <div className="flex flex-col gap-2 rounded-[10px] border border-slate-200 p-3">
+                    <div className="flex items-center gap-2">
+                      <Badge>Plan v{p.plan.currentVersion}</Badge>
+                      <span className="text-[13px] font-semibold text-slate-900">{p.plan.name}</span>
+                    </div>
+                    <span className="text-xs text-slate-600">
+                      {sectionCount} tasks · {stepCount} steps
+                    </span>
+                    <span className="truncate font-mono text-[11px] text-slate-500" title={p.plan.filePath}>{p.plan.filePath}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-green-800">Saved &amp; synced</span>
+                      <Button size="sm" className="ml-auto text-[#4F6CC4]" onClick={p.onOpenPlan}>Open plan →</Button>
+                    </div>
                   </div>
-                  <span className="text-xs text-slate-600">
-                    {sectionCount} tasks · {stepCount} steps
-                  </span>
-                  <span className="truncate font-mono text-[11px] text-slate-500" title={p.plan.filePath}>{p.plan.filePath}</span>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-green-800">Saved &amp; synced</span>
-                    <Button size="sm" className="ml-auto text-[#4F6CC4]" onClick={p.onOpenPlan}>Open plan →</Button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )
-        )}
-      </div>
+                )}
+              </div>
+            )
+          )}
+        </div>
+      )}
 
       {/* Composer */}
       <div className="flex flex-col gap-2 border-t border-slate-100 px-3.5 pb-3 pt-2.5">
@@ -901,14 +998,39 @@ function AIMentor(p: AIMentorProps) {
             Using this plan · open ›
           </button>
         )}
-        <div className="flex flex-col gap-2 rounded-[10px] border border-slate-300 px-3 py-2.5 focus-within:border-[#5E7DD5] focus-within:ring-[3px] focus-within:ring-[#5E7DD5]/20">
+        <div className="relative flex flex-col gap-2 rounded-[10px] border border-slate-300 px-3 py-2.5 focus-within:border-[#5E7DD5] focus-within:ring-[3px] focus-within:ring-[#5E7DD5]/20">
+          {tagMenuOpen && (
+            <div className="absolute bottom-full left-0 right-0 mb-1.5 z-20 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+              {availableTags.map((fileTag) => (
+                <button
+                  key={fileTag}
+                  type="button"
+                  onClick={() => {
+                    setText((prev) => `${prev.replace(/@$/, "")}@${fileTag} `);
+                    setTagMenuOpen(false);
+                  }}
+                  className="w-full rounded-md px-2.5 py-1.5 text-left font-mono text-xs text-slate-700 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+                >
+                  @{fileTag}
+                </button>
+              ))}
+            </div>
+          )}
           <label htmlFor="mentor-input" className="sr-only">Message AI Mentor</label>
           <textarea
             id="mentor-input"
             rows={3}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setText(val);
+              setTagMenuOpen(val.endsWith("@"));
+            }}
             onKeyDown={(e) => {
+              if (e.key === "Escape" && tagMenuOpen) {
+                setTagMenuOpen(false);
+                return;
+              }
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 send();
@@ -918,14 +1040,14 @@ function AIMentor(p: AIMentorProps) {
             className="resize-none border-0 bg-transparent text-[13px] leading-normal text-slate-900 outline-none placeholder:text-slate-400"
           />
           <div className="relative flex items-center gap-1">
-            <IconButton label="Tag a view or file" onClick={() => setText((t) => t + "@")}><span className="text-sm">@</span></IconButton>
-            <IconButton label="Voice input"><Icon.Mic /></IconButton>
+            <IconButton label="Tag a view or file" onClick={() => setTagMenuOpen((o) => !o)}><span className="text-sm">@</span></IconButton>
+            <IconButton label="Voice input" className={listening ? "bg-[#EEF3FC] text-[#4F6CC4]" : ""} onClick={handleVoice}><Icon.Mic /></IconButton>
 
-            <Button size="sm" className="ml-1" aria-haspopup="listbox" aria-expanded={modelOpen} onClick={() => setModelOpen((o) => !o)}>
+            <Button size="sm" className="ml-1 max-w-[140px] truncate" aria-haspopup="listbox" aria-expanded={modelOpen} onClick={() => setModelOpen((o) => !o)}>
               {p.model} ▾
             </Button>
             {modelOpen && (
-              <ul role="listbox" aria-label="Model" className="absolute bottom-9 left-16 z-20 w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+              <ul role="listbox" aria-label="Model" className="absolute bottom-9 left-16 z-20 max-h-56 w-52 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
                 {p.models.map((m) => (
                   <li key={m}>
                     <button
@@ -982,6 +1104,7 @@ interface PlanPanelProps {
   onBottomTab: (t: "plan" | "solution") => void;
   onOpenPlan: (stepId?: string) => void;
   onOpenDocument: () => void;
+  onViewSession?: (session: AISession, step: PlanStep) => void;
   solution: ReactNode; // your existing "User Solution" editor
 }
 
@@ -1039,7 +1162,7 @@ function PlanPanel(p: PlanPanelProps) {
               <Button variant="primary" onClick={() => p.onOpenPlan()}>Create my plan</Button>
             </div>
           ) : (
-            <BoardPlanBody plan={plan} ctrl={p.ctrl} view={p.activeSectionView} onOpenPlan={p.onOpenPlan} />
+            <BoardPlanBody plan={plan} ctrl={p.ctrl} view={p.activeSectionView} onOpenPlan={p.onOpenPlan} onViewSession={p.onViewSession} />
           )}
         </div>
       )}
@@ -1047,7 +1170,19 @@ function PlanPanel(p: PlanPanelProps) {
   );
 }
 
-function BoardPlanBody({ plan, ctrl, view, onOpenPlan }: { plan: Plan; ctrl: PlanController; view: string; onOpenPlan: (stepId?: string) => void }) {
+function BoardPlanBody({
+  plan,
+  ctrl,
+  view,
+  onOpenPlan,
+  onViewSession,
+}: {
+  plan: Plan;
+  ctrl: PlanController;
+  view: string;
+  onOpenPlan: (stepId?: string) => void;
+  onViewSession?: (session: AISession, step: PlanStep) => void;
+}) {
   const version = currentVersion(plan);
   const sectionIndex = Math.max(0, version.sections.findIndex((s) => s.view === view));
   const section = version.sections[sectionIndex];
@@ -1090,7 +1225,7 @@ function BoardPlanBody({ plan, ctrl, view, onOpenPlan }: { plan: Plan; ctrl: Pla
             </Button>
           </div>
           {steps.map((step) => (
-            <StepRow key={step.id} step={step} onOpen={() => onOpenPlan(step.id)} />
+            <StepRow key={step.id} step={step} onOpen={() => onOpenPlan(step.id)} onViewSession={onViewSession} />
           ))}
         </div>
       ) : (
@@ -1100,7 +1235,15 @@ function BoardPlanBody({ plan, ctrl, view, onOpenPlan }: { plan: Plan; ctrl: Pla
   );
 }
 
-function StepRow({ step, onOpen }: { step: PlanStep; onOpen: () => void }) {
+function StepRow({
+  step,
+  onOpen,
+  onViewSession,
+}: {
+  step: PlanStep;
+  onOpen: () => void;
+  onViewSession?: (session: AISession, step: PlanStep) => void;
+}) {
   const status = getStepStatus(step);
   return (
     <div className="flex h-11 items-center gap-2.5 border-b border-slate-100 px-3.5 last:border-b-0">
@@ -1112,7 +1255,11 @@ function StepRow({ step, onOpen }: { step: PlanStep; onOpen: () => void }) {
       {status === "done" ? (
         <>
           <span className="ml-1.5 text-[11px] text-green-800">Verified on board</span>
-          {step.sessions.length > 0 && <Button variant="ghost" size="sm" className="ml-auto">View session</Button>}
+          {step.sessions.length > 0 && (
+            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onViewSession?.(step.sessions[0], step)}>
+              View session
+            </Button>
+          )}
         </>
       ) : (
         <>
@@ -1135,6 +1282,7 @@ interface PlanWorkspaceProps {
   selectedStepId: string | null;
   onSelectStep: (id: string) => void;
   onBackToBoard: () => void;
+  onViewSession?: (session: AISession, step: PlanStep) => void;
   /** Used when creating the first plan for this problem. */
   newPlanMeta: Pick<Plan, "id" | "name" | "fileName" | "filePath">;
   solution: ReactNode; // your existing "User Solution" editor
@@ -1150,7 +1298,7 @@ function PlanWorkspace(p: PlanWorkspaceProps) {
       {!plan ? (
         <EmptyState ctrl={p.ctrl} meta={p.newPlanMeta} onWriteMyself={() => { p.ctrl.createBlankPlan(p.newPlanMeta); p.onTab("document"); }} />
       ) : p.tab === "tasks" ? (
-        <TasksView plan={plan} ctrl={p.ctrl} selectedStepId={p.selectedStepId} onSelectStep={p.onSelectStep} />
+        <TasksView plan={plan} ctrl={p.ctrl} selectedStepId={p.selectedStepId} onSelectStep={p.onSelectStep} onViewSession={p.onViewSession} />
       ) : p.tab === "document" ? (
         <DocumentView plan={plan} ctrl={p.ctrl} />
       ) : (
@@ -1225,7 +1373,19 @@ function PlanToolbar(p: PlanWorkspaceProps & { menuOpen: boolean; setMenuOpen: (
 }
 
 /* ---------- Tasks view (screen 2) ---------- */
-function TasksView({ plan, ctrl, selectedStepId, onSelectStep }: { plan: Plan; ctrl: PlanController; selectedStepId: string | null; onSelectStep: (id: string) => void }) {
+function TasksView({
+  plan,
+  ctrl,
+  selectedStepId,
+  onSelectStep,
+  onViewSession,
+}: {
+  plan: Plan;
+  ctrl: PlanController;
+  selectedStepId: string | null;
+  onSelectStep: (id: string) => void;
+  onViewSession?: (session: AISession, step: PlanStep) => void;
+}) {
   const version = currentVersion(plan);
   const steps = allSteps(version.sections);
   const selected = steps.find((s) => s.id === selectedStepId) ?? steps.find((s) => getStepStatus(s) !== "done") ?? steps[0];
@@ -1264,24 +1424,44 @@ function TasksView({ plan, ctrl, selectedStepId, onSelectStep }: { plan: Plan; c
           </div>
         ))}
       </nav>
-      {selected ? <StepDetail key={selected.id} step={selected} sectionTitle={version.sections.find((s) => s.steps.includes(selected))?.title ?? ""} ctrl={ctrl} /> : <div className="p-6 text-sm text-slate-600">This plan has no steps yet. Add them in the Document view.</div>}
+      {selected ? (
+        <StepDetail
+          key={selected.id}
+          step={selected}
+          sectionTitle={version.sections.find((s) => s.steps.includes(selected))?.title ?? ""}
+          ctrl={ctrl}
+          onViewSession={onViewSession}
+        />
+      ) : (
+        <div className="p-6 text-sm text-slate-600">This plan has no steps yet. Add them in the Document view.</div>
+      )}
     </div>
   );
 }
 
-function StepDetail({ step, sectionTitle, ctrl }: { step: PlanStep; sectionTitle: string; ctrl: PlanController }) {
+function StepDetail({
+  step,
+  sectionTitle,
+  ctrl,
+  onViewSession,
+}: {
+  step: PlanStep;
+  sectionTitle: string;
+  ctrl: PlanController;
+  onViewSession?: (session: AISession, step: PlanStep) => void;
+}) {
   const status = getStepStatus(step);
   const [notes, setNotes] = useState(step.notes);
   const [preview, setPreview] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [hintBusy, setHintBusy] = useState(false);
+  const [agentBusy, setAgentBusy] = useState(false);
   const lastAgent = step.sessions.find((s) => s.type === "Agent");
 
-  // save notes shortly after typing stops
   useEffect(() => {
-    const t = window.setTimeout(() => notes !== step.notes && ctrl.setNotes(step.id, notes), 500);
-    return () => window.clearTimeout(t);
-  }, [notes, step.id, step.notes, ctrl]);
+    setNotes(step.notes);
+  }, [step.id, step.notes]);
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 py-[18px]">
@@ -1333,7 +1513,17 @@ function StepDetail({ step, sectionTitle, ctrl }: { step: PlanStep; sectionTitle
         >
           {checking ? "Checking…" : "Check my work"}
         </Button>
-        <Button onClick={async () => setHint(await ctrl.getHint(step.id))}>Get a hint</Button>
+        <Button
+          disabled={hintBusy}
+          onClick={async () => {
+            setHintBusy(true);
+            const h = await ctrl.getHint(step.id);
+            if (h) setHint(h);
+            setHintBusy(false);
+          }}
+        >
+          {hintBusy ? "Thinking…" : "Get a hint"}
+        </Button>
         <Button
           disabled={step.checks.length > 0}
           title={step.checks.length > 0 ? "This step is checked automatically on your board" : undefined}
@@ -1341,8 +1531,17 @@ function StepDetail({ step, sectionTitle, ctrl }: { step: PlanStep; sectionTitle
         >
           Mark done myself
         </Button>
-        <Button variant="ghost" className="ml-auto" onClick={() => ctrl.runAgent(step.id)}>
-          Let AI do it · Agent · −10% score
+        <Button
+          variant="ghost"
+          className="ml-auto"
+          disabled={agentBusy || ctrl.busy}
+          onClick={async () => {
+            setAgentBusy(true);
+            await ctrl.runAgent(step.id);
+            setAgentBusy(false);
+          }}
+        >
+          {agentBusy ? "Running Agent…" : "Let AI do it · Agent · −10% score"}
         </Button>
       </div>
       {hint && <div className="rounded-lg bg-[#EEF3FC] px-3 py-2 text-[13px] text-[#1F3F80]"><b>Hint:</b> {hint}</div>}
@@ -1363,7 +1562,11 @@ function StepDetail({ step, sectionTitle, ctrl }: { step: PlanStep; sectionTitle
             <textarea
               id={`notes-${step.id}`}
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setNotes(next);
+                ctrl.setNotes(step.id, next);
+              }}
               rows={4}
               placeholder="Why this design? What are you unsure about?"
               className="resize-y rounded-lg border border-slate-200 bg-[#FCFCFD] px-3 py-2.5 font-mono text-xs leading-relaxed text-slate-700 outline-none focus:border-[#5E7DD5] focus:ring-[3px] focus:ring-[#5E7DD5]/20"
@@ -1383,8 +1586,8 @@ function StepDetail({ step, sectionTitle, ctrl }: { step: PlanStep; sectionTitle
                 <span className="font-semibold">#{step.sessions.length - i} {s.type}</span>
                 <span className="font-mono text-slate-500">{s.time} · {s.durationSec}s · {s.model}</span>
                 {s.type === "Agent" && !s.boardChanged && <span className="text-amber-700">no board change</span>}
-                <Button variant="ghost" size="sm" className="ml-auto">View session</Button>
-                <Button size="sm" onClick={() => (s.type === "Agent" ? ctrl.runAgent(step.id) : ctrl.getHint(step.id))}>Re-run</Button>
+                <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onViewSession?.(s, step)}>View session</Button>
+                <Button size="sm" disabled={ctrl.busy} onClick={() => (s.type === "Agent" ? ctrl.runAgent(step.id) : ctrl.getHint(step.id))}>Re-run</Button>
               </div>
             ))}
           </div>
@@ -1399,20 +1602,22 @@ function DocumentView({ plan, ctrl }: { plan: Plan; ctrl: PlanController }) {
   const version = currentVersion(plan);
   const md = useMemo(() => planToMarkdown(plan, version), [plan, version]);
   const [draft, setDraft] = useState(md);
+  const [diffOpen, setDiffOpen] = useState(false);
   const prev = plan.versions.filter((v) => v.version < version.version).pop();
+  const prevMd = useMemo(() => (prev ? planToMarkdown(plan, prev) : ""), [plan, prev]);
 
   useEffect(() => setDraft(md), [md]);
   useEffect(() => {
-    const t = window.setTimeout(() => draft !== md && ctrl.setMarkdown(draft), 600);
+    const t = window.setTimeout(() => draft !== md && ctrl.setMarkdown(draft), 400);
     return () => window.clearTimeout(t);
   }, [draft, md, ctrl]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-slate-100 px-4">
         <span className="text-xs text-slate-500"><b className="text-slate-700">Markdown</b> · edit freely, changes are saved into this version</span>
         <div className="ml-auto flex gap-2">
-          {prev && <Button size="sm" onClick={() => alert("Hook up your diff view here")}>Compare with v{prev.version}</Button>}
+          {prev && <Button size="sm" onClick={() => setDiffOpen(true)}>Compare with v{prev.version}</Button>}
           <Button size="sm" onClick={() => downloadText(plan.fileName, draft)}>Download .md</Button>
         </div>
       </div>
@@ -1431,6 +1636,33 @@ function DocumentView({ plan, ctrl }: { plan: Plan; ctrl: PlanController }) {
           <MarkdownPreview markdown={draft} />
         </div>
       </div>
+
+      {diffOpen && prev && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-6">
+          <div className="flex max-h-[82vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex h-12 shrink-0 items-center justify-between border-b border-slate-200 px-4">
+              <span className="text-sm font-semibold text-slate-900">
+                Compare v{prev.version} → v{version.version}
+              </span>
+              <Button size="sm" onClick={() => setDiffOpen(false)}>Close</Button>
+            </div>
+            <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-slate-200">
+              <div className="flex min-h-0 flex-col">
+                <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600">
+                  v{prev.version} · {prev.label ?? prev.createdAt}
+                </div>
+                <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-slate-600">{prevMd}</pre>
+              </div>
+              <div className="flex min-h-0 flex-col">
+                <div className="border-b border-slate-100 bg-[#EEF3FC] px-4 py-2 text-xs font-semibold text-[#4F6CC4]">
+                  v{version.version} · {version.label ?? version.createdAt} (current)
+                </div>
+                <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-slate-800">{draft}</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1572,9 +1804,40 @@ export interface SystemDesignStudioProps {
   api?: StudioApi;
   status?: StatusBarInfo;
   score?: number;
+  onScoreClick?: () => void;
   problem?: { id: string; name: string };
   onExit?: () => void;
   onTabChange?: (tab: DesignView) => void;
+  onPlanChange?: (plan: Plan | null) => void;
+  onPlanPromptChange?: (prompt: string | null) => void;
+  onMentorSend?: (
+    text: string,
+    mode: MentorMode,
+    model: string,
+    byok: boolean,
+    onToken: (accumulated: string) => void
+  ) => Promise<string>;
+  onNewChat?: (mode: MentorMode) => void;
+  historyItems?: MentorHistoryItem[];
+  onLoadHistory?: (mode: MentorMode) => void;
+  onSelectHistory?: (sessionId: string, mode: MentorMode) => Promise<ChatMessage[]>;
+  onViewSession?: (session: AISession, step: PlanStep) => void;
+  models?: string[];
+  model?: string;
+  onModelChange?: (model: string) => void;
+  byokOn?: boolean;
+  onByokToggle?: () => void;
+  fileMenuSlot?: ReactNode;
+  exportMenuSlot?: ReactNode;
+  onFileMenu?: () => void;
+  onExport?: () => void;
+  onCommit?: () => void;
+  committing?: boolean;
+  onRun?: () => void;
+  running?: boolean;
+  onSubmit?: () => void;
+  submitting?: boolean;
+  onStatusNotice?: (message: string, kind?: "info" | "error") => void;
   className?: string;
 }
 
@@ -1583,16 +1846,41 @@ export default function SystemDesignStudio({
   componentPalette,
   renderCanvas,
   solutionEditor = <div className="p-4 text-[13px] text-slate-500">Your approach, assumptions and trade-offs editor goes here.</div>,
-  initialPlan = mockPlan,
-  api = mockApi,
-  status = mockStatus,
-  score = 30,
+  initialPlan = null,
+  api = emptyStudioApi,
+  status = emptyStatus,
+  score = 0,
+  onScoreClick,
   problem = { id: "url-shortener", name: "URL shortener system design" },
   onExit = () => history.back(),
   onTabChange,
+  onPlanChange,
+  onPlanPromptChange,
+  onMentorSend,
+  onNewChat,
+  historyItems,
+  onLoadHistory,
+  onSelectHistory,
+  onViewSession,
+  models: propModels,
+  model: propModel,
+  onModelChange: propOnModelChange,
+  byokOn: propByokOn,
+  onByokToggle,
+  fileMenuSlot,
+  exportMenuSlot,
+  onFileMenu,
+  onExport,
+  onCommit,
+  committing,
+  onRun,
+  running,
+  onSubmit,
+  submitting,
+  onStatusNotice,
   className,
 }: SystemDesignStudioProps) {
-  const ctrl = usePlan(initialPlan, api);
+  const ctrl = usePlan(initialPlan, api, onPlanChange, onStatusNotice);
 
   // navigation
   const [tab, setTab] = useState<DesignView>("hld");
@@ -1603,13 +1891,23 @@ export default function SystemDesignStudio({
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [bottomTab, setBottomTab] = useState<"plan" | "solution">("plan");
 
-  // mentor
+  // mentor (per-mode conversation state so mode tab and content always match)
   const [mentorOpen, setMentorOpen] = useState(true);
   const [mode, setMode] = useState<MentorMode>("plan");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const models = ["DeepSeek Flash", "Claude Sonnet", "GPT-4.1 mini", "Gemini Flash"];
-  const [model, setModel] = useState(models[0]);
-  const [byok, setByok] = useState(false);
+  const [messagesByMode, setMessagesByMode] = useState<Record<MentorMode, ChatMessage[]>>({
+    ask: [],
+    plan: [],
+    agent: [],
+    fix: [],
+  });
+  const [chatBusy, setChatBusy] = useState(false);
+  const fallbackModels = ["DeepSeek Flash", "Claude Sonnet", "GPT-4.1 mini", "Gemini Flash"];
+  const models = propModels && propModels.length > 0 ? propModels : fallbackModels;
+  const [internalModel, setInternalModel] = useState(models[0]);
+  const model = propModel ?? internalModel;
+  const setModel = propOnModelChange ?? setInternalModel;
+  const [internalByok, setInternalByok] = useState(false);
+  const byok = propByokOn ?? internalByok;
 
   const openPlan = useCallback((stepId?: string) => {
     if (stepId) setSelectedStepId(stepId);
@@ -1617,16 +1915,86 @@ export default function SystemDesignStudio({
     setView("plan");
   }, []);
 
+  const planMeta = useMemo(
+    () => ({
+      id: problem.id,
+      name: problem.name,
+      fileName: `plan_${problem.id}.md`,
+      filePath: `.yuvro-developer/plan/plan.md`,
+    }),
+    [problem.id, problem.name]
+  );
+
   const onSend = async (text: string) => {
-    setMessages((m) => [...m, { id: crypto.randomUUID(), role: "user", text }]);
-    if (mode === "plan") {
-      // Plan mode updates THE plan (new version) — it never creates another plan file.
-      if (ctrl.plan) await ctrl.regenerate();
-      else await ctrl.createPlan({ id: problem.id, name: problem.name, fileName: `plan_${problem.id}.md`, filePath: `.yuvro-developer/plan/plan_${problem.id}.md` });
-      setMessages((m) => [...m, { id: crypto.randomUUID(), role: "mentor", text: "Done. Each step is checked against your board, so it only turns green when it's really there.", planCard: true }]);
+    const activeMode = mode;
+    const userMsgId = crypto.randomUUID();
+    setMessagesByMode((prev) => ({
+      ...prev,
+      [activeMode]: [...prev[activeMode], { id: userMsgId, role: "user", text }],
+    }));
+
+    if (activeMode === "plan") {
+      onPlanPromptChange?.(text);
+      const ok = ctrl.plan ? await ctrl.regenerate() : await ctrl.createPlan(planMeta);
+      onPlanPromptChange?.(null);
+      setMessagesByMode((prev) => ({
+        ...prev,
+        plan: [
+          ...prev.plan,
+          {
+            id: crypto.randomUUID(),
+            role: "mentor",
+            text: ok
+              ? "Done. Each step is checked against your board, so it only turns green when it's really there."
+              : "Could not update the plan. Check your connection or sign in and try again.",
+            planCard: ok,
+          },
+        ],
+      }));
+      return;
+    }
+
+    const replyId = crypto.randomUUID();
+    setMessagesByMode((prev) => ({
+      ...prev,
+      [activeMode]: [...prev[activeMode], { id: replyId, role: "mentor", text: "" }],
+    }));
+    setChatBusy(true);
+    try {
+      if (onMentorSend) {
+        const finalText = await onMentorSend(text, activeMode, model, byok, (accumulated) => {
+          setMessagesByMode((prev) => ({
+            ...prev,
+            [activeMode]: prev[activeMode].map((m) => (m.id === replyId ? { ...m, text: accumulated } : m)),
+          }));
+        });
+        setMessagesByMode((prev) => ({
+          ...prev,
+          [activeMode]: prev[activeMode].map((m) => (m.id === replyId ? { ...m, text: finalText || m.text || "Done." } : m)),
+        }));
+      } else {
+        setMessagesByMode((prev) => ({
+          ...prev,
+          [activeMode]: prev[activeMode].map((m) => (m.id === replyId ? { ...m, text: "Mentor endpoint not connected." } : m)),
+        }));
+      }
+    } catch (err: any) {
+      setMessagesByMode((prev) => ({
+        ...prev,
+        [activeMode]: prev[activeMode].map((m) =>
+          m.id === replyId ? { ...m, text: `Error: ${err?.message || "Mentor request failed."}` } : m
+        ),
+      }));
+    } finally {
+      setChatBusy(false);
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => { });
     } else {
-      // TODO: call your mentor endpoint for ask / agent / fix with `model` and `byok`
-      setMessages((m) => [...m, { id: crypto.randomUUID(), role: "mentor", text: "…" }]);
+      document.exitFullscreen?.().catch(() => { });
     }
   };
 
@@ -1643,16 +2011,22 @@ export default function SystemDesignStudio({
           onTabChange?.(t);
         }}
         score={score}
+        onScoreClick={onScoreClick}
         branch={status.branch}
         layout={layout}
         onLayoutChange={setLayout}
         onExit={onExit}
-        onFileMenu={() => {/* open your File menu — include Reset here */}}
-        onExport={() => {/* open your Export menu */}}
-        onCommit={() => {/* commit */}}
-        onRun={() => {/* run checks */}}
-        onSubmit={() => {/* submit */}}
-        onFullscreen={() => document.documentElement.requestFullscreen?.()}
+        onFileMenu={onFileMenu ?? (() => { })}
+        fileMenuSlot={fileMenuSlot}
+        onExport={onExport ?? (() => { })}
+        exportMenuSlot={exportMenuSlot}
+        onCommit={onCommit ?? (() => { })}
+        committing={committing}
+        onRun={onRun ?? (() => { })}
+        running={running}
+        onSubmit={onSubmit ?? (() => { })}
+        submitting={submitting}
+        onFullscreen={toggleFullscreen}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -1675,6 +2049,7 @@ export default function SystemDesignStudio({
                 setPlanTab("document");
                 setView("plan");
               }}
+              onViewSession={onViewSession}
               solution={solutionEditor}
             />
           </div>
@@ -1686,7 +2061,8 @@ export default function SystemDesignStudio({
             selectedStepId={selectedStepId}
             onSelectStep={setSelectedStepId}
             onBackToBoard={() => setView("board")}
-            newPlanMeta={{ id: problem.id, name: problem.name, fileName: `plan_${problem.id}.md`, filePath: `.yuvro-developer/plan/plan_${problem.id}.md` }}
+            onViewSession={onViewSession}
+            newPlanMeta={planMeta}
             solution={solutionEditor}
           />
         )}
@@ -1696,10 +2072,19 @@ export default function SystemDesignStudio({
             activeTabLabel={tabLabels[tab]}
             mode={mode}
             onModeChange={setMode}
-            messages={messages}
+            messages={messagesByMode[mode]}
             onSend={onSend}
-            onNewChat={() => setMessages([])} // conversation only — never touches the plan
-            onHistory={() => {/* open chat history */}}
+            onNewChat={() => {
+              setMessagesByMode((prev) => ({ ...prev, [mode]: [] }));
+              onNewChat?.(mode);
+            }}
+            onHistory={() => onLoadHistory?.(mode)}
+            historyItems={historyItems}
+            onSelectHistory={async (sessionId) => {
+              if (!onSelectHistory) return;
+              const loaded = await onSelectHistory(sessionId, mode);
+              setMessagesByMode((prev) => ({ ...prev, [mode]: loaded }));
+            }}
             onClose={() => setMentorOpen(false)}
             plan={ctrl.plan}
             onOpenPlan={() => openPlan()}
@@ -1707,22 +2092,21 @@ export default function SystemDesignStudio({
             model={model}
             onModelChange={setModel}
             byokOn={byok}
-            onByokToggle={() => setByok((b) => !b) /* open your API-key settings when turning on */}
-            busy={ctrl.busy}
+            onByokToggle={onByokToggle ?? (() => setInternalByok((b) => !b))}
+            busy={ctrl.busy || chatBusy}
           />
         )}
       </div>
 
-      <footer className="flex h-7 shrink-0 items-center gap-4 border-t border-slate-200 bg-white px-3.5 font-mono text-[11px] text-slate-500">
+      <footer className="flex h-7 shrink-0 items-center gap-4 border-t border-slate-200 bg-white px-3.5 pr-28 font-mono text-[11px] text-slate-500">
         <span className="text-[#4F6CC4]">{ctrl.plan ? ctrl.plan.filePath : "No plan file"}</span>
         <span>{status.activeTabLabel}</span>
         <span>{status.components} components · {status.connections} connection{status.connections === 1 ? "" : "s"}</span>
         <span>{status.apiEndpoints} API endpoints</span>
         <span>{status.branch}</span>
         <span className="ml-auto">AI Credits <b className="text-[#4F6CC4]">{status.aiCredits.toLocaleString("en-IN")}</b></span>
-        <button type="button" className="h-[22px] rounded-full border border-slate-200 bg-white px-2.5  text-[11px] text-slate-700 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]">Feedback</button>
         {!mentorOpen && (
-          <button type="button" onClick={() => setMentorOpen(true)} className="h-[22px] rounded-full bg-[#5E7DD5] px-2.5  text-[11px] font-semibold text-white hover:bg-[#4F6CC4]">AI Mentor</button>
+          <button type="button" onClick={() => setMentorOpen(true)} className="h-[22px] rounded-full bg-[#5E7DD5] px-2.5 text-[11px] font-semibold text-white hover:bg-[#4F6CC4]">AI Mentor</button>
         )}
       </footer>
     </div>

@@ -114,6 +114,7 @@ export const BYOKModal: React.FC<BYOKModalProps> = ({
   }, [agents]);
 
   const fetchKeys = async () => {
+    if (!yhubApiAuthUtil.getAuthToken()) return;
     try {
       const data = await userKeysService.getKeys();
       setKeys(data);
@@ -132,7 +133,7 @@ export const BYOKModal: React.FC<BYOKModalProps> = ({
       setSelectedProvider(providers[0].id);
     }
 
-    if (!passedAgents || passedAgents.length === 0) {
+    if ((!passedAgents || passedAgents.length === 0) && yhubApiAuthUtil.getAuthToken()) {
       yhubApiAuthUtil
         .get<BackendAIAgent[]>("/agents/")
         .then((data) => {
