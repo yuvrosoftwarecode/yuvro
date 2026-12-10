@@ -864,20 +864,6 @@ function EvaluationWorkspace() {
         )}
       </div>
 
-      {/* Fixed bottom-right feedback button (hidden when library is open) */}
-      {!isLibraryOpen && (
-        <button
-          className="fb"
-          type="button"
-          onClick={() => {
-            const form = document.querySelector(".feedback-trigger");
-            if (form) (form as HTMLElement).click();
-          }}
-        >
-          Feedback
-        </button>
-      )}
-
       {/* Modals & drawers */}
       {addSectionOpen && (
         <AddSectionModal

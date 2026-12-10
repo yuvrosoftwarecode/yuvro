@@ -90,9 +90,7 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
   const location = useLocation();
-  const hideSupportFeedback =
-    location.pathname === "/recruiter-login" ||
-    location.pathname.startsWith("/recruiter-login/");
+  const showSupportFeedback = location.pathname.replace(/\/+$/, "") === "/student/dashboard";
 
   const app = (
     <QueryClientProvider client={queryClient}>
@@ -101,7 +99,7 @@ function RootComponent() {
           <AnalyticsProvider>
             <HeadContent />
             <Outlet />
-            {!hideSupportFeedback && <SupportFeedbackButton />}
+            {showSupportFeedback && <SupportFeedbackButton />}
             <Toaster position="top-right" />
           </AnalyticsProvider>
         </CreditWalletProvider>
