@@ -280,6 +280,15 @@ export interface CreateStudioApiParams {
 }
 
 export function createRealStudioApi(params: CreateStudioApiParams): StudioApi {
+  const getCustomPromptOverride = (): string => {
+    try {
+      const val = typeof window !== "undefined" ? localStorage.getItem("yuvro_custom_system_prompt") || "" : "";
+      return val.trim() ? `\n\n[USER CUSTOM PROMPT OVERRIDE]:\n${val.trim()}` : "";
+    } catch {
+      return "";
+    }
+  };
+
   return {
     async generatePlan(): Promise<PlanSection[]> {
       const board = params.getBoard();
@@ -306,7 +315,7 @@ Each step must have:
 
       const res = await runAIRequest({
         prompt,
-        pageContent: `${buildSystemDesignContext(params.problemName, params.getActiveTab(), board)}\n\n[MODE: PLAN]`,
+        pageContent: `${buildSystemDesignContext(params.problemName, params.getActiveTab(), board)}\n\n[MODE: PLAN]${getCustomPromptOverride()}`,
         mode: "plan",
         title: `Plan: ${params.problemName}`,
         agent,
@@ -391,7 +400,7 @@ Each step must have:
 
       const res = await runAIRequest({
         prompt,
-        pageContent: `${buildSystemDesignContext(params.problemName, targetView, beforeBoard)}\n\nTarget Design File: ${targetFile}\n\n[MODE: AGENT]`,
+        pageContent: `${buildSystemDesignContext(params.problemName, targetView, beforeBoard)}\n\nTarget Design File: ${targetFile}\n\n[MODE: AGENT]${getCustomPromptOverride()}`,
         mode: "agent",
         title: targetStep ? `Step ${targetStep.number}: ${targetStep.title}` : `Agent Step ${stepId}`,
         agent,
@@ -450,7 +459,7 @@ Each step must have:
 
       const res = await runAIRequest({
         prompt,
-        pageContent: `${buildSystemDesignContext(params.problemName, targetView, board)}\n\n[MODE: ASK]`,
+        pageContent: `${buildSystemDesignContext(params.problemName, targetView, board)}\n\n[MODE: ASK]${getCustomPromptOverride()}`,
         mode: "ask",
         title: targetStep ? `Hint ${targetStep.number}: ${targetStep.title}` : `Hint ${stepId}`,
         agent,

@@ -500,8 +500,17 @@ function IconButton({ label, children, className, ...rest }: ButtonHTMLAttribute
   );
 }
 
-function Badge({ children }: { children: ReactNode }) {
-  return <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-[#2E5BC0] bg-[#EEF3FC]">{children}</span>;
+function Badge({ children, tone = "blue" }: { children: ReactNode; tone?: "blue" | "neutral" }) {
+  return (
+    <span
+      className={cx(
+        "rounded px-1.5 py-0.5 text-[11px] font-semibold",
+        tone === "neutral" ? "bg-slate-200/80 text-slate-700" : "bg-[#EEF3FC] text-[#2E5BC0]"
+      )}
+    >
+      {children}
+    </span>
+  );
 }
 
 const pillStyles: Record<StepStatus, string> = {
@@ -580,6 +589,11 @@ const Icon = {
   Clock: () => (<svg {...s}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>),
   Close: () => (<svg {...s}><path d="M6 6l12 12M18 6L6 18" /></svg>),
   Mic: () => (<svg {...s}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3" /></svg>),
+  Sliders: () => (
+    <svg {...s} width={14} height={14}>
+      <path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4" strokeLinecap="round" />
+    </svg>
+  ),
   Fullscreen: () => (<svg {...s} width={14} height={14}><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>),
   LayoutOne: () => (<svg {...s} width={14} height={14}><rect x="3" y="4" width="18" height="16" rx="2" /></svg>),
   LayoutTwo: () => (<svg {...s} width={14} height={14}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg>),
@@ -846,6 +860,19 @@ function AIMentor(p: AIMentorProps) {
   const [text, setText] = useState("");
   const [modelOpen, setModelOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [showPromptConfig, setShowPromptConfig] = useState(false);
+  const [customSystemPrompt, setCustomSystemPrompt] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        return localStorage.getItem("yuvro_custom_system_prompt") || "";
+      } catch {
+        return "";
+      }
+    }
+    return "";
+  });
+  const [promptDraft, setPromptDraft] = useState(customSystemPrompt);
+  const [promptSavedNotice, setPromptSavedNotice] = useState(false);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -864,8 +891,31 @@ function AIMentor(p: AIMentorProps) {
     const t = text.trim();
     if (!t || p.busy) return;
     setTagMenuOpen(false);
+    setShowPromptConfig(false);
     p.onSend(t);
     setText("");
+  };
+
+  const openPromptConfig = () => {
+    setHistoryOpen(false);
+    setPromptDraft(customSystemPrompt);
+    setPromptSavedNotice(false);
+    setShowPromptConfig((prev) => !prev);
+  };
+
+  const savePromptConfig = (nextValue: string) => {
+    setCustomSystemPrompt(nextValue);
+    if (typeof window !== "undefined") {
+      try {
+        if (nextValue.trim()) {
+          localStorage.setItem("yuvro_custom_system_prompt", nextValue);
+        } else {
+          localStorage.removeItem("yuvro_custom_system_prompt");
+        }
+      } catch {}
+    }
+    setPromptSavedNotice(true);
+    setShowPromptConfig(false);
   };
 
   const handleVoice = () => {
@@ -906,7 +956,8 @@ function AIMentor(p: AIMentorProps) {
   const stepCount = version ? allSteps(version.sections).length : 0;
 
   return (
-    <aside aria-label="AI Mentor" style={{ width: p.width ?? 372 }} className="flex shrink-0 flex-col border-l border-slate-200 bg-white">
+    <aside aria-label="AI Mentor" style={{ width: p.width ?? 372 }} className="mentor-glow-panel relative flex shrink-0 flex-col overflow-hidden rounded-l-lg border border-[#5E7DD5]/75 bg-white">
+      <span aria-hidden="true" className="mentor-glow-beam" />
       {/* Header */}
       <div className="flex flex-col gap-3 border-b border-slate-100 px-3.5 pb-3 pt-3.5">
         <div className="flex items-start gap-1.5">
@@ -914,27 +965,109 @@ function AIMentor(p: AIMentorProps) {
             <span className="text-sm font-semibold text-slate-900">AI Mentor</span>
             <span className="text-xs text-slate-500">Sees {p.activeTabLabel} + 3 linked views</span>
           </div>
-          <Button size="sm" className="ml-auto" onClick={() => { setHistoryOpen(false); p.onNewChat(); }} title="Start a new conversation. Your plan is not affected.">
+          <Button size="sm" className="ml-auto" onClick={() => { setHistoryOpen(false); setShowPromptConfig(false); p.onNewChat(); }} title="Start a new conversation. Your plan is not affected.">
             + New chat
           </Button>
           <IconButton
+            label="Configure System & User Prompt"
+            className={cx(
+              "relative text-slate-600",
+              showPromptConfig ? "bg-[#EEF3FC] text-[#4F6CC4]" : ""
+            )}
+            onClick={openPromptConfig}
+          >
+            <Icon.Sliders />
+            {customSystemPrompt.trim() && (
+              <span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#3B6FD4]" />
+            )}
+          </IconButton>
+          <IconButton
             label="Chat history"
-            className={historyOpen ? "bg-[#EEF3FC] text-[#4F6CC4]" : ""}
+            className={cx(
+              "text-slate-600",
+              historyOpen ? "bg-[#EEF3FC] text-[#4F6CC4]" : ""
+            )}
             onClick={() => {
               const next = !historyOpen;
+              setShowPromptConfig(false);
               setHistoryOpen(next);
               if (next) p.onHistory();
             }}
           >
             <Icon.Clock />
           </IconButton>
-          <IconButton label="Close mentor" onClick={p.onClose}><Icon.Close /></IconButton>
+          <IconButton label="Close mentor" className="text-slate-600" onClick={p.onClose}><Icon.Close /></IconButton>
         </div>
-        <Segmented role="tablist" label="Mentor mode" value={p.mode} options={modes} onChange={p.onModeChange} />
+        <Segmented role="tablist" label="Mentor mode" value={p.mode} options={modes} onChange={(m) => { setShowPromptConfig(false); p.onModeChange(m); }} />
+        {promptSavedNotice && !showPromptConfig && (
+          <div className="flex items-center justify-between rounded-md border border-[#C8D8F8] bg-[#EEF3FC]/75 px-2.5 py-1 text-[11px] text-[#2E5BC0]">
+            <span>{customSystemPrompt.trim() ? "Custom prompt override saved." : "Custom prompt cleared."}</span>
+            <button type="button" onClick={() => setPromptSavedNotice(false)} className="text-[11px] font-medium hover:underline">Dismiss</button>
+          </div>
+        )}
       </div>
 
-      {/* Conversation or History */}
-      {historyOpen ? (
+      {/* Prompt Config, History, or Conversation */}
+      {showPromptConfig ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-4">
+          <div className="flex items-start justify-between border-b border-slate-100 pb-2.5">
+            <div>
+              <h4 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                <span className="text-slate-600"><Icon.Sliders /></span>
+                <span>Prompt Configuration</span>
+              </h4>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Configure custom prompt overrides appended to AI context
+              </p>
+            </div>
+            <IconButton label="Close prompt configuration" className="h-6 w-6 text-slate-500" onClick={() => setShowPromptConfig(false)}>
+              <Icon.Close />
+            </IconButton>
+          </div>
+
+          <div className="flex flex-1 flex-col gap-1.5">
+            <label htmlFor="mentor-custom-prompt" className="flex items-center justify-between text-[11px] font-semibold text-slate-800">
+              <span>Custom Instructions / User Prompt Override</span>
+              <span className="font-normal text-[10.5px] text-slate-500">Appended to AI context</span>
+            </label>
+            <textarea
+              id="mentor-custom-prompt"
+              value={promptDraft}
+              onChange={(e) => setPromptDraft(e.target.value)}
+              placeholder="e.g. Always prioritize async event-driven architecture with Kafka, Redis read-through caching, strict DB normalization, and concise trade-off tables..."
+              className="min-h-[140px] w-full flex-1 resize-none rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 font-mono text-xs leading-relaxed text-slate-900 outline-none focus:border-[#5E7DD5] focus:ring-2 focus:ring-[#5E7DD5]/15"
+            />
+          </div>
+
+          <div className="space-y-1 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] text-slate-600">
+            <span className="flex items-center gap-1.5 font-semibold text-slate-800">
+              <span className="text-slate-600"><Icon.Sliders /></span>
+              AI Prompt Settings
+            </span>
+            <p>
+              Custom prompt instructions override or refine how AI Mentor plans, implements, diagnoses, and answers questions.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
+            {promptDraft.trim() && (
+              <Button
+                size="sm"
+                className="mr-auto text-slate-600"
+                onClick={() => setPromptDraft("")}
+              >
+                Clear
+              </Button>
+            )}
+            <Button size="sm" onClick={() => setShowPromptConfig(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => savePromptConfig(promptDraft)}>
+              Save Configuration
+            </Button>
+          </div>
+        </div>
+      ) : historyOpen ? (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3.5 py-4">
           <div className="flex items-center justify-between">
             <SectionLabel>Past {modes.find((m) => m.value === p.mode)?.label} chats</SectionLabel>
@@ -1039,9 +1172,9 @@ function AIMentor(p: AIMentorProps) {
           <button
             type="button"
             onClick={p.onOpenPlan}
-            className="inline-flex h-[30px] items-center gap-2 self-start rounded-[7px] border border-[#BFD0F2] bg-[#EEF3FC] px-2.5 text-xs text-[#4F6CC4] hover:bg-[#E3EBFA]"
+            className="inline-flex h-[30px] items-center gap-2 self-start rounded-[7px] border border-slate-200 bg-slate-100/80 px-2.5 text-xs text-slate-700 hover:border-slate-300 hover:bg-slate-100"
           >
-            <Badge>Plan v{p.plan.currentVersion}</Badge>
+            <Badge tone="neutral">Plan v{p.plan.currentVersion}</Badge>
             Using this plan · open ›
           </button>
         )}
@@ -1090,8 +1223,9 @@ function AIMentor(p: AIMentorProps) {
             <IconButton label="Tag a view or file" onClick={() => setTagMenuOpen((o) => !o)}><span className="text-sm">@</span></IconButton>
             <IconButton label="Voice input" className={listening ? "bg-[#EEF3FC] text-[#3B6FD4]" : ""} onClick={handleVoice}><Icon.Mic /></IconButton>
 
-            <Button size="sm" className="ml-1 max-w-[140px] truncate" aria-haspopup="listbox" aria-expanded={modelOpen} onClick={() => setModelOpen((o) => !o)}>
-              {p.model} ▾
+            <Button size="sm" className="ml-0.5 max-w-[144px] justify-start" aria-haspopup="listbox" aria-expanded={modelOpen} onClick={() => setModelOpen((o) => !o)}>
+              <span className="min-w-0 truncate">{p.model}</span>
+              <span className="shrink-0">▾</span>
             </Button>
             {modelOpen && (
               <ul role="listbox" aria-label="Model" className="absolute bottom-9 left-16 z-20 max-h-56 w-52 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
@@ -2301,7 +2435,7 @@ export default function SystemDesignStudio({
             type="button"
             onClick={() => setMentorOpen(true)}
             aria-label="Open AI Mentor"
-            className="absolute right-0 top-1/2 z-30 -translate-y-1/2 flex flex-col items-center gap-1.5 rounded-l-xl border border-r-0 border-slate-200 bg-white px-2 py-3 text-slate-800 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
+            className="absolute right-0 top-[20%] z-30 -translate-y-1/2 flex flex-col items-center gap-1.5 rounded-l-xl border border-r-0 border-slate-200 bg-white px-2 py-3 text-slate-800 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-slate-700" aria-hidden="true">
               <rect x="4" y="6" width="16" height="12" rx="3" />

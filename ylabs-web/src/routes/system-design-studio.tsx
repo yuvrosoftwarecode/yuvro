@@ -3734,9 +3734,16 @@ export function SystemDesignStudio({
     const agent = agents.find((a) => a.name === modelName) || activeAgentRef.current;
     const backendMode = activeMode === "fix" ? "bugfix" : activeMode;
     const context = buildSystemDesignContext(realProblemName, tab, designRef.current);
+    let customPromptOverride = "";
+    try {
+      const storedPrompt = typeof window !== "undefined" ? localStorage.getItem("yuvro_custom_system_prompt") || "" : "";
+      if (storedPrompt.trim()) {
+        customPromptOverride = `\n\n[USER CUSTOM PROMPT OVERRIDE]:\n${storedPrompt.trim()}`;
+      }
+    } catch {}
     const res = await runAIRequest({
       prompt: text,
-      pageContent: `${context}\n\n[MODE: ${activeMode.toUpperCase()}]`,
+      pageContent: `${context}\n\n[MODE: ${activeMode.toUpperCase()}]${customPromptOverride}`,
       mode: backendMode,
       title: `${realProblemName} · ${activeMode}`,
       agent,
