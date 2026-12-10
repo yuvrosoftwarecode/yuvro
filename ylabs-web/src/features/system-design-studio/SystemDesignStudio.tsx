@@ -599,34 +599,56 @@ function inline(text: string): ReactNode[] {
 
 function MarkdownPreview({ markdown }: { markdown: string }) {
   const out: ReactNode[] = [];
-  markdown.split("\n").forEach((raw, i) => {
-    const line = raw.trimEnd();
+  const lines = markdown.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trimEnd();
     const t = line.trim();
-    if (!t) return out.push(<div key={i} className="h-2" />);
-    if (t.startsWith("# ")) return out.push(<h1 key={i} className="text-xl font-semibold text-slate-900">{inline(t.slice(2))}</h1>);
-    if (t.startsWith("## ")) return out.push(<h2 key={i} className="mt-2 text-[15px] font-semibold text-slate-900">{inline(t.slice(3))}</h2>);
+    if (t.startsWith("```")) {
+      const codeLines: string[] = [];
+      let j = i + 1;
+      while (j < lines.length && !lines[j].trim().startsWith("```")) {
+        codeLines.push(lines[j]);
+        j++;
+      }
+      out.push(
+        <pre key={i} className="my-1.5 overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11.5px] leading-relaxed text-slate-800">
+          <code>{codeLines.join("\n")}</code>
+        </pre>
+      );
+      i = j;
+      continue;
+    }
+    if (!t) { out.push(<div key={i} className="h-2" />); continue; }
+    if (t.startsWith("# ")) { out.push(<h1 key={i} className="text-xl font-semibold text-slate-900">{inline(t.slice(2))}</h1>); continue; }
+    if (t.startsWith("## ")) { out.push(<h2 key={i} className="mt-2 text-[15px] font-semibold text-slate-900">{inline(t.slice(3))}</h2>); continue; }
+    if (t.startsWith("### ")) { out.push(<h3 key={i} className="mt-1.5 text-[13.5px] font-semibold text-slate-900">{inline(t.slice(4))}</h3>); continue; }
     const box = t.match(/^- \[( |x)\] (.*)$/i);
     if (box) {
       const checked = box[1].toLowerCase() === "x";
-      return out.push(
+      out.push(
         <div key={i} className="flex gap-2.5">
           <span aria-hidden="true">{checked ? "☑" : "☐"}</span>
           <span className={checked ? "text-slate-500 line-through" : "text-slate-900"}>{inline(box[2])}</span>
         </div>
       );
+      continue;
     }
     if (t.startsWith(">")) {
       const body = t.replace(/^>\s?/, "");
       const isThinking = body.toLowerCase().startsWith("my thinking");
-      return out.push(
+      out.push(
         <div key={i} className={isThinking ? "ml-6 rounded-md bg-[#EEF3FC] px-3 py-1.5 text-[13px] text-[#1F3F80]" : "ml-6 border-l-[3px] border-slate-200 bg-slate-50 px-3 py-1.5 text-[13px] text-slate-600"}>
           {inline(body)}
         </div>
       );
+      continue;
     }
-    if (t.startsWith("- ")) return out.push(<div key={i}>• {inline(t.slice(2))}</div>);
-    return out.push(<p key={i} className={/^created/i.test(t) ? "text-xs text-slate-500" : ""}>{inline(t)}</p>);
-  });
+    if (/^[-*]\s+/.test(t)) {
+      out.push(<div key={i} className="flex gap-2 pl-2"><span>•</span><span>{inline(t.replace(/^[-*]\s+/, ""))}</span></div>);
+      continue;
+    }
+    out.push(<p key={i} className={/^created/i.test(t) ? "text-xs text-slate-500" : ""}>{inline(t)}</p>);
+  }
   return <div className="flex flex-col gap-1.5 text-sm leading-relaxed text-slate-700">{out}</div>;
 }
 
@@ -684,12 +706,12 @@ function StudioHeader(p: StudioHeaderProps) {
   const showSubmit = p.showSubmit ?? true;
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3">
+    <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 overflow-hidden border-b border-slate-200 bg-white px-3">
       {showExit && <Button onClick={p.onExit}>‹ Exit</Button>}
       {showFileMenu && (p.fileMenuSlot ?? <Button variant="ghost" onClick={p.onFileMenu}>File ▾</Button>)}
       {p.headerBadgesSlot}
       {(showExit || showFileMenu || p.headerBadgesSlot) && <Divider />}
-      <nav aria-label="Design views" className="flex items-center gap-5 px-1 text-sm">
+      <nav aria-label="Design views" className="flex min-w-0 items-center gap-5 overflow-x-auto px-1 text-sm [scrollbar-width:none]">
         {tabs.map((t) => {
           const active = t.value === p.activeTab;
           return (
@@ -711,7 +733,7 @@ function StudioHeader(p: StudioHeaderProps) {
         })}
       </nav>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         {showScore && (
           <button
             type="button"
@@ -724,12 +746,9 @@ function StudioHeader(p: StudioHeaderProps) {
         {p.exportMenuSlot ?? <Button onClick={p.onExport}>Export ▾</Button>}
         {p.repoBadge}
         {showCommit && (
-          <>
-            <Button className="font-mono text-xs" title="Current branch" onClick={p.onCommit}>{p.branch}</Button>
-            <Button onClick={p.onCommit} disabled={p.committing}>
-              {p.committing ? "Pushing…" : (p.commitLabel || "Commit")}
-            </Button>
-          </>
+          <Button onClick={p.onCommit} disabled={p.committing}>
+            {p.committing ? "Pushing…" : (p.commitLabel || "Commit")}
+          </Button>
         )}
         {(showRun || showSubmit) && <Divider />}
         {showRun && (
@@ -793,6 +812,7 @@ interface AIMentorProps {
   tagFiles?: string[];
   busy?: boolean;
   width?: number;
+  renderMarkdown?: (markdown: string) => ReactNode;
 }
 
 const modes: { value: MentorMode; label: string }[] = [
@@ -951,14 +971,46 @@ function AIMentor(p: AIMentorProps) {
               {emptyModeDescriptions[p.mode](Boolean(p.plan))}
             </p>
           )}
-          {p.messages.map((m) =>
-            m.role === "user" ? (
-              <div key={m.id} className="max-w-[85%] self-end rounded-xl rounded-br-sm bg-slate-100 px-3 py-2 text-[13px] leading-normal text-slate-900">
-                {m.text}
-              </div>
-            ) : (
-              <div key={m.id} className="flex flex-col gap-3">
-                <div className="whitespace-pre-line text-[13px] leading-relaxed text-slate-800">{m.text || (p.busy ? "Thinking…" : "")}</div>
+          {p.messages.map((m, idx) => {
+            const isLast = idx === p.messages.length - 1;
+            const isLive = Boolean(p.busy && isLast);
+            if (m.role === "user") {
+              return (
+                <div key={m.id} className="max-w-[85%] self-end rounded-xl rounded-br-sm bg-slate-100 px-3 py-2 text-[13px] leading-normal text-slate-900">
+                  {m.text}
+                </div>
+              );
+            }
+            const busyStatusText =
+              p.mode === "plan"
+                ? "Drafting step-by-step plan…"
+                : p.mode === "agent"
+                  ? "Designing components & schemas…"
+                  : p.mode === "fix"
+                    ? "Diagnosing issues on your board…"
+                    : "Thinking through your architecture…";
+            return (
+              <div key={m.id} className="flex flex-col gap-2.5">
+                {m.text ? (
+                  <div className="min-w-0 text-[13px] leading-relaxed text-slate-800">
+                    {p.renderMarkdown ? p.renderMarkdown(m.text) : <MarkdownPreview markdown={m.text} />}
+                    {isLive && (
+                      <div className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#3B6FD4]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#3B6FD4] animate-pulse" />
+                        <span>Streaming…</span>
+                      </div>
+                    )}
+                  </div>
+                ) : isLive ? (
+                  <div className="flex items-center gap-2.5 rounded-lg border border-[#C8D8F8] bg-[#EEF3FC]/70 px-3 py-2.5 text-xs text-[#2E5BC0]">
+                    <div className="flex items-center gap-1" aria-hidden="true">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#3B6FD4] animate-bounce [animation-delay:-0.25s]" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#3B6FD4] animate-bounce [animation-delay:-0.12s]" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#3B6FD4] animate-bounce" />
+                    </div>
+                    <span className="font-medium">{busyStatusText}</span>
+                  </div>
+                ) : null}
                 {m.planCard && p.plan && (
                   <div className="flex flex-col gap-2 rounded-[10px] border border-slate-200 p-3">
                     <div className="flex items-center gap-2">
@@ -971,13 +1023,13 @@ function AIMentor(p: AIMentorProps) {
                     <span className="truncate font-mono text-[11px] text-slate-500" title={p.plan.filePath}>{p.plan.filePath}</span>
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-green-800">Saved &amp; synced</span>
-                      <Button size="sm" className="ml-auto text-[#4F6CC4]" onClick={p.onOpenPlan}>Open plan →</Button>
+                      <Button size="sm" className="ml-auto text-[#3B6FD4]" onClick={p.onOpenPlan}>Open plan →</Button>
                     </div>
                   </div>
                 )}
               </div>
-            )
-          )}
+            );
+          })}
         </div>
       )}
 
@@ -1877,6 +1929,7 @@ export interface SystemDesignStudioProps {
   showLayoutControls?: boolean;
   showMentorPanel?: boolean;
   showBottomPanel?: boolean;
+  renderMentorMarkdown?: (markdown: string) => ReactNode;
   onFileMenu?: () => void;
   onExport?: () => void;
   onCommit?: () => void;
@@ -1936,6 +1989,7 @@ export default function SystemDesignStudio({
   showLayoutControls = true,
   showMentorPanel = true,
   showBottomPanel = true,
+  renderMentorMarkdown,
   onFileMenu,
   onExport,
   onCommit,
@@ -2005,23 +2059,33 @@ export default function SystemDesignStudio({
     }));
 
     if (activeMode === "plan") {
-      onPlanPromptChange?.(text);
-      const ok = ctrl.plan ? await ctrl.regenerate() : await ctrl.createPlan(planMeta);
-      onPlanPromptChange?.(null);
+      const replyId = crypto.randomUUID();
       setMessagesByMode((prev) => ({
         ...prev,
-        plan: [
-          ...prev.plan,
-          {
-            id: crypto.randomUUID(),
-            role: "mentor",
-            text: ok
-              ? "Done. Each step is checked against your board, so it only turns green when it's really there."
-              : "Could not update the plan. Check your connection or sign in and try again.",
-            planCard: ok,
-          },
-        ],
+        plan: [...prev.plan, { id: replyId, role: "mentor", text: "" }],
       }));
+      setChatBusy(true);
+      try {
+        onPlanPromptChange?.(text);
+        const ok = ctrl.plan ? await ctrl.regenerate() : await ctrl.createPlan(planMeta);
+        onPlanPromptChange?.(null);
+        setMessagesByMode((prev) => ({
+          ...prev,
+          plan: prev.plan.map((m) =>
+            m.id === replyId
+              ? {
+                  ...m,
+                  text: ok
+                    ? "Done. Each step is checked against your board, so it only turns green when it's really there."
+                    : "Could not update the plan. Check your connection or sign in and try again.",
+                  planCard: ok,
+                }
+              : m
+          ),
+        }));
+      } finally {
+        setChatBusy(false);
+      }
       return;
     }
 
@@ -2074,7 +2138,7 @@ export default function SystemDesignStudio({
   const resolvedLeftPanel = sidePanel !== undefined ? sidePanel : problemPanel;
 
   return (
-    <div className={cx("flex h-screen min-w-[1280px] flex-col bg-slate-50 font-sans text-slate-900", className)}>
+    <div className={cx("flex w-full min-w-0 flex-col overflow-hidden bg-slate-50 font-sans text-slate-900", className || "h-screen")}>
       <StudioHeader
         activeTab={tab}
         onTabChange={(t) => {
@@ -2112,10 +2176,10 @@ export default function SystemDesignStudio({
         onFullscreen={toggleFullscreen}
       />
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {view === "board" ? (
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="flex min-h-0 flex-1 overflow-hidden">
               {activityBar}
               {showSidePanels && resolvedLeftPanel && (
                 <>
@@ -2227,31 +2291,35 @@ export default function SystemDesignStudio({
               tagFiles={tagFiles}
               busy={ctrl.busy || chatBusy}
               width={mentorWidth}
+              renderMarkdown={renderMentorMarkdown}
             />
           </>
         )}
 
         {showMentorPanel && !mentorOpen && (
-          <div className="flex w-9 shrink-0 flex-col items-center justify-center border-l border-slate-200 bg-white">
-            <button
-              type="button"
-              onClick={() => setMentorOpen(true)}
-              aria-label="Open AI Mentor"
-              className="flex items-center justify-center rounded-md border border-[#C8D8F8] bg-[#EEF3FC] px-1.5 py-3 text-xs font-semibold tracking-wide text-[#3B6FD4] transition-colors hover:bg-[#3B6FD4] hover:text-white cursor-pointer [writing-mode:vertical-rl] rotate-180"
-            >
+          <button
+            type="button"
+            onClick={() => setMentorOpen(true)}
+            aria-label="Open AI Mentor"
+            className="absolute right-0 top-1/2 z-30 -translate-y-1/2 flex flex-col items-center gap-1.5 rounded-l-xl border border-r-0 border-slate-200 bg-white px-2 py-3 text-slate-800 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-slate-700" aria-hidden="true">
+              <rect x="4" y="6" width="16" height="12" rx="3" />
+              <path d="M9 11h.01M15 11h.01M9 15h6M12 6V3" strokeLinecap="round" />
+            </svg>
+            <span className="text-[12px] font-medium tracking-wide [writing-mode:vertical-rl]">
               AI Mentor
-            </button>
-          </div>
+            </span>
+          </button>
         )}
       </div>
 
-      <footer className="flex h-7 shrink-0 items-center gap-4 border-t border-slate-200 bg-white px-3.5 font-mono text-[11px] text-slate-500">
+      <footer className="flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-slate-200 bg-white px-3.5 font-mono text-[11px] text-slate-500">
         <span className="truncate text-[#3B6FD4]">{status.activeFile || (ctrl.plan ? ctrl.plan.filePath : "No plan file")}</span>
-        <span>{status.activeTabLabel}</span>
-        <span>{status.components} components · {status.connections} connection{status.connections === 1 ? "" : "s"}</span>
-        <span>{status.apiEndpoints} API endpoints</span>
-        <span>{status.branch}</span>
-        <span className="ml-auto">AI Credits <b className="text-[#3B6FD4]">{status.aiCredits.toLocaleString("en-IN")}</b></span>
+        <span className="whitespace-nowrap">{status.activeTabLabel}</span>
+        <span className="whitespace-nowrap">{status.components} components · {status.connections} connection{status.connections === 1 ? "" : "s"}</span>
+        <span className="whitespace-nowrap">{status.apiEndpoints} API endpoints</span>
+        <span className="ml-auto whitespace-nowrap">AI Credits <b className="text-[#3B6FD4]">{status.aiCredits.toLocaleString("en-IN")}</b></span>
       </footer>
     </div>
   );

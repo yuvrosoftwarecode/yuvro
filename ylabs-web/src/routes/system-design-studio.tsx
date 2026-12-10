@@ -3210,7 +3210,7 @@ export function SystemDesignStudio({
                     : "border-transparent text-slate-600 hover:bg-white/70 hover:text-slate-900"
                 }`}
               >
-                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-slate-600" />
                 <span className="max-w-[160px] truncate font-mono text-[11px]">{fName}</span>
                 <button
                   type="button"
@@ -3228,7 +3228,7 @@ export function SystemDesignStudio({
               <ContextMenuItem onSelect={() => setActiveStudioFile(fPath)}>Select Tab</ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem onSelect={() => handleFormatStudioFile(fPath)}>
-                <Wand2 className="mr-2 h-3.5 w-3.5 text-slate-400" />
+                <Wand2 className="mr-2 h-3.5 w-3.5 text-slate-600" />
                 Format Document
               </ContextMenuItem>
               <ContextMenuItem
@@ -3239,7 +3239,7 @@ export function SystemDesignStudio({
                   }
                 }}
               >
-                <Copy className="mr-2 h-3.5 w-3.5 text-slate-400" />
+                <Copy className="mr-2 h-3.5 w-3.5 text-slate-600" />
                 Copy File Path
               </ContextMenuItem>
               <ContextMenuSeparator />
@@ -3299,12 +3299,12 @@ export function SystemDesignStudio({
           >
             {fileViewMode === "raw" ? (
               <>
-                <Eye className="h-3 w-3 text-slate-400" />
+                <Eye className="h-3 w-3 text-slate-600" />
                 <span>Preview</span>
               </>
             ) : (
               <>
-                <Code2 className="h-3 w-3 text-slate-400" />
+                <Code2 className="h-3 w-3 text-slate-600" />
                 <span>Raw</span>
               </>
             )}
@@ -3335,7 +3335,7 @@ export function SystemDesignStudio({
             onClick={() => handleOpenStudioFile(activeDesignFile)}
             className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
           >
-            <Code2 className="h-3 w-3 text-slate-400" />
+            <Code2 className="h-3 w-3 text-slate-600" />
             <span>Raw Mode</span>
           </button>
         )}
@@ -3347,7 +3347,7 @@ export function SystemDesignStudio({
             title="Return to visual designer"
             className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
           >
-            <X className="h-3 w-3 text-slate-400" />
+            <X className="h-3 w-3 text-slate-600" />
             <span>Canvas</span>
           </button>
         )}
@@ -3837,7 +3837,7 @@ export function SystemDesignStudio({
           }}
           className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
         >
-          <FolderPlus className="w-3.5 h-3.5 text-slate-400" />
+          <FolderPlus className="w-3.5 h-3.5 text-slate-600" />
           <div className="flex flex-col">
             <span className="font-medium text-slate-900">New Project</span>
             <span className="text-[10px] text-slate-500">Blank architecture design</span>
@@ -3852,7 +3852,7 @@ export function SystemDesignStudio({
           }}
           className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
         >
-          <Github className="w-3.5 h-3.5 text-slate-400" />
+          <Github className="w-3.5 h-3.5 text-slate-600" />
           <div className="flex flex-col">
             <span className="font-medium text-slate-900">New Git Project</span>
             <span className="text-[10px] text-slate-500">Clone or link GitHub architecture</span>
@@ -3865,7 +3865,7 @@ export function SystemDesignStudio({
           }}
           className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
         >
-          <FolderKanban className="w-3.5 h-3.5 text-slate-400" />
+          <FolderKanban className="w-3.5 h-3.5 text-slate-600" />
           <div className="flex items-center justify-between flex-1">
             <span className="text-slate-900">Existing Projects</span>
             {savedProjects.length > 0 && (
@@ -3880,7 +3880,7 @@ export function SystemDesignStudio({
           onClick={() => setShowResetProgressDialog(true)}
           className="cursor-pointer text-xs flex items-center gap-2 py-1.5 text-slate-700 hover:text-red-600 focus:text-red-600"
         >
-          <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+          <RotateCcw className="w-3.5 h-3.5 text-slate-600" />
           <span>Reset Progress</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -3903,7 +3903,7 @@ export function SystemDesignStudio({
         </DropdownMenuLabel>
         <DropdownMenuItem onClick={exportAll4} className="cursor-pointer flex flex-col items-start py-2">
           <span className="font-semibold text-xs flex items-center gap-1.5 text-slate-900">
-            <Boxes className="h-3.5 w-3.5 text-slate-400" />
+            <Boxes className="h-3.5 w-3.5 text-slate-600" />
             Export All 4 Tabs at Once
           </span>
           <span className="text-[11px] text-slate-500 mt-0.5">
@@ -3913,25 +3913,25 @@ export function SystemDesignStudio({
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={exportCurrentTab} className="cursor-pointer flex flex-col items-start py-2">
           <span className="font-medium text-xs flex items-center gap-1.5 text-slate-900">
-            <FileCode2 className="h-3.5 w-3.5 text-slate-400" />
+            <FileCode2 className="h-3.5 w-3.5 text-slate-600" />
             Export Active Tab Only ({tabLabel(tab)})
           </span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={exportHld} className="text-xs cursor-pointer py-1.5 text-slate-700">
-          <Boxes className="h-3.5 w-3.5 mr-2 text-slate-400" />
+          <Boxes className="h-3.5 w-3.5 mr-2 text-slate-600" />
           Export HLD Architecture (.json)
         </DropdownMenuItem>
         <DropdownMenuItem onClick={exportSequence} className="text-xs cursor-pointer py-1.5 text-slate-700">
-          <GitBranch className="h-3.5 w-3.5 mr-2 text-slate-400" />
+          <GitBranch className="h-3.5 w-3.5 mr-2 text-slate-600" />
           Export Sequence Diagram (.mmd)
         </DropdownMenuItem>
         <DropdownMenuItem onClick={exportSchema} className="text-xs cursor-pointer py-1.5 text-slate-700">
-          <Database className="h-3.5 w-3.5 mr-2 text-slate-400" />
+          <Database className="h-3.5 w-3.5 mr-2 text-slate-600" />
           Export DB Schema (.dbml)
         </DropdownMenuItem>
         <DropdownMenuItem onClick={exportApis} className="text-xs cursor-pointer py-1.5 text-slate-700">
-          <FileText className="h-3.5 w-3.5 mr-2 text-slate-400" />
+          <FileText className="h-3.5 w-3.5 mr-2 text-slate-600" />
           Export REST APIs (.json)
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -3939,9 +3939,14 @@ export function SystemDesignStudio({
   );
 
   return (
-    <div className={isLandingPage ? "h-full w-full" : "h-screen w-full"}>
+    <div className={isLandingPage ? "h-full w-full overflow-hidden" : "h-screen w-full overflow-hidden"}>
       <NewSystemDesignStudio
         className="h-full"
+        renderMentorMarkdown={(md) => (
+          <div className="prose prose-xs max-w-none text-[13px] leading-relaxed text-slate-800 [&>h1]:text-base [&>h1]:font-semibold [&>h1]:mt-2 [&>h1]:mb-1 [&>h2]:text-sm [&>h2]:font-semibold [&>h2]:mt-2.5 [&>h2]:mb-1 [&>h3]:text-[13px] [&>h3]:font-semibold [&>h3]:mt-2 [&>h3]:mb-1 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:list-disc [&>ul]:pl-4 [&>ul]:mb-2 [&>ol]:list-decimal [&>ol]:pl-4 [&>ol]:mb-2 [&>pre]:my-2 [&>pre]:overflow-x-auto [&>pre]:rounded-lg [&>pre]:border [&>pre]:border-slate-200 [&>pre]:bg-slate-50 [&>pre]:p-2.5 [&>pre]:font-mono [&>pre]:text-[11.5px] [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[11.5px] [&>pre_code]:bg-transparent [&>pre_code]:p-0 [&>blockquote]:border-l-2 [&>blockquote]:border-[#3B6FD4] [&>blockquote]:pl-3 [&>blockquote]:text-slate-600 [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_td]:border [&_td]:border-slate-200 [&_td]:px-2 [&_td]:py-1">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{md}</ReactMarkdown>
+          </div>
+        )}
         activityBar={activityBarNode}
         sidePanel={sidePanelNode}
         problemPanel={isPureStudio ? undefined : problemPanelNode}

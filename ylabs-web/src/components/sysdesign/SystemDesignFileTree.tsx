@@ -190,7 +190,7 @@ function TreeFolderNode({
   FileTreeProps,
   "paths" | "rootLabel"
 >) {
-  const iconAccent = accent === "blue" ? "text-slate-400" : "text-[#f7931e]";
+  const iconAccent = accent === "blue" ? "text-slate-600" : "text-[#f7931e]";
   const key = node.path || "__root__";
   const open = isFolderOpen(key);
   const pad = { paddingLeft: depth * 10 + 4 };
@@ -458,7 +458,7 @@ function TreeFileNode({
     return (
       <InlineInput
         initialValue={node.name}
-        icon={<FileCode2 className={`h-3 w-3 shrink-0 ${accent === "blue" ? "text-slate-400" : "text-[#f7931e]"}`} />}
+        icon={<FileCode2 className={`h-3 w-3 shrink-0 ${accent === "blue" ? "text-slate-600" : "text-[#f7931e]"}`} />}
         paddingLeft={depth * 10 + 4}
         onCommit={(nextName) => {
           const trimmed = nextName.trim();
@@ -506,7 +506,7 @@ function TreeFileNode({
               accent === "blue"
                 ? active
                   ? "text-[#3B6FD4]"
-                  : "text-slate-400"
+                  : "text-slate-600"
                 : isJson
                 ? "text-amber-500"
                 : isMmd
