@@ -545,6 +545,7 @@ function Segmented<T extends string>({
   label,
   size = "md",
   role = "group",
+  trackClassName,
 }: {
   value: T;
   options: { value: T; label: string }[];
@@ -552,9 +553,10 @@ function Segmented<T extends string>({
   label: string;
   size?: "sm" | "md";
   role?: "group" | "tablist";
+  trackClassName?: string;
 }) {
   return (
-    <div role={role} aria-label={label} className="flex gap-0.5 rounded-[9px] bg-slate-100 p-[3px]">
+    <div role={role} aria-label={label} className={cx("flex gap-0.5 rounded-[9px] p-[3px]", trackClassName || "bg-slate-100")}>
       {options.map((o) => {
         const active = o.value === value;
         return (
@@ -956,10 +958,10 @@ function AIMentor(p: AIMentorProps) {
   const stepCount = version ? allSteps(version.sections).length : 0;
 
   return (
-    <aside aria-label="AI Mentor" style={{ width: p.width ?? 372 }} className="mentor-glow-panel relative flex shrink-0 flex-col overflow-hidden rounded-l-lg border border-[#5E7DD5]/75 bg-white">
+    <aside aria-label="AI Mentor" style={{ width: p.width ?? 372 }} className="mentor-glow-panel relative flex shrink-0 flex-col overflow-hidden border-0 bg-[#F4F8FF]">
       <span aria-hidden="true" className="mentor-glow-beam" />
       {/* Header */}
-      <div className="flex flex-col gap-3 border-b border-slate-100 px-3.5 pb-3 pt-3.5">
+      <div className="flex flex-col gap-3 border-b border-[#E2EBFC] px-3.5 pb-3 pt-3.5">
         <div className="flex items-start gap-1.5">
           <div className="flex flex-col gap-0.5">
             <span className="text-sm font-semibold text-slate-900">AI Mentor</span>
@@ -998,7 +1000,7 @@ function AIMentor(p: AIMentorProps) {
           </IconButton>
           <IconButton label="Close mentor" className="text-slate-600" onClick={p.onClose}><Icon.Close /></IconButton>
         </div>
-        <Segmented role="tablist" label="Mentor mode" value={p.mode} options={modes} onChange={(m) => { setShowPromptConfig(false); p.onModeChange(m); }} />
+        <Segmented role="tablist" label="Mentor mode" value={p.mode} options={modes} trackClassName="bg-[#E6EEFC]" onChange={(m) => { setShowPromptConfig(false); p.onModeChange(m); }} />
         {promptSavedNotice && !showPromptConfig && (
           <div className="flex items-center justify-between rounded-md border border-[#C8D8F8] bg-[#EEF3FC]/75 px-2.5 py-1 text-[11px] text-[#2E5BC0]">
             <span>{customSystemPrompt.trim() ? "Custom prompt override saved." : "Custom prompt cleared."}</span>
@@ -1035,11 +1037,11 @@ function AIMentor(p: AIMentorProps) {
               value={promptDraft}
               onChange={(e) => setPromptDraft(e.target.value)}
               placeholder="e.g. Always prioritize async event-driven architecture with Kafka, Redis read-through caching, strict DB normalization, and concise trade-off tables..."
-              className="min-h-[140px] w-full flex-1 resize-none rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 font-mono text-xs leading-relaxed text-slate-900 outline-none focus:border-[#5E7DD5] focus:ring-2 focus:ring-[#5E7DD5]/15"
+              className="min-h-[140px] w-full flex-1 resize-none rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs leading-relaxed text-slate-900 outline-none focus:border-[#5E7DD5] focus:ring-2 focus:ring-[#5E7DD5]/15"
             />
           </div>
 
-          <div className="space-y-1 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] text-slate-600">
+          <div className="space-y-1 rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] text-slate-600">
             <span className="flex items-center gap-1.5 font-semibold text-slate-800">
               <span className="text-slate-600"><Icon.Sliders /></span>
               AI Prompt Settings
@@ -1086,7 +1088,7 @@ function AIMentor(p: AIMentorProps) {
                   p.onSelectHistory?.(h.id);
                   setHistoryOpen(false);
                 }}
-                className="flex flex-col gap-0.5 rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-[#EEF3FC] hover:border-[#BFD0F2]"
+                className="flex flex-col gap-0.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left hover:bg-[#EEF3FC] hover:border-[#BFD0F2]"
               >
                 <span className="truncate text-[13px] font-medium text-slate-900">{h.title || "Chat session"}</span>
                 <span className="text-[11px] text-slate-500">
@@ -1109,7 +1111,7 @@ function AIMentor(p: AIMentorProps) {
             const isLive = Boolean(p.busy && isLast);
             if (m.role === "user") {
               return (
-                <div key={m.id} className="max-w-[85%] self-end rounded-xl rounded-br-sm bg-slate-100 px-3 py-2 text-[13px] leading-normal text-slate-900">
+                <div key={m.id} className="max-w-[85%] self-end rounded-xl rounded-br-sm border border-[#DCE7FA] bg-white px-3 py-2 text-[13px] leading-normal text-slate-900">
                   {m.text}
                 </div>
               );
@@ -1145,7 +1147,7 @@ function AIMentor(p: AIMentorProps) {
                   </div>
                 ) : null}
                 {m.planCard && p.plan && (
-                  <div className="flex flex-col gap-2 rounded-[10px] border border-slate-200 p-3">
+                  <div className="flex flex-col gap-2 rounded-[10px] border border-slate-200 bg-white p-3">
                     <div className="flex items-center gap-2">
                       <Badge>Plan v{p.plan.currentVersion}</Badge>
                       <span className="text-[13px] font-semibold text-slate-900">{p.plan.name}</span>
@@ -1167,7 +1169,7 @@ function AIMentor(p: AIMentorProps) {
       )}
 
       {/* Composer */}
-      <div className="flex flex-col gap-2 border-t border-slate-100 px-3.5 pb-3 pt-2.5">
+      <div className="flex flex-col gap-2 border-t border-[#E2EBFC] px-3.5 pb-3 pt-2.5">
         {p.plan && (
           <button
             type="button"
@@ -1178,7 +1180,7 @@ function AIMentor(p: AIMentorProps) {
             Using this plan · open ›
           </button>
         )}
-        <div className="relative flex flex-col gap-2 rounded-[10px] border border-slate-300 px-3 py-2.5 focus-within:border-[#3B6FD4] focus-within:ring-[3px] focus-within:ring-[#3B6FD4]/15">
+        <div className="relative flex flex-col gap-2 rounded-[10px] border border-slate-200 bg-white px-3 py-2.5 focus-within:border-[#3B6FD4] focus-within:ring-[3px] focus-within:ring-[#3B6FD4]/15">
           {tagMenuOpen && (
             <div className="absolute bottom-full left-0 right-0 mb-1.5 z-20 rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
               {availableTags.map((fileTag) => (
@@ -2150,8 +2152,8 @@ export default function SystemDesignStudio({
   const [bottomHeight, setBottomHeight] = useState(286);
   const [mentorWidth, setMentorWidth] = useState(372);
 
-  // mentor (per-mode conversation state so mode tab and content always match)
-  const [mentorOpen, setMentorOpen] = useState(true);
+  // mentor (hidden by default; per-mode conversation state so mode tab and content always match)
+  const [mentorOpen, setMentorOpen] = useState(false);
   const [mode, setMode] = useState<MentorMode>("plan");
   const [messagesByMode, setMessagesByMode] = useState<Record<MentorMode, ChatMessage[]>>({
     ask: [],
