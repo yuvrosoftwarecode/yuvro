@@ -12,28 +12,46 @@ import {
   ArrowRight,
   Boxes,
   BookOpen,
-  Lightbulb,
-  Key,
-  Sparkles,
-  X,
-  Loader2,
-  Check,
-  RotateCcw,
-  Lock,
-  Github,
+  Clock,
+  Code2,
+  Copy,
+  Database,
+  Download,
+  ExternalLink,
+  Eye,
+  FileCode2,
+  FilePlus,
+  FileText,
   FolderKanban,
   FolderPlus,
-  Trash2,
-  Plus,
-  Pencil,
-  Eye,
-  AlertTriangle,
-  Download,
-  FileCode2,
   GitBranch,
-  Database,
-  FileText,
+  Github,
+  Key,
+  Lightbulb,
+  Loader2,
+  Lock,
+  PanelLeftClose,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Trash2,
+  Wand2,
+  X,
+  Zap,
+  AlertTriangle,
+  Check,
 } from "lucide-react";
+import { DiffBadge, StatusBadge } from "@/components/Badges";
+import { SystemDesignFileTree } from "@/components/sysdesign/SystemDesignFileTree";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { useAuth } from "@/lib/auth";
 import { GitHubRepoModal, type GitHubRepoMeta } from "@/components/common/GitHubRepoModal";
 import { BYOKModal } from "@/components/common/ai-buddy/BYOKModal";
@@ -854,7 +872,9 @@ export function SystemDesignStudio({
 
   // Sidebar state (Problem, Explorer, Search, Git)
   type SidebarActivity = "problem" | "explorer" | "search" | "git" | null;
-  const [activeSidebarView, setActiveSidebarView] = useState<SidebarActivity>(null);
+  const [activeSidebarView, setActiveSidebarView] = useState<SidebarActivity>(
+    isLandingPage ? null : isPureStudio ? "explorer" : "problem"
+  );
   type SidebarTab = "problem" | "hints" | "solution";
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("problem");
   const [leftWidth, setLeftWidth] = useState(280);
@@ -2895,6 +2915,491 @@ export function SystemDesignStudio({
     </div>
   );
 
+  const activityBarNode = isLandingPage ? null : (
+    <div
+      role="navigation"
+      aria-label="Studio sidebar views"
+      className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-slate-200 bg-white py-2 text-slate-500"
+    >
+      {!isPureStudio && (
+        <button
+          type="button"
+          onClick={() => setActiveSidebarView((v) => (v === "problem" ? null : "problem"))}
+          title={activeSidebarView === "problem" ? "Hide Problem Statement" : "Show Problem Statement"}
+          className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
+            activeSidebarView === "problem"
+              ? "bg-[#EEF3FC] text-[#4F6CC4]"
+              : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+          }`}
+        >
+          <BookOpen className="h-4 w-4" />
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => setActiveSidebarView((v) => (v === "explorer" ? null : "explorer"))}
+        title={activeSidebarView === "explorer" ? "Hide File Explorer" : "Show File Explorer"}
+        className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
+          activeSidebarView === "explorer"
+            ? "bg-[#EEF3FC] text-[#4F6CC4]"
+            : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+        }`}
+      >
+        <FileCode2 className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setActiveSidebarView((v) => (v === "search" ? null : "search"))}
+        title={activeSidebarView === "search" ? "Hide Search" : "Search in Files"}
+        className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
+          activeSidebarView === "search"
+            ? "bg-[#EEF3FC] text-[#4F6CC4]"
+            : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+        }`}
+      >
+        <Search className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setActiveSidebarView((v) => (v === "git" ? null : "git"))}
+        title={activeSidebarView === "git" ? "Hide Source Control" : "Source Control"}
+        className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
+          activeSidebarView === "git"
+            ? "bg-[#EEF3FC] text-[#4F6CC4]"
+            : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+        }`}
+      >
+        <GitBranch className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
+  const sidePanelNode = isLandingPage || activeSidebarView === null ? null : activeSidebarView === "problem" ? (
+    problemPanelNode
+  ) : activeSidebarView === "explorer" ? (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+        <span>Explorer · Files</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            title="New File"
+            onClick={() => {
+              setInlineTreeAction({ type: "new-file", folderPath: "" });
+              setOpenExplorerFolders((o) => ({ ...o, "": true, __root__: true }));
+            }}
+            className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+          >
+            <FilePlus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="New Folder"
+            onClick={() => {
+              setInlineTreeAction({ type: "new-folder", folderPath: "" });
+              setOpenExplorerFolders((o) => ({ ...o, "": true, __root__: true }));
+            }}
+            className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Refresh Workspace"
+            onClick={() => toast.success("Workspace files refreshed")}
+            className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Collapse Sidebar"
+            onClick={() => setActiveSidebarView(null)}
+            className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+          >
+            <PanelLeftClose className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto px-1.5 py-1.5 text-xs">
+        <SystemDesignFileTree
+          accent="blue"
+          rootLabel={currentProjectName || "project"}
+          paths={Object.keys(designFiles)}
+          activeFile={activeStudioFile || ""}
+          dirty={{}}
+          inlineAction={inlineTreeAction}
+          setInlineAction={setInlineTreeAction}
+          onOpenFile={(path) => handleOpenStudioFile(path)}
+          onCreateFile={(path, contents) => handleCreateStudioFile(path, contents)}
+          onRenameFile={(oldP, newP) => handleRenameStudioFile(oldP, newP)}
+          onDeleteFile={(p) => handleDeleteStudioFile(p)}
+          onDeleteFolder={(p) => handleDeleteStudioFolder(p)}
+          onFormatFile={(p) => handleFormatStudioFile(p)}
+          onCopyFilePath={(p) => {
+            if (navigator?.clipboard?.writeText) {
+              navigator.clipboard.writeText(p);
+              toast.success(`Copied file path: ${p}`);
+            }
+          }}
+          isFolderOpen={isExplorerFolderOpen}
+          toggleFolder={toggleExplorerFolder}
+        />
+      </div>
+    </div>
+  ) : activeSidebarView === "search" ? (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+        <span>Search in Files</span>
+        <button
+          type="button"
+          title="Collapse Sidebar"
+          onClick={() => setActiveSidebarView(null)}
+          className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+        >
+          <PanelLeftClose className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="border-b border-slate-200 p-3">
+        <input
+          type="text"
+          value={searchInStudioQuery}
+          onChange={(e) => setSearchInStudioQuery(e.target.value)}
+          placeholder="Search architecture & plans..."
+          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#5E7DD5] focus:outline-none"
+        />
+      </div>
+      <div className="flex-1 space-y-1.5 overflow-y-auto p-2 text-xs">
+        {searchInStudioQuery.trim() ? (
+          Object.entries(designFiles)
+            .filter(([path, content]) =>
+              path.toLowerCase().includes(searchInStudioQuery.toLowerCase()) ||
+              content.toLowerCase().includes(searchInStudioQuery.toLowerCase())
+            )
+            .map(([path]) => (
+              <button
+                key={path}
+                type="button"
+                onClick={() => handleOpenStudioFile(path)}
+                className="w-full rounded-lg border border-slate-200 p-2 text-left hover:border-[#BFD0F2] hover:bg-[#EEF3FC]/60 cursor-pointer space-y-0.5"
+              >
+                <div className="flex items-center gap-1.5 font-medium text-slate-900">
+                  <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[#5E7DD5]" />
+                  <span className="truncate font-mono text-[11px]">{path}</span>
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  Matched "{searchInStudioQuery}"
+                </div>
+              </button>
+            ))
+        ) : (
+          <div className="py-6 text-center text-[11px] text-slate-400">
+            Type to search components, endpoints, schema and plan files
+          </div>
+        )}
+      </div>
+    </div>
+  ) : (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+        <div className="flex items-center gap-1.5">
+          <span>Source Control</span>
+          <span className="rounded bg-[#E3EBFA] px-1.5 py-0.5 text-[10px] font-semibold text-[#2A4F9A] normal-case">
+            {activeRepoBranch || "main"}
+          </span>
+        </div>
+        <button
+          type="button"
+          title="Collapse Sidebar"
+          onClick={() => setActiveSidebarView(null)}
+          className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+        >
+          <PanelLeftClose className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="space-y-2 border-b border-slate-200 p-3">
+        {activeRepoUrl && (
+          <a
+            href={activeRepoUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+          >
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <Github className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{activeRepoName || activeRepoUrl}</span>
+            </span>
+            <ExternalLink className="h-3 w-3 shrink-0 text-slate-400" />
+          </a>
+        )}
+        <button
+          type="button"
+          onClick={() => setIsCommitDialogOpen(true)}
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#5E7DD5] py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#4F6CC4] cursor-pointer"
+        >
+          <Github className="h-3.5 w-3.5" />
+          {activeRepoUrl ? "Commit & Push to GitHub" : "Connect & Push to GitHub"}
+        </button>
+      </div>
+      <div className="flex-1 space-y-1.5 overflow-y-auto p-3 text-xs">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+          Workspace Files
+        </div>
+        {[
+          { file: "high_level_design.json", label: `${nodes.length} nodes` },
+          { file: "sequence_diagram.mmd", label: "Mermaid" },
+          { file: "db_schema.dbml", label: "DBML" },
+          { file: "rest_api.json", label: `${apis.length} endpoints` },
+        ].map((item) => (
+          <button
+            key={item.file}
+            type="button"
+            onClick={() => handleOpenStudioFile(item.file)}
+            className="flex w-full items-center justify-between rounded-md p-1.5 text-left text-slate-700 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+          >
+            <span className="truncate font-mono text-[11px]">{item.file}</span>
+            <span className="flex items-center gap-1.5 shrink-0">
+              <span className="text-[10px] text-slate-400">{item.label}</span>
+              <span className="font-mono text-[10px] font-bold text-[#4F6CC4]">M</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const fileTabsNode = openStudioTabs.length > 0 ? (
+    <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-200 bg-slate-50 px-2 py-1">
+      {openStudioTabs.map((fPath) => {
+        const fName = fPath.split("/").pop() || fPath;
+        const isActive = activeStudioFile === fPath;
+        return (
+          <ContextMenu key={fPath}>
+            <ContextMenuTrigger asChild>
+              <div
+                onClick={() => setActiveStudioFile(fPath)}
+                className={`group flex cursor-pointer select-none items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors ${
+                  isActive
+                    ? "border-slate-200 bg-white font-medium text-[#4F6CC4] shadow-2xs"
+                    : "border-transparent text-slate-600 hover:bg-white/70 hover:text-slate-900"
+                }`}
+              >
+                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[#5E7DD5]" />
+                <span className="max-w-[160px] truncate font-mono text-[11px]">{fName}</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCloseStudioTab(fPath);
+                  }}
+                  className="ml-0.5 rounded p-0.5 text-slate-400 opacity-0 hover:bg-slate-100 hover:text-slate-700 group-hover:opacity-100 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            </ContextMenuTrigger>
+            <ContextMenuContent className="w-48 text-xs">
+              <ContextMenuItem onSelect={() => setActiveStudioFile(fPath)}>Select Tab</ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem onSelect={() => handleFormatStudioFile(fPath)}>
+                <Wand2 className="mr-2 h-3.5 w-3.5 text-[#5E7DD5]" />
+                Format Document
+              </ContextMenuItem>
+              <ContextMenuItem
+                onSelect={() => {
+                  if (navigator?.clipboard?.writeText) {
+                    navigator.clipboard.writeText(fPath);
+                    toast.success(`Copied file path: ${fPath}`);
+                  }
+                }}
+              >
+                <Copy className="mr-2 h-3.5 w-3.5" />
+                Copy File Path
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem onSelect={() => handleCloseStudioTab(fPath)}>Close</ContextMenuItem>
+              <ContextMenuItem
+                onSelect={() => {
+                  setOpenStudioTabs([fPath]);
+                  setActiveStudioFile(fPath);
+                }}
+              >
+                Close Others
+              </ContextMenuItem>
+              <ContextMenuItem
+                onSelect={() => {
+                  const idx = openStudioTabs.indexOf(fPath);
+                  if (idx !== -1) {
+                    const remaining = openStudioTabs.slice(0, idx + 1);
+                    setOpenStudioTabs(remaining);
+                    if (!remaining.includes(activeStudioFile || "")) setActiveStudioFile(fPath);
+                  }
+                }}
+              >
+                Close to the Right
+              </ContextMenuItem>
+              <ContextMenuItem
+                onSelect={() => {
+                  const idx = openStudioTabs.indexOf(fPath);
+                  if (idx !== -1) {
+                    const remaining = openStudioTabs.slice(idx);
+                    setOpenStudioTabs(remaining);
+                    if (!remaining.includes(activeStudioFile || "")) setActiveStudioFile(fPath);
+                  }
+                }}
+              >
+                Close to the Left
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                onSelect={() => {
+                  setOpenStudioTabs([]);
+                  setActiveStudioFile(null);
+                }}
+              >
+                Close All
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
+        );
+      })}
+
+      <div className="ml-auto flex shrink-0 items-center gap-1.5 pr-1">
+        {activeStudioFile && activeStudioFile.endsWith(".md") && (
+          <button
+            type="button"
+            onClick={() => setFileViewMode((m) => (m === "raw" ? "preview" : "raw"))}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+          >
+            {fileViewMode === "raw" ? (
+              <>
+                <Eye className="h-3 w-3 text-[#5E7DD5]" />
+                <span>Preview</span>
+              </>
+            ) : (
+              <>
+                <Code2 className="h-3 w-3 text-[#5E7DD5]" />
+                <span>Raw</span>
+              </>
+            )}
+          </button>
+        )}
+
+        {activeStudioFile &&
+          ["high_level_design.json", "sequence_diagram.mmd", "db_schema.dbml", "rest_api.json"].includes(activeStudioFile) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (activeStudioFile === "high_level_design.json") setTab("hld");
+                else if (activeStudioFile === "sequence_diagram.mmd") setTab("sequence");
+                else if (activeStudioFile === "db_schema.dbml") setTab("schema");
+                else if (activeStudioFile === "rest_api.json") setTab("api");
+                setActiveStudioFile(null);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-[#BFD0F2] bg-[#EEF3FC] px-2 py-0.5 text-[11px] font-medium text-[#4F6CC4] hover:bg-[#E3EBFA] cursor-pointer"
+            >
+              <Boxes className="h-3 w-3" />
+              <span>Design Mode</span>
+            </button>
+          )}
+
+        {!activeStudioFile && (
+          <button
+            type="button"
+            onClick={() => handleOpenStudioFile(activeDesignFile)}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+          >
+            <Code2 className="h-3 w-3 text-[#5E7DD5]" />
+            <span>Raw Mode</span>
+          </button>
+        )}
+
+        {activeStudioFile && (
+          <button
+            type="button"
+            onClick={() => setActiveStudioFile(null)}
+            title="Return to visual designer"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+          >
+            <X className="h-3 w-3" />
+            <span>Canvas</span>
+          </button>
+        )}
+      </div>
+    </div>
+  ) : null;
+
+  const activeFileViewerNode = activeStudioFile ? (
+    <div className="flex h-full min-h-0 flex-col bg-white overflow-hidden">
+      <div className="min-h-0 flex-1 overflow-auto">
+        {activeStudioFile.endsWith(".md") && fileViewMode === "preview" ? (
+          <div className="prose prose-sm max-w-none p-6 leading-relaxed">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              {designFiles[activeStudioFile] ?? "(Empty markdown file)"}
+            </ReactMarkdown>
+          </div>
+        ) : (
+          <textarea
+            value={designFiles[activeStudioFile] ?? ""}
+            onChange={(e) => handleSaveStudioFileContent(activeStudioFile, e.target.value)}
+            spellCheck={false}
+            className="h-full w-full resize-none border-none bg-[#FCFCFD] p-4 font-mono text-[13px] leading-relaxed text-slate-800 outline-none"
+            placeholder="Empty file..."
+          />
+        )}
+      </div>
+    </div>
+  ) : null;
+
+  const headerBadgesNode = isLandingPage ? (
+    <span className="inline-flex items-center rounded-md border border-emerald-500/20 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
+      Live Sandbox
+    </span>
+  ) : !isPureStudio ? (
+    <div className="hidden xl:flex items-center gap-1.5 text-xs">
+      <StatusBadge value={ticketStatus} />
+      <DiffBadge value={(ticketData?.difficulty || "Advanced") as any} />
+      <span className="inline-flex items-center gap-1 text-slate-500">
+        <Zap className="h-3 w-3 text-[#5E7DD5]" />+{ticketData?.xp || 180} YP
+      </span>
+      <span className="inline-flex items-center gap-1 text-slate-500">
+        <Clock className="h-3 w-3" />
+        <span className="font-mono text-slate-700">{timeStr}</span>
+      </span>
+      {savedAt && (
+        <span className="inline-flex items-center gap-1 text-green-700">
+          <Check className="h-3 w-3" />
+          Saved {savedAt}
+        </span>
+      )}
+    </div>
+  ) : null;
+
+  const repoBadgeNode = !isLandingPage && activeRepoUrl ? (
+    <a
+      href={activeRepoUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="hidden md:inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] transition"
+      title="Open linked GitHub repository"
+    >
+      <Github className="h-3 w-3" />
+      <span className="max-w-[110px] truncate">{activeRepoName || "GitHub"}</span>
+      <ExternalLink className="h-2.5 w-2.5" />
+    </a>
+  ) : null;
+
+  const headerExtraRightNode = isLandingPage ? (
+    <Link
+      to="/system-design-studio"
+      className="inline-flex h-[34px] items-center gap-1 rounded-lg bg-[#5E7DD5] px-3 text-[13px] font-semibold text-white hover:bg-[#4F6CC4] transition-colors"
+      title="Open dedicated full-screen System Design Studio"
+    >
+      <span>Full Screen</span>
+      <ArrowRight className="h-3.5 w-3.5" />
+    </Link>
+  ) : null;
+
   const componentPaletteNode = (
     <HldPalette onAddItem={addPaletteItem} onOpenExamples={() => setShowEx(true)} />
   );
@@ -3411,14 +3916,19 @@ export function SystemDesignStudio({
     <div className={isLandingPage ? "h-full w-full" : "h-screen w-full"}>
       <NewSystemDesignStudio
         className="h-full"
-        problemPanel={problemPanelNode}
+        activityBar={activityBarNode}
+        sidePanel={sidePanelNode}
+        problemPanel={isPureStudio ? undefined : problemPanelNode}
         componentPalette={componentPaletteNode}
+        showPalette={!activeStudioFile}
+        fileTabsSlot={fileTabsNode}
+        activeFileViewer={activeFileViewerNode}
         renderCanvas={renderCanvas}
         solutionEditor={solutionEditorNode}
         initialPlan={loadedPlan}
         api={studioApi}
         status={{
-          activeFile: activeDesignFile,
+          activeFile: activeStudioFile || activeDesignFile,
           activeTabLabel: tabLabel(tab),
           components: nodes.length,
           connections: edges.length,
@@ -3430,7 +3940,10 @@ export function SystemDesignStudio({
         onScoreClick={() => setIsDrawerOpen(true)}
         problem={{ id: realProblemId, name: realProblemName }}
         onExit={handleExitStudio}
-        onTabChange={(nextTab) => setTab(nextTab)}
+        onTabChange={(nextTab) => {
+          setTab(nextTab);
+          setActiveStudioFile(null);
+        }}
         onPlanChange={(p) => {
           planRef.current = p;
         }}
@@ -3450,8 +3963,21 @@ export function SystemDesignStudio({
         onModelChange={setSelectedModelName}
         byokOn={byokEnabled}
         onByokToggle={handleByokToggle}
+        tagFiles={Object.keys(designFiles)}
         fileMenuSlot={fileMenuNode}
         exportMenuSlot={exportMenuNode}
+        headerBadgesSlot={headerBadgesNode}
+        repoBadge={repoBadgeNode}
+        headerExtraRightSlot={headerExtraRightNode}
+        showExit={!isLandingPage}
+        showScore={!isPureStudio}
+        showCommit={!isLandingPage}
+        commitLabel={activeRepoUrl ? "Commit & Push" : "Commit"}
+        showRun={!isPureStudio}
+        showSubmit={!isPureStudio}
+        showLayoutControls={!isLandingPage}
+        showMentorPanel={!isLandingPage}
+        showBottomPanel={!isLandingPage}
         onCommit={() => setIsCommitDialogOpen(true)}
         committing={isCommitting}
         onRun={handleRun}

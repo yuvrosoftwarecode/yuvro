@@ -623,16 +623,27 @@ export interface StudioHeaderProps {
   layout: LayoutMode;
   onLayoutChange: (l: LayoutMode) => void;
   onExit: () => void;
+  showExit?: boolean;
   onFileMenu: () => void; // put Reset inside this menu
   fileMenuSlot?: ReactNode;
+  showFileMenu?: boolean;
+  headerBadgesSlot?: ReactNode;
+  showScore?: boolean;
   onExport: () => void;
   exportMenuSlot?: ReactNode;
+  repoBadge?: ReactNode;
   onCommit: () => void;
   committing?: boolean;
+  showCommit?: boolean;
+  commitLabel?: string;
   onRun: () => void;
   running?: boolean;
+  showRun?: boolean;
   onSubmit: () => void;
   submitting?: boolean;
+  showSubmit?: boolean;
+  headerExtraRightSlot?: ReactNode;
+  showLayoutControls?: boolean;
   onFullscreen: () => void;
 }
 
@@ -640,6 +651,7 @@ function StudioHeader(p: StudioHeaderProps) {
   const Divider = () => <span className="mx-0.5 h-[22px] w-px bg-slate-200" />;
   const layoutBtn = (mode: LayoutMode, label: string, icon: ReactNode) => (
     <button
+      key={mode}
       type="button"
       aria-label={label}
       title={label}
@@ -654,11 +666,20 @@ function StudioHeader(p: StudioHeaderProps) {
     </button>
   );
 
+  const showExit = p.showExit ?? true;
+  const showFileMenu = p.showFileMenu ?? true;
+  const showScore = p.showScore ?? true;
+  const showCommit = p.showCommit ?? true;
+  const showRun = p.showRun ?? true;
+  const showSubmit = p.showSubmit ?? true;
+  const showLayoutControls = p.showLayoutControls ?? true;
+
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3">
-      <Button onClick={p.onExit}>‹ Exit</Button>
-      {p.fileMenuSlot ?? <Button variant="ghost" onClick={p.onFileMenu}>File ▾</Button>}
-      <Divider />
+      {showExit && <Button onClick={p.onExit}>‹ Exit</Button>}
+      {showFileMenu && (p.fileMenuSlot ?? <Button variant="ghost" onClick={p.onFileMenu}>File ▾</Button>)}
+      {p.headerBadgesSlot}
+      {(showExit || showFileMenu || p.headerBadgesSlot) && <Divider />}
       <nav aria-label="Design views" className="flex gap-0.5 rounded-[10px] bg-slate-100 p-[3px]">
         {tabs.map((t) => {
           const active = t.value === p.activeTab;
@@ -680,25 +701,43 @@ function StudioHeader(p: StudioHeaderProps) {
       </nav>
 
       <div className="ml-auto flex items-center gap-2">
-        <button
-          type="button"
-          onClick={p.onScoreClick}
-          className="flex h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
-        >
-          Score <b className="text-slate-900">{p.score}%</b>
-        </button>
+        {showScore && (
+          <button
+            type="button"
+            onClick={p.onScoreClick}
+            className="flex h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+          >
+            Score <b className="text-slate-900">{p.score}%</b>
+          </button>
+        )}
         {p.exportMenuSlot ?? <Button onClick={p.onExport}>Export ▾</Button>}
-        <Button className="font-mono text-xs" title="Current branch" onClick={p.onCommit}>{p.branch}</Button>
-        <Button onClick={p.onCommit} disabled={p.committing}>{p.committing ? "Pushing…" : "Commit"}</Button>
-        <Divider />
-        <Button variant="tint" onClick={p.onRun} disabled={p.running}>{p.running ? "Evaluating…" : "Run"}</Button>
-        <Button variant="primary" onClick={p.onSubmit} disabled={p.submitting} className="px-4">{p.submitting ? "Submitting…" : "Submit"}</Button>
-        <Divider />
-        <div role="group" aria-label="Layout" className="flex rounded-lg border border-slate-200 p-0.5">
-          {layoutBtn("canvas", "Canvas only", <Icon.LayoutOne />)}
-          {layoutBtn("canvas-mentor", "Canvas and mentor", <Icon.LayoutTwo />)}
-          {layoutBtn("three", "Three panes", <Icon.LayoutThree />)}
-        </div>
+        {p.repoBadge}
+        {showCommit && (
+          <>
+            <Button className="font-mono text-xs" title="Current branch" onClick={p.onCommit}>{p.branch}</Button>
+            <Button onClick={p.onCommit} disabled={p.committing}>
+              {p.committing ? "Pushing…" : (p.commitLabel || "Commit")}
+            </Button>
+          </>
+        )}
+        {(showRun || showSubmit) && <Divider />}
+        {showRun && (
+          <Button variant="tint" onClick={p.onRun} disabled={p.running}>{p.running ? "Evaluating…" : "Run"}</Button>
+        )}
+        {showSubmit && (
+          <Button variant="primary" onClick={p.onSubmit} disabled={p.submitting} className="px-4">{p.submitting ? "Submitting…" : "Submit"}</Button>
+        )}
+        {p.headerExtraRightSlot}
+        {showLayoutControls && (
+          <>
+            <Divider />
+            <div role="group" aria-label="Layout" className="flex rounded-lg border border-slate-200 p-0.5">
+              {layoutBtn("canvas", "Canvas only", <Icon.LayoutOne />)}
+              {layoutBtn("canvas-mentor", "Canvas and mentor", <Icon.LayoutTwo />)}
+              {layoutBtn("three", "Three panes", <Icon.LayoutThree />)}
+            </div>
+          </>
+        )}
         <button
           type="button"
           aria-label="Full screen"
@@ -1759,8 +1798,13 @@ const tabLabels: Record<DesignView, string> = {
 
 export interface SystemDesignStudioProps {
   /** Your existing panels. The studio only lays them out. */
-  problemPanel?: ReactNode; // Problem / Hints / Solution
+  activityBar?: ReactNode; // Compact vertical switcher (Problem / Explorer / Search / Source Control)
+  sidePanel?: ReactNode; // Active left sidebar (Problem / Explorer / Search / Git)
+  problemPanel?: ReactNode; // Fallback Problem / Hints / Solution when sidePanel is not used
   componentPalette?: ReactNode; // "Search 200+ components"
+  showPalette?: boolean;
+  fileTabsSlot?: ReactNode; // Open file tabs bar + Raw/Preview/Design switcher
+  activeFileViewer?: ReactNode; // Renders active opened file from Explorer (Markdown preview or raw editor)
   renderCanvas?: (tab: DesignView) => ReactNode; // HLD board, DBML editor, Mermaid, REST editor
   solutionEditor?: ReactNode; // "User Solution — Approach, Assumptions, Trade-offs"
   initialPlan?: Plan | null;
@@ -1790,8 +1834,22 @@ export interface SystemDesignStudioProps {
   onModelChange?: (model: string) => void;
   byokOn?: boolean;
   onByokToggle?: () => void;
+  tagFiles?: string[];
   fileMenuSlot?: ReactNode;
   exportMenuSlot?: ReactNode;
+  headerBadgesSlot?: ReactNode;
+  repoBadge?: ReactNode;
+  headerExtraRightSlot?: ReactNode;
+  showExit?: boolean;
+  showFileMenu?: boolean;
+  showScore?: boolean;
+  showCommit?: boolean;
+  commitLabel?: string;
+  showRun?: boolean;
+  showSubmit?: boolean;
+  showLayoutControls?: boolean;
+  showMentorPanel?: boolean;
+  showBottomPanel?: boolean;
   onFileMenu?: () => void;
   onExport?: () => void;
   onCommit?: () => void;
@@ -1805,8 +1863,13 @@ export interface SystemDesignStudioProps {
 }
 
 export default function SystemDesignStudio({
+  activityBar,
+  sidePanel,
   problemPanel,
   componentPalette,
+  showPalette = true,
+  fileTabsSlot,
+  activeFileViewer,
   renderCanvas,
   solutionEditor = <div className="p-4 text-[13px] text-slate-500">Your approach, assumptions and trade-offs editor goes here.</div>,
   initialPlan = null,
@@ -1830,8 +1893,22 @@ export default function SystemDesignStudio({
   onModelChange: propOnModelChange,
   byokOn: propByokOn,
   onByokToggle,
+  tagFiles,
   fileMenuSlot,
   exportMenuSlot,
+  headerBadgesSlot,
+  repoBadge,
+  headerExtraRightSlot,
+  showExit = true,
+  showFileMenu = true,
+  showScore = true,
+  showCommit = true,
+  commitLabel,
+  showRun = true,
+  showSubmit = true,
+  showLayoutControls = true,
+  showMentorPanel = true,
+  showBottomPanel = true,
   onFileMenu,
   onExport,
   onCommit,
@@ -1962,7 +2039,8 @@ export default function SystemDesignStudio({
   };
 
   const showSidePanels = layout === "three" && view === "board";
-  const showMentor = mentorOpen && layout !== "canvas";
+  const showMentor = showMentorPanel && mentorOpen && layout !== "canvas";
+  const resolvedLeftPanel = sidePanel !== undefined ? sidePanel : problemPanel;
 
   return (
     <div className={cx("flex h-screen min-w-[1280px] flex-col bg-slate-50 text-slate-900", className)}>
@@ -1979,16 +2057,27 @@ export default function SystemDesignStudio({
         layout={layout}
         onLayoutChange={setLayout}
         onExit={onExit}
+        showExit={showExit}
         onFileMenu={onFileMenu ?? (() => { })}
         fileMenuSlot={fileMenuSlot}
+        showFileMenu={showFileMenu}
+        headerBadgesSlot={headerBadgesSlot}
+        showScore={showScore}
         onExport={onExport ?? (() => { })}
         exportMenuSlot={exportMenuSlot}
+        repoBadge={repoBadge}
         onCommit={onCommit ?? (() => { })}
         committing={committing}
+        showCommit={showCommit}
+        commitLabel={commitLabel}
         onRun={onRun ?? (() => { })}
         running={running}
+        showRun={showRun}
         onSubmit={onSubmit ?? (() => { })}
         submitting={submitting}
+        showSubmit={showSubmit}
+        headerExtraRightSlot={headerExtraRightSlot}
+        showLayoutControls={showLayoutControls}
         onFullscreen={toggleFullscreen}
       />
 
@@ -1996,25 +2085,45 @@ export default function SystemDesignStudio({
         {view === "board" ? (
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1">
-              {showSidePanels && problemPanel && <aside className="w-[272px] shrink-0 overflow-y-auto border-r border-slate-200 bg-white">{problemPanel}</aside>}
-              {showSidePanels && componentPalette && tab === "hld" && <aside className="w-[220px] shrink-0 overflow-y-auto border-r border-slate-200 bg-white">{componentPalette}</aside>}
-              <div className="relative min-w-0 flex-1">{renderCanvas ? renderCanvas(tab) : <div className="flex h-full items-center justify-center text-sm text-slate-400">{tabLabels[tab]} canvas</div>}</div>
+              {activityBar}
+              {showSidePanels && resolvedLeftPanel && (
+                <aside className="flex w-[264px] shrink-0 flex-col overflow-hidden border-r border-slate-200 bg-white">
+                  {resolvedLeftPanel}
+                </aside>
+              )}
+              {showSidePanels && showPalette && !activeFileViewer && componentPalette && tab === "hld" && (
+                <aside className="w-[216px] shrink-0 overflow-y-auto border-r border-slate-200 bg-white">
+                  {componentPalette}
+                </aside>
+              )}
+              <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+                {fileTabsSlot}
+                <div className="relative min-h-0 flex-1 overflow-hidden">
+                  {activeFileViewer
+                    ? activeFileViewer
+                    : renderCanvas
+                      ? renderCanvas(tab)
+                      : <div className="flex h-full items-center justify-center text-sm text-slate-400">{tabLabels[tab]} canvas</div>}
+                </div>
+              </div>
             </div>
-            <PlanPanel
-              ctrl={ctrl}
-              activeSectionView={tab}
-              collapsed={panelCollapsed}
-              onToggleCollapsed={() => setPanelCollapsed((c) => !c)}
-              bottomTab={bottomTab}
-              onBottomTab={setBottomTab}
-              onOpenPlan={openPlan}
-              onOpenDocument={() => {
-                setPlanTab("document");
-                setView("plan");
-              }}
-              onViewSession={onViewSession}
-              solution={solutionEditor}
-            />
+            {showBottomPanel && (
+              <PlanPanel
+                ctrl={ctrl}
+                activeSectionView={tab}
+                collapsed={panelCollapsed}
+                onToggleCollapsed={() => setPanelCollapsed((c) => !c)}
+                bottomTab={bottomTab}
+                onBottomTab={setBottomTab}
+                onOpenPlan={openPlan}
+                onOpenDocument={() => {
+                  setPlanTab("document");
+                  setView("plan");
+                }}
+                onViewSession={onViewSession}
+                solution={solutionEditor}
+              />
+            )}
           </div>
         ) : (
           <PlanWorkspace
@@ -2056,19 +2165,20 @@ export default function SystemDesignStudio({
             onModelChange={setModel}
             byokOn={byok}
             onByokToggle={onByokToggle ?? (() => setInternalByok((b) => !b))}
+            tagFiles={tagFiles}
             busy={ctrl.busy || chatBusy}
           />
         )}
       </div>
 
       <footer className="flex h-7 shrink-0 items-center gap-4 border-t border-slate-200 bg-white px-3.5 pr-28 font-mono text-[11px] text-slate-500">
-        <span className="text-[#4F6CC4]">{ctrl.plan ? ctrl.plan.filePath : "No plan file"}</span>
+        <span className="truncate text-[#4F6CC4]">{status.activeFile || (ctrl.plan ? ctrl.plan.filePath : "No plan file")}</span>
         <span>{status.activeTabLabel}</span>
         <span>{status.components} components · {status.connections} connection{status.connections === 1 ? "" : "s"}</span>
         <span>{status.apiEndpoints} API endpoints</span>
         <span>{status.branch}</span>
         <span className="ml-auto">AI Credits <b className="text-[#4F6CC4]">{status.aiCredits.toLocaleString("en-IN")}</b></span>
-        {!mentorOpen && (
+        {showMentorPanel && !mentorOpen && (
           <button type="button" onClick={() => setMentorOpen(true)} className="h-[22px] rounded-full bg-[#5E7DD5] px-2.5 text-[11px] font-semibold text-white hover:bg-[#4F6CC4]">AI Mentor</button>
         )}
       </footer>

@@ -151,6 +151,7 @@ export type FileTreeProps = {
   onCopyFilePath?: (path: string) => void;
   isFolderOpen: (key: string) => boolean;
   toggleFolder: (key: string) => void;
+  accent?: "orange" | "blue";
 };
 
 export function SystemDesignFileTree(props: FileTreeProps) {
@@ -184,10 +185,12 @@ function TreeFolderNode({
   onCopyFilePath,
   isFolderOpen,
   toggleFolder,
+  accent = "orange",
 }: { node: TreeNode; depth: number; isRoot?: boolean } & Omit<
   FileTreeProps,
   "paths" | "rootLabel"
 >) {
+  const iconAccent = accent === "blue" ? "text-[#5E7DD5]" : "text-[#f7931e]";
   const key = node.path || "__root__";
   const open = isFolderOpen(key);
   const pad = { paddingLeft: depth * 10 + 4 };
@@ -212,7 +215,7 @@ function TreeFolderNode({
       {isRenamingThis ? (
         <InlineInput
           initialValue={node.name}
-          icon={<FolderOpen className="h-3 w-3 shrink-0 text-[#f7931e]" />}
+          icon={<FolderOpen className={`h-3 w-3 shrink-0 ${iconAccent}`} />}
           paddingLeft={depth * 10 + 4}
           onCommit={(nextName) => {
             const trimmed = nextName.trim().replace(/\/+$/, "");
@@ -246,9 +249,9 @@ function TreeFolderNode({
                   <ChevronRight className="h-3 w-3 shrink-0" />
                 )}
                 {open ? (
-                  <FolderOpen className="h-3 w-3 shrink-0 text-[#f7931e]" />
+                  <FolderOpen className={`h-3 w-3 shrink-0 ${iconAccent}`} />
                 ) : (
-                  <Folder className="h-3 w-3 shrink-0 text-[#f7931e]" />
+                  <Folder className={`h-3 w-3 shrink-0 ${iconAccent}`} />
                 )}
                 <span className="truncate">{node.name}</span>
               </button>
@@ -294,11 +297,11 @@ function TreeFolderNode({
           </ContextMenuTrigger>
           <ContextMenuContent className="w-44">
             <ContextMenuItem onSelect={handleNewFile}>
-              <FilePlus className="mr-2 h-3.5 w-3.5 text-[#f7931e]" />
+              <FilePlus className={`mr-2 h-3.5 w-3.5 ${iconAccent}`} />
               New File
             </ContextMenuItem>
             <ContextMenuItem onSelect={handleNewFolder}>
-              <FolderPlus className="mr-2 h-3.5 w-3.5 text-[#f7931e]" />
+              <FolderPlus className={`mr-2 h-3.5 w-3.5 ${iconAccent}`} />
               New Folder
             </ContextMenuItem>
             {!isRoot && (
@@ -350,7 +353,7 @@ function TreeFolderNode({
             ) : (
               <InlineInput
                 placeholder="folder-name"
-                icon={<Folder className="h-3 w-3 shrink-0 text-[#f7931e]" />}
+                icon={<Folder className={`h-3 w-3 shrink-0 ${iconAccent}`} />}
                 paddingLeft={(depth + 1) * 10 + 4}
                 onCommit={(name) => {
                   const trimmed = name.trim().replace(/\/+$/, "");
@@ -381,6 +384,7 @@ function TreeFolderNode({
                 onDeleteFile={onDeleteFile}
                 onFormatFile={onFormatFile}
                 onCopyFilePath={onCopyFilePath}
+                accent={accent}
               />
             ) : (
               <TreeFolderNode
@@ -400,6 +404,7 @@ function TreeFolderNode({
                 onCopyFilePath={onCopyFilePath}
                 isFolderOpen={isFolderOpen}
                 toggleFolder={toggleFolder}
+                accent={accent}
               />
             )
           )}
@@ -431,6 +436,7 @@ function TreeFileNode({
   onDeleteFile,
   onFormatFile,
   onCopyFilePath,
+  accent = "orange",
 }: {
   node: TreeNode;
   depth: number;
@@ -443,7 +449,9 @@ function TreeFileNode({
   onDeleteFile: (path: string) => void;
   onFormatFile?: (path: string) => void;
   onCopyFilePath?: (path: string) => void;
+  accent?: "orange" | "blue";
 }) {
+  const iconAccent = accent === "blue" ? "text-[#5E7DD5]" : "text-[#f7931e]";
   const pad = { paddingLeft: depth * 10 + 4 };
   const isRenaming = inlineAction?.type === "rename-file" && inlineAction.path === node.path;
 
@@ -451,7 +459,7 @@ function TreeFileNode({
     return (
       <InlineInput
         initialValue={node.name}
-        icon={<FileCode2 className="h-3 w-3 shrink-0 text-[#f7931e]" />}
+        icon={<FileCode2 className={`h-3 w-3 shrink-0 ${iconAccent}`} />}
         paddingLeft={depth * 10 + 4}
         onCommit={(nextName) => {
           const trimmed = nextName.trim();
@@ -487,7 +495,9 @@ function TreeFileNode({
           style={pad}
           className={`flex w-full items-center gap-1.5 rounded py-0.5 pr-1 text-left cursor-pointer transition-colors ${
             active
-              ? "bg-[#f7931e]/15 text-[#f7931e] font-medium"
+              ? accent === "blue"
+                ? "bg-[#EEF3FC] text-[#4F6CC4] font-medium"
+                : "bg-[#f7931e]/15 text-[#f7931e] font-medium"
               : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
           }`}
         >
@@ -512,7 +522,7 @@ function TreeFileNode({
             }`}
           />
           <span className="flex-1 truncate">{node.name}</span>
-          {modified && <span className="h-1.5 w-1.5 rounded-full bg-[#f7931e]" />}
+          {modified && <span className={`h-1.5 w-1.5 rounded-full ${accent === "blue" ? "bg-[#5E7DD5]" : "bg-[#f7931e]"}`} />}
         </button>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-48">
