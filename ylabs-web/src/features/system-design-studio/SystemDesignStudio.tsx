@@ -1660,9 +1660,6 @@ function StepDetail({
   const status = getStepStatus(step);
   const [notes, setNotes] = useState(step.notes);
   const [preview, setPreview] = useState(false);
-  const [hint, setHint] = useState<string | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [hintBusy, setHintBusy] = useState(false);
   const [agentBusy, setAgentBusy] = useState(false);
   const lastAgent = step.sessions.find((s) => s.type === "Agent");
 
@@ -1711,36 +1708,6 @@ function StepDetail({
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="primary"
-          disabled={checking}
-          onClick={async () => {
-            setChecking(true);
-            await ctrl.checkStep(step.id);
-            setChecking(false);
-          }}
-        >
-          {checking ? "Checking…" : "Check my work"}
-        </Button>
-        <Button
-          disabled={hintBusy}
-          onClick={async () => {
-            setHintBusy(true);
-            const h = await ctrl.getHint(step.id);
-            if (h) setHint(h);
-            setHintBusy(false);
-          }}
-        >
-          {hintBusy ? "Thinking…" : "Get a hint"}
-        </Button>
-        <Button
-          disabled={step.checks.length > 0}
-          title={step.checks.length > 0 ? "This step is checked automatically on your board" : undefined}
-          onClick={() => ctrl.markDoneMyself(step.id)}
-        >
-          Mark done myself
-        </Button>
-        <Button
-          variant="ghost"
-          className="ml-auto"
           disabled={agentBusy || ctrl.busy}
           onClick={async () => {
             setAgentBusy(true);
@@ -1748,10 +1715,12 @@ function StepDetail({
             setAgentBusy(false);
           }}
         >
-          {agentBusy ? "Running Agent…" : "Let AI do it · Agent · −10% score"}
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M6 4l15 8-15 8V4z" />
+          </svg>
+          <span>{agentBusy ? "Running…" : status === "done" ? "Re-run task" : "Start task"}</span>
         </Button>
       </div>
-      {hint && <div className="rounded-lg bg-[#EEF3FC] px-3 py-2 text-[13px] text-[#1F3F80]"><b>Hint:</b> {hint}</div>}
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
@@ -1794,7 +1763,7 @@ function StepDetail({
                 <span className="font-mono text-slate-500">{s.time} · {s.durationSec}s · {s.model}</span>
                 {s.type === "Agent" && !s.boardChanged && <span className="text-amber-700">no board change</span>}
                 <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onViewSession?.(s, step)}>View session</Button>
-                <Button size="sm" disabled={ctrl.busy} onClick={() => (s.type === "Agent" ? ctrl.runAgent(step.id) : ctrl.getHint(step.id))}>Re-run</Button>
+                <Button size="sm" disabled={ctrl.busy} onClick={() => ctrl.runAgent(step.id)}>Re-run</Button>
               </div>
             ))}
           </div>
