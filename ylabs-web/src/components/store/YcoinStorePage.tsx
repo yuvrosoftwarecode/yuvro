@@ -8,8 +8,11 @@ import { Interviews } from "./Interviews";
 import { Credits } from "./Credits";
 import { JobAccount } from "./JobAccount";
 import { Checkout } from "./Checkout";
+import { ConvertDialog } from "./ConvertDialog";
 import { Orders, Order } from "./Orders";
-import { getStoreState, redeem } from "@/services/storeAdapter";
+import { Button } from "./ui/button";
+import { convertYp, getStoreState, redeem } from "@/services/storeAdapter";
+import { useCreditWallet } from "@/context/CreditWalletContext";
 import "./store.css";
 
 const TABS: Array<[string, string]> = [
@@ -20,6 +23,7 @@ const TABS: Array<[string, string]> = [
 ];
 
 export function YcoinStorePage() {
+  const { refreshWallet } = useCreditWallet();
   const [balance, setBalance] = useState(0);
   const [userYp, setUserYp] = useState<number | undefined>(undefined);
   const [userEmail, setUserEmail] = useState("");
@@ -27,6 +31,7 @@ export function YcoinStorePage() {
   const [item, setItem] = useState<RedeemItemPayload | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [showOrders, setShowOrders] = useState(false);
+  const [showConvert, setShowConvert] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
@@ -43,12 +48,19 @@ export function YcoinStorePage() {
 
   const confirm = async (it: RedeemItemPayload, targetEmail: string) => {
     const res = await redeem({
-      itemId: it.name,
+      itemId: it.itemId || it.name,
+      itemName: it.name,
+      itemType: it.itemType,
       kind: it.kind,
       price: it.price,
+      quantity: it.quantity,
+      amountInr: it.amountInr,
       email: targetEmail,
     });
     setBalance(res.ycoins);
+    if (it.itemType === "ai_credits") {
+      refreshWallet(true).catch(() => {});
+    }
     setOrders((o) => [
       { id: res.orderId, name: it.name, price: it.price, status: res.status, date: new Date().toISOString() },
       ...o,
@@ -59,6 +71,13 @@ export function YcoinStorePage() {
         : "Redeemed. It is on your account."
     );
     return res.orderId;
+  };
+
+  const handleConvertYp = async (ypAmount: number) => {
+    const res = await convertYp(ypAmount);
+    setBalance(res.ycoins);
+    setUserYp(res.ypLeft);
+    toast.success(`Converted ${fmt(res.ypUsed)} YP to ${fmt(res.ycoinsEarned)} Ycoins.`);
   };
 
   return (
@@ -74,7 +93,7 @@ export function YcoinStorePage() {
               Spend the Ycoins you earn from contests and streaks on things that move your career forward.
             </p>
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
             <Coin className="coin-spin h-[72px] w-[72px]" />
             <div>
               <div className="text-[13px] text-muted-foreground">Your balance</div>
@@ -83,8 +102,25 @@ export function YcoinStorePage() {
               </div>
               <div className="num text-[13px] text-muted-foreground">
                 Worth ₹{fmt(Math.floor(balance / 10))} in vouchers
+                {userYp !== undefined ? ` · ${fmt(userYp)} YP available` : ""}
               </div>
             </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!isLoaded}
+              onClick={() => {
+                setShowConvert(true);
+                getStoreState()
+                  .then((state) => {
+                    setBalance(state.ycoins);
+                    setUserYp(state.yp);
+                  })
+                  .catch(() => {});
+              }}
+            >
+              Convert YP
+            </Button>
           </div>
         </div>
 
@@ -104,7 +140,7 @@ export function YcoinStorePage() {
             </button>
           </TabsList>
           <TabsContent value="vouchers" className="tab-fade-rise outline-none">
-            <Vouchers balance={balance} userYp={userYp} onRedeem={setItem} />
+            <Vouchers balance={balance} userYp={userYp} onRedeem={setItem} onConvert={handleConvertYp} />
           </TabsContent>
           <TabsContent value="interviews" className="tab-fade-rise outline-none">
             <Interviews balance={balance} onRedeem={setItem} />
@@ -123,6 +159,12 @@ export function YcoinStorePage() {
         defaultEmail={userEmail}
         onConfirm={confirm}
         onClose={() => setItem(null)}
+      />
+      <ConvertDialog
+        open={showConvert}
+        onOpenChange={setShowConvert}
+        userYp={userYp ?? 0}
+        onConvert={handleConvertYp}
       />
       <Orders open={showOrders} orders={orders} onClose={() => setShowOrders(false)} />
       <Toaster

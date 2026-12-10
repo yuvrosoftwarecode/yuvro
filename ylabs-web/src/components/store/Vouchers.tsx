@@ -11,6 +11,10 @@ export interface RedeemItemPayload {
   kind: "voucher" | "digital";
   name: string;
   price: number;
+  itemType?: "ai_credits" | "mock_interview" | "voucher" | "job_account";
+  itemId?: string;
+  quantity?: number;
+  amountInr?: number;
 }
 
 function Logo({ brand }: { brand: Brand }) {
@@ -63,6 +67,9 @@ function VoucherCard({
                 kind: "voucher",
                 name: `${brand.name} ${brand.kind} · ₹${fmt(amt)}`,
                 price,
+                itemType: "voucher",
+                itemId: brand.id,
+                amountInr: amt,
               })
             }
           >
@@ -78,10 +85,12 @@ export function Vouchers({
   balance,
   userYp,
   onRedeem,
+  onConvert,
 }: {
   balance: number;
   userYp?: number;
   onRedeem: (item: RedeemItemPayload) => void;
+  onConvert?: (ypAmount: number) => Promise<void>;
 }) {
   const [how, setHow] = useState(false);
   return (
@@ -104,7 +113,7 @@ export function Vouchers({
           <VoucherCard key={b.id} brand={b} balance={balance} onRedeem={onRedeem} />
         ))}
       </div>
-      <HowItWorks open={how} onOpenChange={setHow} userYp={userYp} />
+      <HowItWorks open={how} onOpenChange={setHow} userYp={userYp} onConvert={onConvert} />
     </Section>
   );
 }

@@ -344,3 +344,38 @@ WeeklyTask = LearnRecurringTask
 WeeklyTaskEnrollment = LearnRecurringTaskEnrollment
 
 
+class YPDeductionStatus(models.TextChoices):
+    APPLIED = "applied", "Applied"
+    REVERSED = "reversed", "Reversed"
+
+
+class UserYPDeduction(BaseTimestampedModel):
+    """
+    Auditable record of Yuvro Points (YP) deducted from a user's earned total_yp
+    (e.g. when converting YP into Ycoins).
+    """
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="yp_deductions",
+    )
+    yp_amount = models.PositiveIntegerField()
+    reason = models.CharField(max_length=100, default="coin_conversion")
+    idempotency_key = models.CharField(max_length=255, unique=True, db_index=True)
+    status = models.CharField(
+        max_length=20,
+        choices=YPDeductionStatus.choices,
+        default=YPDeductionStatus.APPLIED,
+        db_index=True,
+    )
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["user", "status"]),
+        ]
+
+    def __str__(self):
+        return f"{self.user.email}: -{self.yp_amount} YP ({self.status})"
+

@@ -29,22 +29,51 @@ export function HowItWorks({
   open,
   onOpenChange,
   userYp,
+  onConvert,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   userYp?: number;
+  onConvert?: (ypAmount: number) => Promise<void>;
 }) {
   const [raw, setRaw] = useState(() => (userYp !== undefined ? String(userYp) : "0"));
+  const [converting, setConverting] = useState(false);
+  const [convertError, setConvertError] = useState("");
 
   React.useEffect(() => {
     if (userYp !== undefined) {
       setRaw(String(userYp));
     }
-  }, [userYp]);
+    setConvertError("");
+  }, [userYp, open]);
 
   const yp = Math.min(+raw.replace(/\D/g, "") || 0, 100000000);
   const yc = Math.floor(yp / 100) * 10;
   const left = yp % 100;
+  const ypToUse = yp - left;
+  const availableYp = userYp ?? 0;
+  const canConvert = Boolean(onConvert) && ypToUse >= 100 && ypToUse <= availableYp && !converting;
+
+  const handleConvert = async () => {
+    if (!onConvert) return;
+    if (ypToUse < 100) {
+      setConvertError("Minimum 100 YP is required to convert.");
+      return;
+    }
+    if (ypToUse > availableYp) {
+      setConvertError(`You only have ${fmt(availableYp)} YP available.`);
+      return;
+    }
+    setConvertError("");
+    setConverting(true);
+    try {
+      await onConvert(ypToUse);
+    } catch (e: unknown) {
+      setConvertError(e instanceof Error ? e.message : "Failed to convert YP.");
+    } finally {
+      setConverting(false);
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -89,6 +118,16 @@ export function HowItWorks({
               Worth ₹{fmt(yc / 10)} in vouchers{left ? ` · ${left} YP left over` : ""}
             </div>
           </div>
+          {onConvert && (
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <span className="min-h-[18px] text-[13px] text-destructive">
+                {convertError || (ypToUse > availableYp ? `Exceeds your ${fmt(availableYp)} YP balance.` : "")}
+              </span>
+              <Button size="sm" onClick={handleConvert} disabled={!canConvert}>
+                {converting ? "Converting..." : "Convert"}
+              </Button>
+            </div>
+          )}
         </div>
 
         <div className="mt-8">

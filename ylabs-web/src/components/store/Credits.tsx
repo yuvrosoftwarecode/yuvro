@@ -58,6 +58,9 @@ export function Credits({
                       kind: "digital",
                       name: `${fmt(c.credits)} AI credits`,
                       price: c.price,
+                      itemType: "ai_credits",
+                      itemId: c.id,
+                      quantity: c.credits,
                     })
                   }
                 >

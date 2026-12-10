@@ -54,6 +54,8 @@ export function JobAccount({
                     kind: "digital",
                     name: `Premium job account · ${plan.label}`,
                     price: plan.price,
+                    itemType: "job_account",
+                    itemId: plan.id,
                   })
                 }
               >
