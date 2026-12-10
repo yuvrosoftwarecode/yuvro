@@ -1,75 +1,33 @@
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
-import { SystemDesignFileTree, InlineTreeAction } from "@/components/sysdesign/SystemDesignFileTree";
 import { getSystemDesignLab, getSystemDesignCriteria, SYSTEM_DESIGN_SPRINTS } from "@/lib/systemDesign";
 import { labs, tickets, type Status } from "@/lib/dummy";
 import { invalidateStudentStats } from "@/lib/studentStats";
 import { Button } from "@/components/ui/button";
-import YuvroLogo from "@/assets/YuvroLogo.png";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { DiffBadge, StatusBadge } from "@/components/Badges";
 import restApiAuthUtil from "@/utils/RestApiAuthUtil";
 import { toast } from "sonner";
 import {
-  ArrowLeft,
   ArrowRight,
   Boxes,
-  GitBranch,
-  Database,
-  FileText,
-  FileCode2,
-  ChevronDown,
-  Download,
-  Sparkles,
-  X,
-  Users,
   BookOpen,
   Lightbulb,
   Key,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRight,
-  Columns3,
-  Square,
-  Maximize2,
-  Minimize2,
-  Clock,
-  Zap,
-  Send,
-  Play,
-  CheckCircle2,
-  AlertCircle,
-  AlertTriangle,
+  Sparkles,
+  X,
   Loader2,
   Check,
-  Upload,
   RotateCcw,
   Lock,
-  Unlock,
   Github,
-  ExternalLink,
-  Search,
-  Folder,
-  FolderOpen,
-  FilePlus,
-  FolderPlus,
   FolderKanban,
   Trash2,
   Plus,
+  Pencil,
   Eye,
-  Wand2,
-  Code2,
-  Copy
+  AlertTriangle,
 } from "lucide-react";
-import { AIMentor } from "@/components/common/ai-buddy/AIMentor";
 import { useAuth } from "@/lib/auth";
 import { GitHubRepoModal, type GitHubRepoMeta } from "@/components/common/GitHubRepoModal";
 import {
@@ -81,14 +39,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -99,7 +49,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  evaluateSystemDesign,
   convertResultToReport,
   type DesignEvaluation,
 } from "@/lib/systemDesignEvaluation";
@@ -110,12 +59,12 @@ import {
 import { EvaluationResults } from "@/components/sysdesign/EvaluationResults";
 import { ApiDesigner, ApiDocs, type ApiEndpoint } from "@/components/sysdesign/ApiDesigner";
 import { ErdBoard } from "@/components/sysdesign/ErdBoard";
-import { NotesPanel, MarkdownPreview } from "@/components/sysdesign/MarkdownNotes";
-import { DiagramBoard, HldEditor, type SDNode, type SDEdge, type Sel } from "@/components/sysdesign/DesignCanvas";
-import { SystemDesignBottomPanel } from "@/components/sysdesign/SystemDesignBottomPanel";
-import { WalletBalanceBadge } from "@/components/credits/WalletBalanceBadge";
-import { parsePlanStructure, buildPlanMarkdown, type PlanTask } from "@/components/common/ai-buddy/AIMentor";
+import { MarkdownPreview } from "@/components/sysdesign/MarkdownNotes";
+import { DiagramBoard, HldPalette, type SDNode, type SDEdge, type Sel } from "@/components/sysdesign/DesignCanvas";
+import { useCreditWallet } from "@/context/CreditWalletContext";
+import { type PlanTask } from "@/components/common/ai-buddy/AIMentor";
 import { AdminShell } from "@/components/admin/AdminShell";
+import NewSystemDesignStudio, { type DesignView } from "@/features/system-design-studio/SystemDesignStudio";
 
 export const Route = createFileRoute("/system-design-studio")({
   head: () => ({ meta: [{ title: "System Design Studio · Yuvro Labs" }] }),
@@ -492,6 +441,8 @@ function ExamplesDialog({ tab, scenario, subject, onClose, onUseTab, onLoadAll }
 
 function Studio() {
   const { user } = useAuth();
+  const { wallet } = useCreditWallet();
+  const [solutionNotesMode, setSolutionNotesMode] = useState<"write" | "preview">("write");
   const isAdmin = user && (user.roles?.ylabs === "admin" || user.role === "admin");
 
   if (isAdmin) {
@@ -661,6 +612,8 @@ export function SystemDesignStudio({
   const [realLabId, setRealLabId] = useState<string | null>(null);
 
   const { user } = useAuth();
+  const { wallet } = useCreditWallet();
+  const [solutionNotesMode, setSolutionNotesMode] = useState<"write" | "preview">("write");
   const isFromWeeklyTask =
     (typeof window !== "undefined" &&
       (Boolean(sessionStorage.getItem("from_weekly_task")) ||
@@ -1508,7 +1461,7 @@ export function SystemDesignStudio({
   const [fileViewMode, setFileViewMode] = useState<"raw" | "preview">("preview");
   const [designFileMode, setDesignFileMode] = useState<Record<string, "design" | "raw">>({});
   const [openStudioTabs, setOpenStudioTabs] = useState<string[]>([]);
-  const [inlineTreeAction, setInlineTreeAction] = useState<InlineTreeAction | null>(null);
+  const [inlineTreeAction, setInlineTreeAction] = useState<any>(null);
   const [openExplorerFolders, setOpenExplorerFolders] = useState<Record<string, boolean>>({
     "": true,
     "__root__": true,
@@ -2699,1231 +2652,345 @@ export function SystemDesignStudio({
   };
   const empty = (what: string) => <div className="grid h-full place-items-center p-6 text-center text-sm text-muted-foreground"><div>Nothing to preview yet.<br />Write {what} on the left, or click <b>Examples</b>.</div></div>;
 
-  const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
-    { id: "hld", label: "High Level Design", icon: <Boxes className="h-3.5 w-3.5 text-[#f7931e]" /> },
-    { id: "schema", label: "Database Schema", icon: <Database className="h-3.5 w-3.5 text-emerald-500" /> },
-    { id: "sequence", label: "Sequence Diagram", icon: <GitBranch className="h-3.5 w-3.5 text-blue-500" /> },
-    { id: "api", label: "REST API", icon: <FileText className="h-3.5 w-3.5 text-purple-500" /> },
-  ];
+  const handleExitStudio = () => {
+    if (isStandaloneStudio) {
+      navigate({ to: "/student/dashboard" });
+      return;
+    }
+    if (isFromWeeklyTask) {
+      const returnUrl = typeof window !== "undefined" ? sessionStorage.getItem("weekly_task_return_url") : null;
+      const weeklyTaskId =
+        (typeof window !== "undefined" ? sessionStorage.getItem("weekly_task_id") : null) ||
+        (returnUrl ? new URLSearchParams(returnUrl.split("?")[1] || "").get("id") : null) ||
+        undefined;
+      try {
+        sessionStorage.removeItem("from_weekly_task");
+        sessionStorage.removeItem("weekly_task_return_url");
+        sessionStorage.removeItem("weekly_task_id");
+      } catch { }
+      navigate({
+        to: "/student/weekly-task",
+        search: weeklyTaskId ? { id: weeklyTaskId } : undefined,
+      });
+      return;
+    }
+    navigate({ to: "/student/lab/$slug", params: { slug } });
+  };
 
-  return (
-    <div className={`flex flex-col bg-background ${isLandingPage ? "h-full w-full" : "h-screen"}`}>
-      {/* Top Header */}
-      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2 bg-card shrink-0">
-        <div className="flex items-center gap-2 mr-1">
-          {isStandaloneStudio ? (
-            <Link
-              to="/student/dashboard"
-              className="inline-flex items-center justify-center h-8 w-8 rounded-lg border hover:bg-[#f7931e]/10 text-muted-foreground hover:text-[#f7931e] transition-colors"
-              title="Back to Simulation Labs"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-          ) : isLandingPage ? null : isFromWeeklyTask ? (
-            <button
-              type="button"
-              onClick={() => {
-                const returnUrl = typeof window !== "undefined" ? sessionStorage.getItem("weekly_task_return_url") : null;
-                const weeklyTaskId =
-                  (typeof window !== "undefined" ? sessionStorage.getItem("weekly_task_id") : null) ||
-                  (returnUrl ? new URLSearchParams(returnUrl.split("?")[1] || "").get("id") : null) ||
-                  undefined;
-                try {
-                  sessionStorage.removeItem("from_weekly_task");
-                  sessionStorage.removeItem("weekly_task_return_url");
-                  sessionStorage.removeItem("weekly_task_id");
-                } catch { }
-                navigate({
-                  to: "/student/weekly-task",
-                  search: weeklyTaskId ? { id: weeklyTaskId } : undefined,
-                });
-              }}
-              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent"
-              title="Back to Weekly Task"
-            >
-              <ArrowLeft className="h-3 w-3" />
-              Exit
-            </button>
-          ) : (
-            <Link
-              to="/student/lab/$slug"
-              params={{ slug }}
-              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent"
-            >
-              <ArrowLeft className="h-3 w-3" />
-              Exit
-            </Link>
-          )}
+  const addPaletteItem = (it: { kind: string; label: string; icon: string; tag?: string }) => {
+    const id = `n${Date.now()}`;
+    setNodes((ns) => [
+      ...ns,
+      { id, kind: it.kind, label: it.label, icon: it.icon, tag: it.tag, x: 60 + (ns.length % 5) * 190, y: 60 + Math.floor(ns.length / 5) * 110 },
+    ]);
+    setSelectedElement({ type: "node", id });
+  };
 
-          <div className="flex items-center gap-1.5 border-r border-border/60 pr-2.5">
-            <span className="font-bold text-sm tracking-tight text-foreground flex items-center gap-1.5">
-              <Boxes className="h-4 w-4 text-[#f7931e]" />
-              System Design Studio
+  const insertSolutionTemplate = () => {
+    const template = `## Approach
+- High-level architecture and request flow.
+- Scalability & reliability strategy.
+
+## Assumptions
+- Daily active users (DAU) & Peak QPS.
+- Read-to-write ratio & data retention period.
+
+## Trade-offs
+- **Option A** vs **Option B** (e.g., SQL relational consistency vs NoSQL scale).
+- Latency vs strong consistency considerations.`;
+    const cur = notes[tab] ?? "";
+    setNote(cur ? `${cur}\n\n${template}` : template);
+  };
+
+  const problemPanelNode = (
+    <div className="flex flex-col h-full">
+      <div className="flex items-center border-b text-xs px-1 bg-slate-50/70 shrink-0">
+        <button
+          type="button"
+          onClick={() => setSidebarTab("problem")}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${
+            sidebarTab === "problem"
+              ? "border-[#5E7DD5] text-slate-900 bg-white"
+              : "border-transparent text-slate-500 hover:text-[#4F6CC4]"
+          }`}
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          Problem
+        </button>
+        <button
+          type="button"
+          onClick={() => setSidebarTab("hints")}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${
+            sidebarTab === "hints"
+              ? "border-[#5E7DD5] text-slate-900 bg-white"
+              : "border-transparent text-slate-500 hover:text-[#4F6CC4]"
+          }`}
+        >
+          <Lightbulb className="h-3.5 w-3.5" />
+          Hints
+          {hints.length > 0 && (
+            <span className="rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] text-slate-600 font-mono">
+              {hints.length}
             </span>
-            {isLandingPage && (
-              <span className="inline-flex items-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold font-mono uppercase tracking-wider">
-                Live Sandbox
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSidebarTab("solution")}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${
+            sidebarTab === "solution"
+              ? "border-[#5E7DD5] text-slate-900 bg-white"
+              : "border-transparent text-slate-500 hover:text-[#4F6CC4]"
+          }`}
+        >
+          <Key className="h-3.5 w-3.5" />
+          Solution
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4 text-xs space-y-4">
+        {sidebarTab === "problem" && (
+          <div className="space-y-4">
+            <div>
+              <span className="inline-block rounded bg-[#E3EBFA] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#2A4F9A]">
+                {ticketData?.tag || "System Design"}
               </span>
-            )}
-          </div>
-        </div>
+              <h2 className="text-base font-semibold mt-1.5 text-slate-900 leading-snug">
+                {taskTitle}
+              </h2>
+            </div>
 
-        {/* File Menu (New Project, New Git Project, Existing Projects) */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className="px-2.5 py-1 rounded-md text-xs font-semibold bg-accent/60 hover:bg-accent text-foreground flex items-center gap-1.5 border border-border/80 transition-all cursor-pointer shadow-2xs mr-1"
-            >
-              <FolderPlus className="w-3.5 h-3.5 text-[#f7931e]" />
-              <span>File</span>
-              <ChevronDown className="w-3 h-3 text-muted-foreground" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuItem
-              onClick={() => {
-                setProjectModalTab("new");
-                setNewProjectName("");
-                setProjectError("");
-                setIsProjectModalOpen(true);
-              }}
-              className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
-            >
-              <FolderPlus className="w-3.5 h-3.5 text-[#f7931e]" />
-              <div className="flex flex-col">
-                <span className="font-medium">New Project</span>
-                <span className="text-[10px] text-muted-foreground">Blank architecture design</span>
-              </div>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                setProjectModalTab("git");
-                setGitStudioRepoUrl("");
-                setProjectError("");
-                setIsProjectModalOpen(true);
-              }}
-              className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
-            >
-              <Github className="w-3.5 h-3.5 text-primary" />
-              <div className="flex flex-col">
-                <span className="font-medium">New Git Project</span>
-                <span className="text-[10px] text-muted-foreground">Clone or link GitHub architecture</span>
-              </div>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => {
-                setProjectModalTab("existing");
-                setIsProjectModalOpen(true);
-              }}
-              className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
-            >
-              <FolderKanban className="w-3.5 h-3.5 text-muted-foreground" />
-              <div className="flex items-center justify-between flex-1">
-                <span>Existing Projects</span>
-                {savedProjects.length > 0 && (
-                  <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground">
-                    {savedProjects.length}
-                  </span>
-                )}
-              </div>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        {!isPureStudio && (
-          <>
-            <button
-              onClick={() => setActiveSidebarView((v) => (v ? null : "problem"))}
-              title="Toggle sidebar panel"
-              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-            >
-              {activeSidebarView ? (
-                <PanelLeftClose className="h-3 w-3" />
-              ) : (
-                <PanelLeftOpen className="h-3 w-3" />
-              )}
-            </button>
-
-            <StatusBadge value={ticketStatus} />
-            <DiffBadge value={(ticketData?.difficulty || "Advanced") as any} />
-            <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-              <Zap className="h-3 w-3 text-primary" />+{ticketData?.xp || 180} YP
-            </span>
-            <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-              <Clock className="h-3 w-3" />
-              Elapsed <span className="font-mono text-foreground">{timeStr}</span>
-            </span>
-            {savedAt && (
-              <span className="text-success inline-flex items-center gap-1 text-xs">
-                <Check className="h-3 w-3" />
-                Saved {savedAt}
-              </span>
-            )}
-            <button
-              onClick={() => setShowResetProgressDialog(true)}
-              title="Reset Progress"
-              className="text-destructive inline-flex items-center gap-1 rounded-md border border-destructive/20 bg-destructive/10 px-2 py-1 hover:bg-destructive/20 font-medium text-xs ml-1"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Reset
-            </button>
-          </>
-        )}
-
-
-        {/* Main Navigation Tabs: High Level Design, Database Schema, Sequence Diagram, REST API */}
-        <div className="flex items-center gap-1 border-l border-border/60 pl-2.5 ml-1">
-          {TABS.map((t) => {
-            const isTabActive = tab === t.id;
-            return (
-              <Button
-                variant="ghost"
-                size="sm"
-                key={t.id}
-                onClick={() => {
-                  setTab(t.id);
-                  setActiveStudioFile(null);
-
-                  const targetFolder =
-                    t.id === "hld"
-                      ? ".yuvro-developer/plan/high-level-design"
-                      : t.id === "schema"
-                        ? ".yuvro-developer/plan/db-schema"
-                        : t.id === "sequence"
-                          ? ".yuvro-developer/plan/sequence-diagram"
-                          : ".yuvro-developer/plan/rest-api";
-
-                  // Find latest plan file for this tab if multiple exist
-                  const matchingPlans = Object.keys(sessionPlanFiles)
-                    .filter((p) => p.startsWith(targetFolder) && p.endsWith(".md"))
-                    .sort((a, b) => b.localeCompare(a));
-
-                  const targetPlanPath =
-                    matchingPlans.length > 0
-                      ? matchingPlans[0]
-                      : `${targetFolder}/1_plan_initial.md`;
-
-                  setActiveSelectedPlanPath(targetPlanPath);
-                  setPlanContent(sessionPlanFiles[targetPlanPath] || "");
-                }}
-                className={`h-7 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${isTabActive
-                  ? "bg-[#f7931e]/15 text-[#f7931e] font-semibold border border-[#f7931e]/30 shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                  }`}
-              >
-                {t.icon}
-                <span>{t.label}</span>
-              </Button>
-            );
-          })}
-        </div>
-        <div className="ml-auto flex items-center gap-1.5 text-xs">
-          {!isPureStudio && evaluation && (
-            <button
-              onClick={() => setIsDrawerOpen(true)}
-              title="Click to view evaluation details"
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold border transition-colors ${evaluation.score !== null && evaluation.score >= 70
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-                : "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20"
-                }`}
-            >
-              <CheckCircle2 className="h-3 w-3" />
-              Score: {evaluation.score === null ? "Pending" : `${Math.round(evaluation.score)}%`}
-            </button>
-          )}
-
-          {/* Export Dropdown Menu */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs border inline-flex items-center gap-1 font-medium hover:border-[#f7931e]/60"
-                title="Export system design files"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Export</span>
-                <ChevronDown className="h-3 w-3 opacity-60" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-72">
-              <DropdownMenuLabel className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                Export Options
-              </DropdownMenuLabel>
-              <DropdownMenuItem
-                onClick={exportAll4}
-                className="cursor-pointer flex flex-col items-start py-2 focus:bg-[#f7931e]/15 focus:text-foreground"
-              >
-                <span className="font-semibold text-xs flex items-center gap-1.5 text-foreground">
-                  <Boxes className="h-3.5 w-3.5 text-[#f7931e]" />
-                  Export All 4 Tabs at Once
-                </span>
-                <span className="text-[11px] text-muted-foreground mt-0.5">
-                  Downloads complete JSON with HLD, Sequence, DBML Schema & REST APIs
-                </span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={exportCurrentTab}
-                className="cursor-pointer flex flex-col items-start py-2 focus:bg-[#f7931e]/15 focus:text-foreground"
-              >
-                <span className="font-medium text-xs flex items-center gap-1.5 text-foreground">
-                  <FileCode2 className="h-3.5 w-3.5 text-[#f7931e]" />
-                  Export Active Tab Only ({tabLabel(tab)})
-                </span>
-                <span className="text-[11px] text-muted-foreground mt-0.5">
-                  Downloads only {tabLabel(tab)} file
-                </span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={exportHld} className="text-xs cursor-pointer py-1.5 focus:bg-[#f7931e]/15 focus:text-foreground">
-                <Boxes className="h-3.5 w-3.5 mr-2 text-[#f7931e]" />
-                Export HLD Architecture (.json)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={exportSequence} className="text-xs cursor-pointer py-1.5 focus:bg-[#f7931e]/15 focus:text-foreground">
-                <GitBranch className="h-3.5 w-3.5 mr-2 text-[#f7931e]" />
-                Export Sequence Diagram (.mmd)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={exportSchema} className="text-xs cursor-pointer py-1.5 focus:bg-[#f7931e]/15 focus:text-foreground">
-                <Database className="h-3.5 w-3.5 mr-2 text-[#f7931e]" />
-                Export DB Schema (.dbml)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={exportApis} className="text-xs cursor-pointer py-1.5 focus:bg-[#f7931e]/15 focus:text-foreground">
-                <FileText className="h-3.5 w-3.5 mr-2 text-[#f7931e]" />
-                Export REST APIs (.json)
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          {isLandingPage && (
-            <Link
-              to="/system-design-studio"
-              className="inline-flex items-center gap-1 rounded-md bg-primary text-primary-foreground px-2.5 py-1 text-xs font-medium hover:bg-primary/90 transition shadow-xs ml-1"
-              title="Open dedicated full-screen System Design Studio"
-            >
-              <span>Full Screen</span>
-              <ArrowRight className="h-3 w-3" />
-            </Link>
-          )}
-          {!isLandingPage && (
-            <>
-              {activeRepoUrl && (
-                <a
-                  href={activeRepoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hidden md:inline-flex items-center gap-1 rounded-md border border-border bg-accent/40 px-2 py-1 text-[11px] font-mono text-muted-foreground hover:text-foreground hover:bg-accent transition mr-1"
-                  title="Open linked GitHub repository"
-                >
-                  <Github className="h-3 w-3" />
-                  <span className="truncate max-w-[120px]">{activeRepoName || "GitHub Repo"}</span>
-                  <ExternalLink className="h-2.5 w-2.5" />
-                </a>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setIsCommitDialogOpen(true)}
-                disabled={isCommitting}
-                className="h-7 text-xs border border-border inline-flex items-center gap-1 font-medium hover:bg-accent"
-                title={activeRepoUrl ? "Commit and push system design to GitHub" : "Create or link a GitHub repository and save your system design"}
-              >
-                {isCommitting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Github className="h-3 w-3" />}
-                <span>{isCommitting ? "Pushing…" : activeRepoUrl ? "Commit & Push" : "Save to GitHub"}</span>
-              </Button>
-            </>
-          )}
-
-          {!isPureStudio && (
-            <>
-              <Button
-                size="sm"
-                onClick={handleRun}
-                disabled={running}
-                className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs inline-flex items-center gap-1 ml-1"
-                title="Evaluate design against requirements and get score"
-              >
-                {running ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3 fill-current" />}
-                {running ? "Evaluating…" : "Run"}
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleSubmit}
-                disabled={submitting}
-                className="h-7 text-xs bg-primary text-primary-foreground font-medium shadow-xs inline-flex items-center gap-1"
-                title="Submit and save completed ticket"
-              >
-                <Send className="h-3 w-3 mr-1" />
-                {submitting ? "Submitting…" : "Submit"}
-              </Button>
-            </>
-          )}
-
-          {/* View presets: system design only, system design + ai mentor, system design + ai mentor + solution notes */}
-          {isAiMentorAllowed && (
-            <>
-              <div className="h-4 w-px bg-border mx-1" />
-              <div className="flex items-center gap-0.5 bg-muted/40 p-0.5 rounded-md border border-border/60">
-                <button
-                  onClick={() => {
-                    setShowAiMentor(false);
-                    setIsBottomPanelOpen(false);
-                  }}
-                  title="System Design only"
-                  className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${!showAiMentor && !isBottomPanelOpen
-                    ? "bg-background text-foreground shadow-2xs font-semibold"
-                    : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                    }`}
-                >
-                  <Square className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  onClick={() => {
-                    setShowAiMentor(true);
-                    setIsBottomPanelOpen(false);
-                  }}
-                  title="System Design + AI Mentor"
-                  className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${showAiMentor && !isBottomPanelOpen
-                    ? "bg-background text-foreground shadow-2xs font-semibold"
-                    : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                    }`}
-                >
-                  <PanelRight className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  onClick={() => {
-                    setShowAiMentor(true);
-                    setIsBottomPanelOpen(true);
-                  }}
-                  title="System Design + AI Mentor + Solution Notes & Plan"
-                  className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${showAiMentor && isBottomPanelOpen
-                    ? "bg-background text-foreground shadow-2xs font-semibold"
-                    : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                    }`}
-                >
-                  <Columns3 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </>
-          )}
-
-          {/* Fullscreen Toggle */}
-          <button
-            onClick={toggleFullscreen}
-            title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen (F11)"}
-            className="grid h-7 w-7 place-items-center rounded border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-          >
-            {isFullscreen ? (
-              <Minimize2 className="h-3.5 w-3.5" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
-            )}
-          </button>
-        </div>
-      </header>
-
-      {/* Main Body: Left Activity Bar + Left Sidebar + Right Studio Area */}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-        {/* Left Content Area (Activity Bar + Sidebar + Studio Canvas stacked above Bottom Panel) */}
-        <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
-          <div className="flex flex-1 min-h-0 overflow-hidden">
-            {/* Activity Bar (VS Code style like Vitarka IDE) */}
-            {!isLandingPage && (
-              <div className="flex w-12 flex-col items-center gap-1 border-r border-border bg-card py-2 text-muted-foreground shrink-0 z-20">
-                {!isPureStudio && (
-                  <button
-                    onClick={() => setActiveSidebarView((v) => (v === "problem" ? null : "problem"))}
-                    title={activeSidebarView === "problem" ? "Hide Problem Statement" : "Show Problem Statement"}
-                    className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView === "problem" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
-                      }`}
-                  >
-                    <BookOpen className="h-4 w-4" />
-                  </button>
-                )}
-                <button
-                  onClick={() => setActiveSidebarView((v) => (v === "explorer" ? null : "explorer"))}
-                  title={activeSidebarView === "explorer" ? "Hide File Explorer (⌘⇧E)" : "Show File Explorer (⌘⇧E)"}
-                  className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView === "explorer" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
-                    }`}
-                >
-                  <FileCode2 className="h-4 w-4" />
-                </button>
-                <button
-                  onClick={() => setActiveSidebarView((v) => (v === "search" ? null : "search"))}
-                  title={activeSidebarView === "search" ? "Hide Search (⌘⇧F)" : "Search in Files (⌘⇧F)"}
-                  className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView === "search" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
-                    }`}
-                >
-                  <Search className="h-4 w-4" />
-                </button>
-                <button
-                  onClick={() => setActiveSidebarView((v) => (v === "git" ? null : "git"))}
-                  title={activeSidebarView === "git" ? "Hide Source Control (⌘⇧G)" : "Source Control / Diff (⌘⇧G)"}
-                  className={`grid h-9 w-9 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView === "git" ? "text-foreground bg-accent" : "hover:text-foreground hover:bg-accent/40"
-                    }`}
-                >
-                  <GitBranch className="h-4 w-4" />
-                </button>
-              </div>
-            )}
-
-            {/* Sidebar Panel */}
-            {!isLandingPage && activeSidebarView !== null && (
-              <>
-                <aside
-                  style={{ width: `${leftWidth}px` }}
-                  className="flex flex-col border-r bg-card shrink-0 min-w-[240px] max-w-[50vw]"
-                >
-                  {/* Problem / Hints / Solution View */}
-                  {activeSidebarView === "problem" && (
-                    <>
-                      <div className="flex items-center border-b text-xs px-1 bg-muted/20">
-                        <button
-                          onClick={() => setSidebarTab("problem")}
-                          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${sidebarTab === "problem"
-                            ? "border-primary text-foreground bg-card"
-                            : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                        >
-                          <BookOpen className="h-3.5 w-3.5" />
-                          Problem
-                        </button>
-                        <button
-                          onClick={() => setSidebarTab("hints")}
-                          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${sidebarTab === "hints"
-                            ? "border-primary text-foreground bg-card"
-                            : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                        >
-                          <Lightbulb className="h-3.5 w-3.5" />
-                          Hints
-                          {hints.length > 0 && (
-                            <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground font-mono">
-                              {hints.length}
-                            </span>
-                          )}
-                        </button>
-                        <button
-                          onClick={() => setSidebarTab("solution")}
-                          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${sidebarTab === "solution"
-                            ? "border-primary text-foreground bg-card"
-                            : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                        >
-                          <Key className="h-3.5 w-3.5" />
-                          Solution
-                        </button>
-                        <button
-                          onClick={() => setActiveSidebarView(null)}
-                          title="Collapse panel"
-                          className="ml-auto mr-1 grid h-7 w-7 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                        >
-                          <PanelLeftClose className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-
-                      <div className="flex-1 overflow-y-auto p-4 text-xs space-y-4">
-                        {sidebarTab === "problem" && (
-                          <div className="space-y-4">
-                            <div>
-                              <span className="inline-block rounded bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
-                                {ticketData?.tag || "System Design"}
-                              </span>
-                              <h2 className="text-base font-semibold mt-1.5 text-foreground leading-snug">
-                                {taskTitle}
-                              </h2>
-                            </div>
-
-                            <div className="text-muted-foreground leading-relaxed prose prose-xs dark:prose-invert max-w-none [&>h3]:text-foreground [&>h3]:font-semibold [&>h3]:text-sm [&>h3]:mt-3 [&>h3]:mb-1 [&>p]:mb-2 [&>ul]:list-disc [&>ul]:pl-4 [&>ul]:mb-2 [&>ol]:list-decimal [&>ol]:pl-4 [&>ol]:mb-2 [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[11px] [&_code]:font-mono">
-                              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                {taskDescription || "Design a robust, scalable system fulfilling the architecture requirements."}
-                              </ReactMarkdown>
-                            </div>
-                          </div>
-                        )}
-
-                        {sidebarTab === "hints" && (
-                          <div className="space-y-3">
-                            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground">
-                              💡 System Design Hints
-                            </div>
-                            {hints.length === 0 ? (
-                              <p className="text-muted-foreground italic text-xs">No hints available for this lab.</p>
-                            ) : (
-                              hints.map((h: string, idx: number) => (
-                                <div key={idx} className="rounded-md border p-3 bg-muted/20 space-y-1">
-                                  <span className="font-semibold text-primary text-[11px]">Hint {idx + 1}</span>
-                                  <p className="text-muted-foreground text-xs leading-relaxed">{h}</p>
-                                </div>
-                              ))
-                            )}
-                          </div>
-                        )}
-
-                        {sidebarTab === "solution" && (
-                          <div>
-                            {!solutionRevealed ? (
-                              <div className="rounded-md border border-dashed p-4 text-center space-y-3">
-                                <Lock className="h-6 w-6 text-muted-foreground mx-auto" />
-                                <div>
-                                  <div className="font-semibold text-foreground">Solution Hidden</div>
-                                  <p className="text-muted-foreground text-[11px] mt-1">
-                                    Attempt solving the design first. Revealing the solution will mark this ticket as referenced.
-                                  </p>
-                                </div>
-                                <Button size="sm" onClick={() => setSolutionRevealed(true)} className="h-7 text-xs">
-                                  Reveal Solution
-                                </Button>
-                              </div>
-                            ) : (
-                              <div className="space-y-3">
-                                <div className="rounded-md border bg-muted/20 p-3 space-y-2">
-                                  <div className="flex items-center justify-between border-b pb-2">
-                                    <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
-                                      <Key className="h-3.5 w-3.5 text-primary" />
-                                      Solution Architecture
-                                    </span>
-                                    <span className="text-[10px] text-success font-medium">Revealed</span>
-                                  </div>
-                                  {solutionContent ? (
-                                    <div className="prose prose-xs dark:prose-invert max-w-none text-muted-foreground text-[11px]">
-                                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                        {solutionContent}
-                                      </ReactMarkdown>
-                                    </div>
-                                  ) : (
-                                    <div className="text-[11px] text-muted-foreground leading-relaxed">
-                                      Review the reference architecture nodes, database relationships, and sequence flows.
-                                    </div>
-                                  )}
-                                </div>
-
-                                <div className="rounded-md border p-3 bg-card space-y-2">
-                                  <div className="text-xs font-medium text-foreground">Reference Architecture</div>
-                                  <p className="text-[11px] text-muted-foreground">
-                                    Load the complete system design solution into the canvas tabs (HLD, Sequence, DBML, REST API).
-                                  </p>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="w-full text-xs h-7"
-                                    onClick={() => apply(referenceDesign ?? scenarioExample(slug))}
-                                  >
-                                    <Sparkles className="h-3 w-3 mr-1" />
-                                    Load Reference Design
-                                  </Button>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-
-                  {/* File Browser (Explorer) */}
-                  {activeSidebarView === "explorer" && (
-                    <div className="flex flex-col h-full min-h-0">
-                      <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border/40 shrink-0">
-                        <span className="font-semibold">Explorer · System Design</span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            title="New File"
-                            onClick={() => {
-                              setInlineTreeAction({ type: "new-file", folderPath: "" });
-                              setOpenExplorerFolders((o) => ({ ...o, [""]: true, ["__root__"]: true }));
-                            }}
-                            className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                          >
-                            <FilePlus className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            title="New Folder"
-                            onClick={() => {
-                              setInlineTreeAction({ type: "new-folder", folderPath: "" });
-                              setOpenExplorerFolders((o) => ({ ...o, [""]: true, ["__root__"]: true }));
-                            }}
-                            className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                          >
-                            <FolderPlus className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            title="Refresh Workspace"
-                            onClick={() => {
-                              toast.success("Workspace files refreshed");
-                            }}
-                            className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer ml-0.5"
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            title="Collapse Sidebar"
-                            onClick={() => setActiveSidebarView(null)}
-                            className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-1 cursor-pointer"
-                          >
-                            <PanelLeftClose className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex-1 overflow-auto px-1 py-1 min-h-0 text-xs">
-                        <SystemDesignFileTree
-                          rootLabel={currentProjectName}
-                          paths={Object.keys(designFiles)}
-                          activeFile={activeStudioFile || ""}
-                          dirty={{}}
-                          inlineAction={inlineTreeAction}
-                          setInlineAction={setInlineTreeAction}
-                          onOpenFile={(path) => handleOpenStudioFile(path)}
-                          onCreateFile={(path, contents) => handleCreateStudioFile(path, contents)}
-                          onRenameFile={(oldP, newP) => handleRenameStudioFile(oldP, newP)}
-                          onDeleteFile={(p) => handleDeleteStudioFile(p)}
-                          onDeleteFolder={(p) => handleDeleteStudioFolder(p)}
-                          onFormatFile={(p) => handleFormatStudioFile(p)}
-                          onCopyFilePath={(p) => {
-                            if (navigator?.clipboard?.writeText) {
-                              navigator.clipboard.writeText(p);
-                              toast.success(`Copied file path: ${p}`);
-                            }
-                          }}
-                          isFolderOpen={isExplorerFolderOpen}
-                          toggleFolder={toggleExplorerFolder}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Search in Files */}
-                  {activeSidebarView === "search" && (
-                    <div className="flex flex-col h-full min-h-0">
-                      <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border/40">
-                        <span className="font-semibold">Search in Files</span>
-                        <button
-                          title="Collapse Sidebar"
-                          onClick={() => setActiveSidebarView(null)}
-                          className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                        >
-                          <PanelLeftClose className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                      <div className="p-3 border-b border-border/40 space-y-2">
-                        <input
-                          type="text"
-                          value={searchInStudioQuery}
-                          onChange={(e) => setSearchInStudioQuery(e.target.value)}
-                          placeholder="Search architecture & plans..."
-                          className="w-full rounded bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-1 focus:ring-primary"
-                        />
-                      </div>
-                      <div className="flex-1 overflow-y-auto p-2 text-xs space-y-1">
-                        {searchInStudioQuery.trim() ? (
-                          Object.entries(designFiles)
-                            .filter(([path, content]) =>
-                              path.toLowerCase().includes(searchInStudioQuery.toLowerCase()) ||
-                              content.toLowerCase().includes(searchInStudioQuery.toLowerCase())
-                            )
-                            .map(([path]) => (
-                              <div
-                                key={path}
-                                onClick={() => {
-                                  if (path.includes("architecture")) setTab("hld");
-                                  else if (path.includes("sequence")) setTab("sequence");
-                                  else if (path.includes("schema")) setTab("schema");
-                                  else if (path.includes("api")) setTab("api");
-                                }}
-                                className="p-2 rounded border border-border/60 hover:bg-accent cursor-pointer space-y-0.5"
-                              >
-                                <div className="font-semibold text-foreground flex items-center gap-1.5">
-                                  <FileCode2 className="h-3.5 w-3.5 text-[#f7931e]" />
-                                  {path}
-                                </div>
-                                <div className="text-[10px] text-muted-foreground truncate">
-                                  Matched keyword "{searchInStudioQuery}"
-                                </div>
-                              </div>
-                            ))
-                        ) : (
-                          <div className="text-center text-muted-foreground/60 py-6 text-[11px]">
-                            Type to search components, endpoints, schema and plan markdown
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Source Control (Git) */}
-                  {activeSidebarView === "git" && (
-                    <div className="flex flex-col h-full min-h-0">
-                      <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border/40">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold">Source Control</span>
-                          <span className="rounded bg-primary/10 text-primary px-1.5 py-0.2 text-[10px] font-semibold">
-                            git
-                          </span>
-                        </div>
-                        <button
-                          title="Collapse Sidebar"
-                          onClick={() => setActiveSidebarView(null)}
-                          className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                        >
-                          <PanelLeftClose className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                      <div className="p-3 border-b border-border/40 space-y-2">
-                        {activeRepoUrl ? (
-                          <a
-                            href={activeRepoUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center justify-between gap-2 rounded-md border border-border bg-accent/40 px-2.5 py-1.5 text-[11px] font-mono text-foreground hover:bg-accent transition"
-                          >
-                            <span className="inline-flex items-center gap-1.5 truncate">
-                              <Github className="h-3.5 w-3.5 shrink-0" />
-                              <span className="truncate">{activeRepoName || activeRepoUrl}</span>
-                            </span>
-                            <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground" />
-                          </a>
-                        ) : null}
-                        <button
-                          onClick={() => setIsCommitDialogOpen(true)}
-                          className="w-full flex items-center justify-center gap-1.5 rounded-md bg-[#f7931e] py-1.5 text-xs font-medium text-white hover:bg-[#e5820f] transition-colors cursor-pointer"
-                        >
-                          <Github className="h-3.5 w-3.5" />
-                          {activeRepoUrl ? "Commit & Push to GitHub" : "Connect & Push to GitHub"}
-                        </button>
-                      </div>
-                      <div className="p-3 text-xs space-y-2 overflow-y-auto">
-                        <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
-                          Changes (4 tabs)
-                        </div>
-                        {[
-                          { file: "high_level_design.json", status: "M", label: `${nodes.length} nodes` },
-                          { file: "sequence_diagram.mmd", status: "M", label: "Mermaid sequence" },
-                          { file: "db_schema.dbml", status: "M", label: "DBML schema" },
-                          { file: "rest_api.json", status: "M", label: `${apis.length} endpoints` },
-                        ].map((item) => (
-                          <div key={item.file} className="flex items-center justify-between p-1.5 rounded hover:bg-accent text-foreground">
-                            <span className="truncate">{item.file}</span>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] text-muted-foreground">{item.label}</span>
-                              <span className="text-amber-500 font-mono font-bold text-[10px]">M</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </aside>
-
-                {/* Draggable resize handle */}
-                <div
-                  onMouseDown={startResize}
-                  className="w-1 cursor-col-resize hover:bg-primary/50 transition-colors shrink-0 z-10"
-                  title="Drag to resize sidebar"
-                />
-              </>
-            )}
-
-            {/* Right side: Studio navigation and canvas/editors */}
-            <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
-
-
-              {/* Active Tool Area or File Editor */}
-              <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-                {/* If a file tab is opened from Explorer, show file tabs bar */}
-                {openStudioTabs.length > 0 && (
-                  <div className="flex items-center gap-1 border-b px-2 py-0.5 bg-muted/20 shrink-0 overflow-x-auto">
-                    {openStudioTabs.map((fPath) => {
-                      const fName = fPath.split("/").pop() || fPath;
-                      const isActive = activeStudioFile === fPath;
-                      return (
-                        <ContextMenu key={fPath}>
-                          <ContextMenuTrigger asChild>
-                            <div
-                              onClick={() => setActiveStudioFile(fPath)}
-                              className={`group flex items-center gap-1.5 px-2.5 py-1 rounded text-xs cursor-pointer border transition-colors select-none ${isActive
-                                ? "bg-card border-border text-foreground font-medium shadow-2xs"
-                                : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                                }`}
-                            >
-                              <FileCode2 className="h-3.5 w-3.5 text-[#f7931e]" />
-                              <span className="truncate max-w-[150px]">{fName}</span>
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCloseStudioTab(fPath);
-                                }}
-                                className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-0.5 cursor-pointer"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            </div>
-                          </ContextMenuTrigger>
-                          <ContextMenuContent className="w-48 text-xs">
-                            <ContextMenuItem onSelect={() => setActiveStudioFile(fPath)}>
-                              Select Tab
-                            </ContextMenuItem>
-                            <ContextMenuSeparator />
-                            <ContextMenuItem onSelect={() => handleFormatStudioFile(fPath)}>
-                              <Wand2 className="mr-2 h-3.5 w-3.5 text-primary" />
-                              Format Document
-                            </ContextMenuItem>
-                            <ContextMenuItem
-                              onSelect={() => {
-                                if (navigator?.clipboard?.writeText) {
-                                  navigator.clipboard.writeText(fPath);
-                                  toast.success(`Copied file path: ${fPath}`);
-                                }
-                              }}
-                            >
-                              <Copy className="mr-2 h-3.5 w-3.5" />
-                              Copy File Path
-                            </ContextMenuItem>
-                            <ContextMenuSeparator />
-                            <ContextMenuItem onSelect={() => handleCloseStudioTab(fPath)}>
-                              Close
-                            </ContextMenuItem>
-                            <ContextMenuItem
-                              onSelect={() => {
-                                setOpenStudioTabs([fPath]);
-                                setActiveStudioFile(fPath);
-                              }}
-                            >
-                              Close Others
-                            </ContextMenuItem>
-                            <ContextMenuItem
-                              onSelect={() => {
-                                const idx = openStudioTabs.indexOf(fPath);
-                                if (idx !== -1) {
-                                  const remaining = openStudioTabs.slice(0, idx + 1);
-                                  setOpenStudioTabs(remaining);
-                                  if (!remaining.includes(activeStudioFile || "")) {
-                                    setActiveStudioFile(fPath);
-                                  }
-                                }
-                              }}
-                            >
-                              Close to the Right
-                            </ContextMenuItem>
-                            <ContextMenuItem
-                              onSelect={() => {
-                                const idx = openStudioTabs.indexOf(fPath);
-                                if (idx !== -1) {
-                                  const remaining = openStudioTabs.slice(idx);
-                                  setOpenStudioTabs(remaining);
-                                  if (!remaining.includes(activeStudioFile || "")) {
-                                    setActiveStudioFile(fPath);
-                                  }
-                                }
-                              }}
-                            >
-                              Close to the Left
-                            </ContextMenuItem>
-                            <ContextMenuSeparator />
-                            <ContextMenuItem
-                              onSelect={() => {
-                                setOpenStudioTabs([]);
-                                setActiveStudioFile(null);
-                              }}
-                            >
-                              Close All
-                            </ContextMenuItem>
-                          </ContextMenuContent>
-                        </ContextMenu>
-                      );
-                    })}
-
-                    {/* Right side tab controls: raw / preview or raw / design toggle icon */}
-                    <div className="ml-auto flex items-center gap-1.5 pr-2">
-                      {/* For Markdown files: Toggle between Raw and Preview */}
-                      {activeStudioFile && activeStudioFile.endsWith(".md") && (
-                        <button
-                          onClick={() => setFileViewMode((m) => (m === "raw" ? "preview" : "raw"))}
-                          title={fileViewMode === "raw" ? "Switch to Preview" : "Switch to Raw Editor"}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-border/60 hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-                        >
-                          {fileViewMode === "raw" ? (
-                            <>
-                              <Eye className="h-3 w-3 text-[#f7931e]" />
-                              <span>Preview</span>
-                            </>
-                          ) : (
-                            <>
-                              <Code2 className="h-3 w-3 text-[#f7931e]" />
-                              <span>Raw</span>
-                            </>
-                          )}
-                        </button>
-                      )}
-
-                      {/* For HLD, DB Schema, Sequence Diagram, REST API files: Toggle between Raw and Design */}
-                      {activeStudioFile && ["high_level_design.json", "sequence_diagram.mmd", "db_schema.dbml", "rest_api.json"].includes(activeStudioFile) && (
-                        <button
-                          onClick={() => {
-                            if (activeStudioFile === "high_level_design.json") setTab("hld");
-                            else if (activeStudioFile === "sequence_diagram.mmd") setTab("sequence");
-                            else if (activeStudioFile === "db_schema.dbml") setTab("schema");
-                            else if (activeStudioFile === "rest_api.json") setTab("api");
-                            setActiveStudioFile(null);
-                          }}
-                          title="Switch to Visual Design mode"
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-[#f7931e]/40 bg-[#f7931e]/10 hover:bg-[#f7931e]/20 text-[#f7931e] cursor-pointer transition-colors"
-                        >
-                          <Boxes className="h-3 w-3 text-[#f7931e]" />
-                          <span>Design Mode</span>
-                        </button>
-                      )}
-
-                      {/* When viewing visual design mode: Allow switching to Raw code mode */}
-                      {!activeStudioFile && (
-                        <button
-                          onClick={() => {
-                            handleOpenStudioFile(activeDesignFile);
-                          }}
-                          title="Switch to Raw file editor"
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-border/60 hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-                        >
-                          <Code2 className="h-3 w-3 text-[#f7931e]" />
-                          <span>Raw Mode</span>
-                        </button>
-                      )}
-
-                      {activeStudioFile && (
-                        <button
-                          onClick={() => handleCloseStudioTab(activeStudioFile)}
-                          title="Close file viewer"
-                          className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <div className="min-h-0 flex-1 relative flex flex-col">
-                  {activeStudioFile ? (
-                    /* Raw text/code file editor/viewer for arbitrary files without rendering system design UI */
-                    <div className="flex flex-col h-full bg-card min-h-0 overflow-hidden">
-                      <div className="flex-1 min-h-0 overflow-auto">
-                        {activeStudioFile.endsWith(".md") && fileViewMode === "preview" ? (
-                          <div className="p-6 prose prose-sm dark:prose-invert max-w-none leading-relaxed overflow-auto h-full">
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                              {designFiles[activeStudioFile] ?? "(Empty markdown file)"}
-                            </ReactMarkdown>
-                          </div>
-                        ) : (
-                          <textarea
-                            value={designFiles[activeStudioFile] ?? ""}
-                            onChange={(e) => handleSaveStudioFileContent(activeStudioFile, e.target.value)}
-                            spellCheck={false}
-                            className="h-full w-full resize-none bg-background p-4 font-mono text-[13px] leading-relaxed text-foreground outline-none border-none"
-                            placeholder="Empty file..."
-                          />
-                        )}
-                      </div>
-
-
-                    </div>
-                  ) : (
-                    /* Visual Studio tabs */
-                    <>
-                      {tab === "hld" && (
-                        <HldEditor
-                          nodes={nodes}
-                          edges={edges}
-                          setNodes={setNodes}
-                          setEdges={setEdges}
-                          sel={selectedElement}
-                          setSel={setSelectedElement}
-                          onClearBoard={() => setShowClearBoardDialog(true)}
-                          onOpenExamples={() => setShowEx(true)}
-                        />
-                      )}
-                      {tab === "sequence" && (
-                        <SplitEditor
-                          value={seq}
-                          onChange={setSeq}
-                          hint="Mermaid sequenceDiagram — live preview"
-                          preview={seq.trim() ? <MermaidView code={seq} /> : empty("a sequenceDiagram")}
-                          onOpenExamples={() => setShowEx(true)}
-                        />
-                      )}
-                      {tab === "schema" && (
-                        <SplitEditor
-                          value={schema}
-                          onChange={setSchema}
-                          hint="dbdiagram.io-style DBML: Table name { col type [pk, unique, ref: > other.id] }"
-                          preview={schema.trim() ? <ErdBoard src={schema} /> : empty("tables in DBML")}
-                          onOpenExamples={() => setShowEx(true)}
-                        />
-                      )}
-                      {tab === "api" && (
-                        <ApiDesigner
-                          key={apis.map((a) => a.id).join() ? "has" : "none"}
-                          apis={apis}
-                          setApis={setApis}
-                          onOpenExamples={() => setShowEx(true)}
-                        />
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
+            <div className="text-slate-600 leading-relaxed prose prose-xs max-w-none [&>h3]:text-slate-900 [&>h3]:font-semibold [&>h3]:text-sm [&>h3]:mt-3 [&>h3]:mb-1 [&>p]:mb-2 [&>ul]:list-disc [&>ul]:pl-4 [&>ul]:mb-2 [&>ol]:list-decimal [&>ol]:pl-4 [&>ol]:mb-2 [&_code]:bg-slate-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[11px] [&_code]:font-mono">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                {taskDescription || design?.description || "Design a robust, scalable system fulfilling the architecture requirements."}
+              </ReactMarkdown>
             </div>
           </div>
+        )}
 
-          {/* Bottom Collapsible Solution & AI Mentor Plan Panel (covers entire left area including activity bar & sidebar) */}
-          <SystemDesignBottomPanel
-            isOpen={isBottomPanelOpen}
-            onToggle={() => setIsBottomPanelOpen((v) => !v)}
-            activeTab={tab}
-            notes={notes}
-            onNotesChange={(noteTab, val) => setNotes((prev) => ({ ...prev, [noteTab]: val }))}
-            planContent={sessionPlanFiles[activeSelectedPlanPath] || planContent}
-            onPlanContentChange={(newC) => {
-              setPlanContent(newC);
-              setSessionPlanFiles((prev) => ({ ...prev, [activeSelectedPlanPath]: newC }));
-            }}
-            onStartPlanTask={handleStartPlanTask}
-            taskStatuses={taskStatuses}
-            onTogglePlanCheckbox={handleTogglePlanCheckbox}
-            onRequestGeneratePlan={handleRequestGeneratePlan}
-            planFiles={sessionPlanFiles}
-            activePlanFile={activeSelectedPlanPath}
-            defaultSubTab="plan"
-            showTabsInPlanOrder={true}
-            onViewSession={handleViewSession}
-            onSelectPlanFile={(path) => {
-              setActiveSelectedPlanPath(path);
-              if (sessionPlanFiles[path]) setPlanContent(sessionPlanFiles[path]);
-              if (path.includes("hld")) setTab("hld");
-              else if (path.includes("sequence")) setTab("sequence");
-              else if (path.includes("schema")) setTab("schema");
-              else if (path.includes("api")) setTab("api");
-            }}
-          />
-        </div>
+        {sidebarTab === "hints" && (
+          <div className="space-y-3">
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-500">
+              System Design Hints
+            </div>
+            {hints.length === 0 ? (
+              <p className="text-slate-500 italic text-xs">No hints available for this lab.</p>
+            ) : (
+              hints.map((h: string, idx: number) => (
+                <div key={idx} className="rounded-md border border-slate-200 p-3 bg-slate-50/70 space-y-1">
+                  <span className="font-semibold text-[#4F6CC4] text-[11px]">Hint {idx + 1}</span>
+                  <p className="text-slate-600 text-xs leading-relaxed">{h}</p>
+                </div>
+              ))
+            )}
+          </div>
+        )}
 
-        {/* AI Mentor side panel */}
-        {isAiMentorAllowed && showAiMentor && (
-          <>
-            <div
-              role="separator"
-              onMouseDown={startMentorResize}
-              className="w-[2px] cursor-col-resize bg-border/60 hover:bg-[#f7931e] transition-colors shrink-0"
-              title="Drag to resize AI Mentor"
-            />
-            <aside
-              className="flex flex-col bg-card border-l border-border/40 min-w-0 min-h-0 overflow-hidden"
-              style={{ flex: `0 0 ${mentorWidth}px` }}
-            >
-              <div className="flex-1 overflow-hidden p-0 min-w-0 min-h-0 flex flex-col">
-                <AIMentor
-                  chatTitle={`${currentProjectName || taskTitle || "System Design"} - System Design`}
-                  persistenceKey={`sds-${slug}-${currentProjectId || ticketId || "standalone"}`}
-                  planFolder={planFolderForTab}
-                  activePlanFile={activeSelectedPlanPath}
-                  activeFile={activeDesignFile}
-                  tasks={Array.isArray(ticketData?.tasks) ? ticketData.tasks : []}
-                  contextGetter={() => {
-                    const activeTabName =
-                      tab === "hld"
-                        ? "High Level Architecture (HLD)"
-                        : tab === "sequence"
-                          ? "Sequence Diagram"
-                          : tab === "schema"
-                            ? "Database Schema"
-                            : "REST APIs";
-
-                    return `System Design Studio — Project: ${currentProjectName || "Ecommerce Platform"}
-Selected Active Section: ${activeTabName} (File: ${activeDesignFile})
-
-[CROSS-SECTION DESIGN CONTEXT]:
-The following data reflects the existing state of other sections in the system design. Use this context to inform and align your work, but ONLY generate the implementation plan / changes for the active section "${activeTabName}".
-
-1. HLD Nodes & Edges (${nodes.length} nodes, ${edges.length} connections):
-${nodes.length > 0 ? JSON.stringify({ nodes, edges }, null, 2) : "(Empty HLD)"}
-
-2. Sequence Diagram:
-\`\`\`mermaid
-${seq || "(No sequence diagram yet)"}
-\`\`\`
-
-3. Database Schema (DBML):
-\`\`\`dbml
-${schema || "(No schema tables yet)"}
-\`\`\`
-
-4. REST APIs:
-${apis && apis.length > 0 ? JSON.stringify(apis, null, 2) : "(No API endpoints yet)"}
-
-5. Architectural Notes:
-${JSON.stringify(notes, null, 2)}
-`.trim();
-                  }}
-                  evalResult={
-                    (evaluation as any)?.breakdown
-                      ? Object.fromEntries(
-                        (evaluation as any).breakdown.map((b: any) => [
-                          b.title,
-                          { passed: b.score >= b.maxScore, reason: b.feedback },
-                        ])
-                      )
-                      : undefined
-                  }
-                  files={designFiles}
-                  onApplyCode={handleApplyMentorCode}
-                  onApplyFiles={handleApplyMentorFiles}
-                  onSaveFile={handleSaveFile}
-                  taskStatuses={taskStatuses as any}
-                  onTaskStatusesChange={setTaskStatuses as any}
-                  activeSessionId={activeSessionId}
-                  pendingTaskExecution={pendingTaskExecution}
-                  requestedMode={requestedMentorMode}
-                  onOpenBottomPanel={() => setIsBottomPanelOpen(true)}
-                  onOpenFile={(filePath) => {
-                    handleOpenStudioFile(filePath);
-                  }}
-                  onClose={() => setShowAiMentor(false)}
-                />
+        {sidebarTab === "solution" && (
+          <div>
+            {!solutionRevealed ? (
+              <div className="rounded-md border border-dashed border-slate-300 p-4 text-center space-y-3">
+                <Lock className="h-6 w-6 text-slate-400 mx-auto" />
+                <div>
+                  <div className="font-semibold text-slate-900">Solution Hidden</div>
+                  <p className="text-slate-500 text-[11px] mt-1">
+                    Attempt solving the design first. Revealing the solution will mark this ticket as referenced.
+                  </p>
+                </div>
+                <Button size="sm" onClick={() => setSolutionRevealed(true)} className="h-7 text-xs bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white">
+                  Reveal Solution
+                </Button>
               </div>
-            </aside>
-          </>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                    <span className="font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                      <Key className="h-3.5 w-3.5 text-[#5E7DD5]" />
+                      Solution Architecture
+                    </span>
+                    <span className="text-[10px] text-green-700 font-medium">Revealed</span>
+                  </div>
+                  {solutionContent ? (
+                    <div className="prose prose-xs max-w-none text-slate-600 text-[11px]">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {solutionContent}
+                      </ReactMarkdown>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-600 leading-relaxed">
+                      Review the reference architecture nodes, database relationships, and sequence flows.
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-md border border-slate-200 p-3 bg-white space-y-2">
+                  <div className="text-xs font-medium text-slate-900">Reference Architecture</div>
+                  <p className="text-[11px] text-slate-500">
+                    Load the complete system design solution into the canvas tabs (HLD, Sequence, DBML, REST API).
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full text-xs h-7"
+                    onClick={() => apply(referenceDesign ?? scenarioExample(slug))}
+                  >
+                    Load Reference Design
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </div>
+    </div>
+  );
 
-      {/* Status Bar like Vitarka IDE */}
-      <div className="flex items-center gap-3.5 border-t bg-card px-3 py-1 text-[11px] text-muted-foreground select-none shrink-0">
-        <div className="flex items-center gap-3 font-mono text-[11px] select-none text-foreground">
-          <span className="font-medium text-[#f7931e] truncate max-w-[280px] inline-flex items-center gap-1.5" title={activeStudioFile || activeDesignFile}>
-            <FileCode2 className="h-3.5 w-3.5 text-[#f7931e]" />
-            {activeStudioFile || activeDesignFile}
-          </span>
-          <span className="text-muted-foreground border-l border-border/60 pl-3">
-            {tabLabel(tab)}
-          </span>
-          <span className="text-muted-foreground border-l border-border/60 pl-3">
-            {nodes.length} {nodes.length === 1 ? "component" : "components"}
-          </span>
-          <span className="text-muted-foreground">
-            {edges.length} {edges.length === 1 ? "connection" : "connections"}
-          </span>
-          <span className="text-muted-foreground border-l border-border/60 pl-3">
-            {apis.length} {apis.length === 1 ? "API endpoint" : "API endpoints"}
-          </span>
-          <span className="inline-flex items-center gap-1 text-muted-foreground border-l border-border/60 pl-3">
-            <GitBranch className="h-3 w-3 text-muted-foreground" /> main
-          </span>
-        </div>
+  const componentPaletteNode = (
+    <HldPalette onAddItem={addPaletteItem} onOpenExamples={() => setShowEx(true)} />
+  );
 
-        {/* Right side: AI Credits positioned safely away from the floating Feedback button */}
-        <div className="ml-auto flex items-center pr-28 select-none text-[11px]">
-          <WalletBalanceBadge variant="minimal" className="!text-[11px] !text-[#f7931e] font-mono cursor-pointer" />
+  const renderCanvas = (activeTab: DesignView) => {
+    if (activeTab === "hld") {
+      return (
+        <DiagramBoard
+          nodes={nodes}
+          edges={edges}
+          setNodes={setNodes}
+          setEdges={setEdges}
+          sel={selectedElement}
+          setSel={setSelectedElement}
+          onClearBoard={() => setShowClearBoardDialog(true)}
+          emptyHint={
+            <div>
+              <div className="mb-1 text-base font-medium text-foreground">Your board is empty</div>
+              Drag components from the left, or open <b>Examples</b> to start from a sample.
+            </div>
+          }
+        />
+      );
+    }
+    if (activeTab === "sequence") {
+      return (
+        <SplitEditor
+          value={seq}
+          onChange={setSeq}
+          hint="Mermaid sequenceDiagram — live preview"
+          preview={seq.trim() ? <MermaidView code={seq} /> : empty("a sequenceDiagram")}
+          onOpenExamples={() => setShowEx(true)}
+        />
+      );
+    }
+    if (activeTab === "schema") {
+      return (
+        <SplitEditor
+          value={schema}
+          onChange={setSchema}
+          hint="dbdiagram.io-style DBML: Table name { col type [pk, unique, ref: > other.id] }"
+          preview={schema.trim() ? <ErdBoard src={schema} /> : empty("tables in DBML")}
+          onOpenExamples={() => setShowEx(true)}
+        />
+      );
+    }
+    return (
+      <ApiDesigner
+        key={apis.map((a) => a.id).join() ? "has" : "none"}
+        apis={apis}
+        setApis={setApis}
+        onOpenExamples={() => setShowEx(true)}
+      />
+    );
+  };
+
+  const currentNote = notes[tab] ?? "";
+  const solutionEditorNode = (
+    <div className="flex flex-col h-full min-h-[200px]">
+      <div className="flex items-center justify-between border-b border-slate-200 px-3 py-1.5 bg-slate-50/60 shrink-0">
+        <span className="text-[11px] font-medium text-slate-600">
+          User Solution — Approach, Assumptions, Trade-offs ({tabLabel(tab)})
+        </span>
+        <div className="flex items-center gap-2">
+          {!currentNote.trim() && (
+            <button
+              type="button"
+              onClick={insertSolutionTemplate}
+              className="text-[11px] text-[#4F6CC4] hover:underline font-medium cursor-pointer"
+            >
+              Insert Template
+            </button>
+          )}
+          <div className="inline-flex rounded-md border border-slate-200 p-0.5 bg-white">
+            <button
+              type="button"
+              onClick={() => setSolutionNotesMode("write")}
+              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] cursor-pointer ${
+                solutionNotesMode === "write" ? "bg-[#5E7DD5] text-white font-medium" : "text-slate-600 hover:text-[#4F6CC4]"
+              }`}
+            >
+              <Pencil className="h-3 w-3" />
+              Write
+            </button>
+            <button
+              type="button"
+              onClick={() => setSolutionNotesMode("preview")}
+              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] cursor-pointer ${
+                solutionNotesMode === "preview" ? "bg-[#5E7DD5] text-white font-medium" : "text-slate-600 hover:text-[#4F6CC4]"
+              }`}
+            >
+              <Eye className="h-3 w-3" />
+              Preview
+            </button>
+          </div>
         </div>
       </div>
+      {solutionNotesMode === "write" ? (
+        <textarea
+          value={currentNote}
+          onChange={(e) => setNote(e.target.value)}
+          spellCheck={false}
+          placeholder={`## Approach\n- High-level architecture and request flow.\n\n## Assumptions\n- Peak QPS: 10,000, 99.99% availability.\n\n## Trade-offs\n- Relational DB vs NoSQL, Async queues vs Sync HTTP.`}
+          className="min-h-0 flex-1 w-full resize-none bg-white p-3 font-mono text-xs text-slate-800 outline-none"
+        />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-auto p-3 text-xs bg-white">
+          <MarkdownPreview src={currentNote} empty="No solution notes yet." />
+        </div>
+      )}
+    </div>
+  );
+
+  const realProblemId = ticketId || currentProjectId || slug || "url-shortener";
+  const realProblemName =
+    currentProjectName && currentProjectName !== "project"
+      ? currentProjectName
+      : taskTitle || "System Design";
+  const realScore =
+    evaluation?.score !== null && evaluation?.score !== undefined
+      ? Math.round(evaluation.score)
+      : 0;
+
+  return (
+    <div className={isLandingPage ? "h-full w-full" : "h-screen w-full"}>
+      <NewSystemDesignStudio
+        className="h-full"
+        problemPanel={problemPanelNode}
+        componentPalette={componentPaletteNode}
+        renderCanvas={renderCanvas}
+        solutionEditor={solutionEditorNode}
+        status={{
+          activeFile: activeDesignFile,
+          activeTabLabel: tabLabel(tab),
+          components: nodes.length,
+          connections: edges.length,
+          apiEndpoints: apis.length,
+          branch: activeRepoBranch || "main",
+          aiCredits: wallet?.total_available ?? 0,
+        }}
+        score={realScore}
+        problem={{ id: realProblemId, name: realProblemName }}
+        onExit={handleExitStudio}
+        onTabChange={(nextTab) => setTab(nextTab)}
+      />
 
       {/* Clear Architecture Board Dialog */}
       <AlertDialog open={showClearBoardDialog} onOpenChange={setShowClearBoardDialog}>

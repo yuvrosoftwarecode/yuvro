@@ -8,20 +8,20 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttri
 // ===== types =====
 // System Design Studio — shared types
 
-type DesignView = "hld" | "schema" | "sequence" | "api";
-type StudioView = "board" | "plan";
-type PlanTab = "tasks" | "document" | "solution";
-type MentorMode = "ask" | "plan" | "agent" | "fix";
+export type DesignView = "hld" | "schema" | "sequence" | "api";
+export type StudioView = "board" | "plan";
+export type PlanTab = "tasks" | "document" | "solution";
+export type MentorMode = "ask" | "plan" | "agent" | "fix";
 
-type StepStatus = "not-started" | "in-progress" | "needs-fix" | "done";
+export type StepStatus = "not-started" | "in-progress" | "needs-fix" | "done";
 
-interface StepCheck {
+export interface StepCheck {
   id: string;
   label: string; // e.g. "Load Balancer → URL Service"
   passed: boolean; // computed from the real board state
 }
 
-interface AISession {
+export interface AISession {
   id: string;
   type: "Agent" | "Hint" | "Ask";
   time: string; // "14:21"
@@ -30,7 +30,7 @@ interface AISession {
   boardChanged: boolean;
 }
 
-interface PlanStep {
+export interface PlanStep {
   id: string;
   number: string; // "1.2"
   title: string;
@@ -41,14 +41,14 @@ interface PlanStep {
   selfMarkedDone?: boolean; // only allowed when a step has no checks
 }
 
-interface PlanSection {
+export interface PlanSection {
   id: string;
   view: DesignView;
   title: string; // "Architecture"
   steps: PlanStep[];
 }
 
-interface PlanVersion {
+export interface PlanVersion {
   version: number; // 1, 2, 3...
   createdAt: string; // "14:19"
   label?: string; // "initial"
@@ -56,7 +56,7 @@ interface PlanVersion {
   markdownOverride?: string; // set when the student edits the Document view
 }
 
-interface Plan {
+export interface Plan {
   id: string;
   name: string; // "URL shortener system design"
   fileName: string; // "4_plan_url_shortener_system_design.md"
@@ -66,7 +66,7 @@ interface Plan {
   currentVersion: number;
 }
 
-interface StatusBarInfo {
+export interface StatusBarInfo {
   activeFile: string;
   activeTabLabel: string;
   components: number;
@@ -77,7 +77,7 @@ interface StatusBarInfo {
 }
 
 /** Wire these to your backend. A mock version lives in mockData.ts. */
-interface StudioApi {
+export interface StudioApi {
   /** Ask the AI for a plan. Return sections only; versioning is handled by usePlan. */
   generatePlan: () => Promise<PlanSection[]>;
   /** Re-check one step against the current board. Return fresh check results. */
@@ -737,7 +737,7 @@ function StudioHeader(p: StudioHeaderProps) {
               aria-current={active ? "page" : undefined}
               onClick={() => p.onTabChange(t.value)}
               className={cx(
-                "h-[30px] rounded-[7px] px-3 text-[13px] transition-colors",
+                "h-[30px] whitespace-nowrap rounded-[7px] px-3 text-[13px] transition-colors",
                 active ? "bg-white font-semibold text-[#4F6CC4] shadow-sm" : "font-medium text-slate-600 hover:text-[#4F6CC4]"
               )}
             >
@@ -1562,7 +1562,7 @@ const tabLabels: Record<DesignView, string> = {
   api: "REST API",
 };
 
-interface SystemDesignStudioProps {
+export interface SystemDesignStudioProps {
   /** Your existing panels. The studio only lays them out. */
   problemPanel?: ReactNode; // Problem / Hints / Solution
   componentPalette?: ReactNode; // "Search 200+ components"
@@ -1574,6 +1574,8 @@ interface SystemDesignStudioProps {
   score?: number;
   problem?: { id: string; name: string };
   onExit?: () => void;
+  onTabChange?: (tab: DesignView) => void;
+  className?: string;
 }
 
 export default function SystemDesignStudio({
@@ -1587,6 +1589,8 @@ export default function SystemDesignStudio({
   score = 30,
   problem = { id: "url-shortener", name: "URL shortener system design" },
   onExit = () => history.back(),
+  onTabChange,
+  className,
 }: SystemDesignStudioProps) {
   const ctrl = usePlan(initialPlan, api);
 
@@ -1630,12 +1634,13 @@ export default function SystemDesignStudio({
   const showMentor = mentorOpen && layout !== "canvas";
 
   return (
-    <div className="flex h-screen min-w-[1280px] flex-col bg-slate-50  text-slate-900">
+    <div className={cx("flex h-screen min-w-[1280px] flex-col bg-slate-50 text-slate-900", className)}>
       <StudioHeader
         activeTab={tab}
         onTabChange={(t) => {
           setTab(t);
           setView("board"); // tabs always return to the board
+          onTabChange?.(t);
         }}
         score={score}
         branch={status.branch}

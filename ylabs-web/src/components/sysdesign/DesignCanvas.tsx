@@ -316,6 +316,71 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
   );
 }
 
+/** Searchable "Search 200+ components" palette for HLD. */
+export function HldPalette({ onAddItem, onOpenExamples, className }: {
+  onAddItem: (it: SDItem) => void;
+  onOpenExamples?: () => void;
+  className?: string;
+}) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState<Record<string, boolean>>({ "Clients & Users": true, "Networking & Edge": true, "Compute & Services": true, Databases: true });
+  const query = q.trim().toLowerCase();
+  const groups = SD_PALETTE.map(gr => ({ ...gr, items: gr.items.filter(i => !query || `${i.label} ${i.tag ?? ""} ${gr.group}`.toLowerCase().includes(query)) })).filter(gr => gr.items.length);
+
+  return (
+    <div className={`flex min-h-0 h-full flex-col bg-card ${className ?? ""}`}>
+      <div className="border-b p-2 space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 rounded-md border px-2 py-1 flex-1 min-w-0 bg-background">
+            <Search className="h-3 w-3 text-muted-foreground shrink-0" />
+            <input
+              value={q}
+              onChange={e => setQ(e.target.value)}
+              placeholder="Search 200+..."
+              className="w-full bg-transparent text-xs outline-none"
+            />
+          </div>
+          {onOpenExamples && (
+            <button
+              type="button"
+              onClick={onOpenExamples}
+              className="p-1.5 rounded-md border border-border/70 hover:bg-[#EEF3FC] text-muted-foreground hover:text-[#4F6CC4] transition-colors shrink-0 cursor-pointer"
+              title="View Examples"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#5E7DD5]" />
+            </button>
+          )}
+        </div>
+        <p className="text-[10px] text-muted-foreground">Drag onto board or click to add.</p>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {groups.map(gr => {
+          const isOpen = !!query || open[gr.group];
+          return (
+            <div key={gr.group} className="mb-1">
+              <button onClick={() => setOpen(o => ({ ...o, [gr.group]: !isOpen }))} className="flex w-full items-center justify-between rounded px-1 py-1 text-[11px] font-semibold hover:bg-accent cursor-pointer">
+                {gr.group}<span className="text-[10px] font-normal text-muted-foreground">{isOpen ? "−" : gr.items.length}</span>
+              </button>
+              {isOpen && (
+                <div className="mt-1 grid grid-cols-1 gap-1">
+                  {gr.items.map(it => (
+                    <div key={it.kind} draggable onClick={() => onAddItem(it)}
+                      onDragStart={e => { e.dataTransfer.setData("application/sds", JSON.stringify(it)); e.dataTransfer.effectAllowed = "copy"; }}
+                      className="flex cursor-grab items-center gap-2 rounded-md border bg-card px-2 py-1 text-[11px] hover:border-[#5E7DD5] active:cursor-grabbing">
+                      <span className="inline-block w-4 text-center select-none grayscale opacity-75" style={{ filter: "grayscale(100%)" }}>{it.icon}</span><span className="truncate">{it.label}</span>
+                      {it.tag && <span className="ml-auto text-[9px] text-muted-foreground">{it.tag}</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** Full HLD editor: searchable palette + board (with optional bottom slot). */
 export function HldEditor({ nodes, edges, setNodes, setEdges, bottomSlot, sel, setSel, onClearBoard, onOpenExamples }: {
   nodes: SDNode[]; edges: SDEdge[];
@@ -330,12 +395,8 @@ export function HldEditor({ nodes, edges, setNodes, setEdges, bottomSlot, sel, s
   const currentSel = sel !== undefined ? sel : internalSel;
   const updateSel = setSel || setInternalSel;
 
-  const [q, setQ] = useState("");
   const [showJsonDialog, setShowJsonDialog] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [open, setOpen] = useState<Record<string, boolean>>({ "Clients & Users": true, "Networking & Edge": true, "Compute & Services": true, Databases: true });
-  const query = q.trim().toLowerCase();
-  const groups = SD_PALETTE.map(gr => ({ ...gr, items: gr.items.filter(i => !query || `${i.label} ${i.tag ?? ""} ${gr.group}`.toLowerCase().includes(query)) })).filter(gr => gr.items.length);
   const addAtCenter = (it: SDItem) => {
     const id = `n${Date.now()}`;
     setNodes(ns => [...ns, { id, kind: it.kind, label: it.label, icon: it.icon, tag: it.tag, x: 60 + (ns.length % 5) * 190, y: 60 + Math.floor(ns.length / 5) * 110 }]);
@@ -355,54 +416,7 @@ export function HldEditor({ nodes, edges, setNodes, setEdges, bottomSlot, sel, s
     <div className="flex h-full flex-col min-h-0">
       <div className="flex flex-1 min-h-0">
         <aside className="flex min-h-0 w-[190px] lg:w-[230px] shrink-0 flex-col border-r bg-card">
-          <div className="border-b p-2 space-y-1.5">
-            <div className="flex items-center gap-1.5">
-              <div className="flex items-center gap-1.5 rounded-md border px-2 py-1 flex-1 min-w-0 bg-background">
-                <Search className="h-3 w-3 text-muted-foreground shrink-0" />
-                <input
-                  value={q}
-                  onChange={e => setQ(e.target.value)}
-                  placeholder="Search 200+..."
-                  className="w-full bg-transparent text-xs outline-none"
-                />
-              </div>
-              {onOpenExamples && (
-                <button
-                  type="button"
-                  onClick={onOpenExamples}
-                  className="p-1.5 rounded-md border border-border/70 hover:bg-[#f7931e]/10 text-muted-foreground hover:text-[#f7931e] transition-colors shrink-0 cursor-pointer"
-                  title="View Examples"
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-[#f7931e]" />
-                </button>
-              )}
-            </div>
-            <p className="text-[10px] text-muted-foreground">Drag onto board or click to add.</p>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            {groups.map(gr => {
-              const isOpen = !!query || open[gr.group];
-              return (
-                <div key={gr.group} className="mb-1">
-                  <button onClick={() => setOpen(o => ({ ...o, [gr.group]: !isOpen }))} className="flex w-full items-center justify-between rounded px-1 py-1 text-[11px] font-semibold hover:bg-accent cursor-pointer">
-                    {gr.group}<span className="text-[10px] font-normal text-muted-foreground">{isOpen ? "−" : gr.items.length}</span>
-                  </button>
-                  {isOpen && (
-                    <div className="mt-1 grid grid-cols-1 gap-1">
-                      {gr.items.map(it => (
-                        <div key={it.kind} draggable onClick={() => addAtCenter(it)}
-                          onDragStart={e => { e.dataTransfer.setData("application/sds", JSON.stringify(it)); e.dataTransfer.effectAllowed = "copy"; }}
-                          className="flex cursor-grab items-center gap-2 rounded-md border bg-card px-2 py-1 text-[11px] hover:border-[#f7931e] active:cursor-grabbing">
-                          <span className="inline-block w-4 text-center select-none grayscale opacity-75" style={{ filter: "grayscale(100%)" }}>{it.icon}</span><span className="truncate">{it.label}</span>
-                          {it.tag && <span className="ml-auto text-[9px] text-muted-foreground">{it.tag}</span>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <HldPalette onAddItem={addAtCenter} onOpenExamples={onOpenExamples} />
         </aside>
         <div className="min-h-0 flex-1 relative">
           <DiagramBoard
