@@ -49,24 +49,54 @@ export function ErdBoard({ src }: { src: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [names]);
 
+  const autoFitRef = useRef(true);
+  const posRef = useRef(pos); posRef.current = pos;
+  const tablesRef = useRef(tables); tablesRef.current = tables;
+
   const fit = () => {
-    const el = ref.current; if (!el || !tables.length) return;
-    const ps = tables.map(t => ({ ...(pos[t.name] ?? { x: 0, y: 0 }), h: HH + t.cols.length * RH }));
+    autoFitRef.current = true;
+    const el = ref.current;
+    const ts = tablesRef.current;
+    const curPos = posRef.current;
+    if (!el || !ts.length) return;
+    const ps = ts.map(t => ({ ...(curPos[t.name] ?? { x: 0, y: 0 }), h: HH + t.cols.length * RH }));
     const minX = Math.min(...ps.map(p => p.x)), minY = Math.min(...ps.map(p => p.y));
     const maxX = Math.max(...ps.map(p => p.x + TW)), maxY = Math.max(...ps.map(p => p.y + p.h));
     const r = el.getBoundingClientRect();
-    const k = Math.min(1.3, Math.max(0.3, Math.min((r.width - 60) / (maxX - minX), (r.height - 60) / (maxY - minY))));
+    if (r.width <= 0 || r.height <= 0) return;
+    const k = Math.min(1.2, Math.max(0.25, Math.min((r.width - 60) / Math.max(TW, maxX - minX), (r.height - 60) / Math.max(HH, maxY - minY))));
     setView({ k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: (r.height - (maxY - minY) * k) / 2 - minY * k });
   };
-  const fitted = useRef(false);
-  useEffect(() => { if (!fitted.current && Object.keys(pos).length && tables.length) { fitted.current = true; fit(); } });
+  useEffect(() => {
+    if (autoFitRef.current && Object.keys(pos).length && tables.length) fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [names]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let rafId = 0;
+    const ro = new ResizeObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        if (autoFitRef.current && tablesRef.current.length) fit();
+      });
+    });
+    ro.observe(el);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, []);
 
   const drag = (e: React.PointerEvent, mv: (ev: PointerEvent) => void) => {
     e.preventDefault(); e.stopPropagation();
     const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
   };
-  const zoom = (f: number) => setView(v => ({ ...v, k: Math.min(2.5, Math.max(0.2, v.k * f)) }));
+  const zoom = (f: number) => {
+    autoFitRef.current = false;
+    setView(v => ({ ...v, k: Math.min(2.5, Math.max(0.2, v.k * f)) }));
+  };
 
   if (error) return <div className="p-6 text-xs text-muted-foreground">{error}</div>;
   const byName = new Map(tables.map(t => [t.name, t]));
@@ -76,8 +106,8 @@ export function ErdBoard({ src }: { src: string }) {
 
   return (
     <div ref={ref} className="relative h-full w-full touch-none select-none overflow-hidden bg-background"
-      onWheel={e => { const r = ref.current!.getBoundingClientRect(); const k = Math.min(2.5, Math.max(0.2, view.k * (e.deltaY < 0 ? 1.1 : 0.9))); const mx = e.clientX - r.left, my = e.clientY - r.top; setView({ k, x: mx - (mx - view.x) * (k / view.k), y: my - (my - view.y) * (k / view.k) }); }}
-      onPointerDown={e => { const sx = e.clientX, sy = e.clientY, v0 = view; drag(e, ev => setView({ ...v0, x: v0.x + ev.clientX - sx, y: v0.y + ev.clientY - sy })); }}
+      onWheel={e => { autoFitRef.current = false; const r = ref.current!.getBoundingClientRect(); const k = Math.min(2.5, Math.max(0.2, view.k * (e.deltaY < 0 ? 1.1 : 0.9))); const mx = e.clientX - r.left, my = e.clientY - r.top; setView({ k, x: mx - (mx - view.x) * (k / view.k), y: my - (my - view.y) * (k / view.k) }); }}
+      onPointerDown={e => { const sx = e.clientX, sy = e.clientY, v0 = view; drag(e, ev => { if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 3) autoFitRef.current = false; setView({ ...v0, x: v0.x + ev.clientX - sx, y: v0.y + ev.clientY - sy }); }); }}
       style={{ backgroundImage: "radial-gradient(circle, var(--border) 1px, transparent 1px)", backgroundSize: `${18 * view.k}px ${18 * view.k}px`, backgroundPosition: `${view.x}px ${view.y}px` }}>
       <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.k})` }}>
         <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">

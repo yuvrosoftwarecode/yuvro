@@ -39,9 +39,29 @@ function fitView(nodes: SDNode[], el: HTMLElement | null): View {
   if (!el || !nodes.length) return { x: 40, y: 40, k: 1 };
   const minX = Math.min(...nodes.map(n => n.x)), minY = Math.min(...nodes.map(n => n.y));
   const maxX = Math.max(...nodes.map(n => n.x + W)), maxY = Math.max(...nodes.map(n => n.y + H));
-  const pad = 40, r = el.getBoundingClientRect();
-  const k = Math.min(1.2, Math.max(0.85, Math.min((r.width - pad * 2) / (maxX - minX), (r.height - pad * 2) / (maxY - minY))));
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return { x: 40, y: 40, k: 1 };
+  const pad = Math.max(24, Math.min(48, Math.round(Math.min(r.width, r.height) * 0.08)));
+  const availW = Math.max(120, r.width - pad * 2);
+  const availH = Math.max(80, r.height - pad * 2);
+  const spanW = Math.max(W, maxX - minX);
+  const spanH = Math.max(H, maxY - minY);
+  const k = Math.min(1.15, Math.max(0.2, Math.min(availW / spanW, availH / spanH)));
   return { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: (r.height - (maxY - minY) * k) / 2 - minY * k };
+}
+
+function areAllNodesVisible(nodes: SDNode[], view: View, el: HTMLElement | null): boolean {
+  if (!el || !nodes.length) return true;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return true;
+  const pad = 16;
+  return nodes.every((n) => {
+    const x1 = n.x * view.k + view.x;
+    const y1 = n.y * view.k + view.y;
+    const x2 = (n.x + W) * view.k + view.x;
+    const y2 = (n.y + H) * view.k + view.y;
+    return x1 >= pad && y1 >= pad && x2 <= r.width - pad && y2 <= r.height - pad;
+  });
 }
 
 /** Pure-SVG/DOM diagram board — no third-party graph library. */
@@ -59,20 +79,57 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
   const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
 
   const viewRef = useRef(view); viewRef.current = view;
+  const nodesRef = useRef(nodes); nodesRef.current = nodes;
+  const autoFitRef = useRef(true);
+
+  const applyFit = useCallback((targetNodes: SDNode[] = nodesRef.current) => {
+    setView(fitView(targetNodes, ref.current));
+  }, []);
 
   const toWorld = useCallback((cx: number, cy: number) => {
     const r = ref.current!.getBoundingClientRect(), v = viewRef.current;
     return { x: (cx - r.left - v.x) / v.k, y: (cy - r.top - v.y) / v.k };
   }, []);
 
-  // fit once on mount / when the diagram is replaced wholesale
+  // Dynamically refit when diagram changes (initial load, wholesale replace, or component add/remove)
   const sig = nodes.map(n => n.id).join(",");
   const lastSig = useRef("");
   useEffect(() => {
-    const prev = lastSig.current; lastSig.current = sig;
-    if (readOnly || !prev || Math.abs(sig.split(",").length - prev.split(",").length) > 1) setView(fitView(nodes, ref.current));
+    const prev = lastSig.current;
+    lastSig.current = sig;
+    const prevCount = prev ? prev.split(",").filter(Boolean).length : 0;
+    const nextCount = sig ? sig.split(",").filter(Boolean).length : 0;
+    const wholesale = !prev || Math.abs(nextCount - prevCount) > 1;
+    if (readOnly || wholesale) {
+      autoFitRef.current = true;
+      applyFit(nodes);
+      return;
+    }
+    if (autoFitRef.current || !areAllNodesVisible(nodes, viewRef.current, ref.current)) {
+      applyFit(nodes);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig]);
+  }, [sig, readOnly]);
+
+  // Dynamically refit whenever the board container resizes (sidebars/bottom panel/AI Mentor/window)
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let rafId = 0;
+    const ro = new ResizeObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        if (autoFitRef.current || readOnly || !areAllNodesVisible(nodesRef.current, viewRef.current, el)) {
+          setView(fitView(nodesRef.current, el));
+        }
+      });
+    });
+    ro.observe(el);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [readOnly]);
 
   const drag = (e: React.PointerEvent, onMove: (ev: PointerEvent) => void, onUp?: (ev: PointerEvent) => void) => {
     e.preventDefault();
@@ -88,7 +145,10 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
     setEditingIconNodeId(null);
     setEditingEdgeId(null);
     const sx = e.clientX, sy = e.clientY, v0 = viewRef.current;
-    drag(e, ev => setView({ ...v0, x: v0.x + ev.clientX - sx, y: v0.y + ev.clientY - sy }));
+    drag(e, ev => {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 3) autoFitRef.current = false;
+      setView({ ...v0, x: v0.x + ev.clientX - sx, y: v0.y + ev.clientY - sy });
+    });
   };
 
   const onNodeDown = (e: React.PointerEvent, n: SDNode) => {
@@ -96,7 +156,19 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
     setSel?.({ type: "node", id: n.id });
     if (readOnly || !setNodes) return;
     const sx = e.clientX, sy = e.clientY, k = viewRef.current.k;
-    drag(e, ev => setNodes(ns => ns.map(m => m.id === n.id ? { ...m, x: Math.round(n.x + (ev.clientX - sx) / k), y: Math.round(n.y + (ev.clientY - sy) / k) } : m)));
+    let moved = false;
+    drag(
+      e,
+      ev => {
+        moved = true;
+        setNodes(ns => ns.map(m => m.id === n.id ? { ...m, x: Math.round(n.x + (ev.clientX - sx) / k), y: Math.round(n.y + (ev.clientY - sy) / k) } : m));
+      },
+      () => {
+        if (moved && (autoFitRef.current || !areAllNodesVisible(nodesRef.current, viewRef.current, ref.current))) {
+          setView(fitView(nodesRef.current, ref.current));
+        }
+      }
+    );
   };
 
   const onPortDown = (e: React.PointerEvent, n: SDNode) => {
@@ -112,13 +184,17 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
   };
 
   const onWheel = (e: React.WheelEvent) => {
+    autoFitRef.current = false;
     const r = ref.current!.getBoundingClientRect(), v = viewRef.current;
     const k = Math.min(2.5, Math.max(0.2, v.k * (e.deltaY < 0 ? 1.1 : 0.9)));
     const mx = e.clientX - r.left, my = e.clientY - r.top;
     setView({ k, x: mx - (mx - v.x) * (k / v.k), y: my - (my - v.y) * (k / v.k) });
   };
 
-  const zoom = (f: number) => setView(v => { const r = ref.current!.getBoundingClientRect(); const k = Math.min(2.5, Math.max(0.2, v.k * f)); return { k, x: r.width / 2 - (r.width / 2 - v.x) * (k / v.k), y: r.height / 2 - (r.height / 2 - v.y) * (k / v.k) }; });
+  const zoom = (f: number) => {
+    autoFitRef.current = false;
+    setView(v => { const r = ref.current!.getBoundingClientRect(); const k = Math.min(2.5, Math.max(0.2, v.k * f)); return { k, x: r.width / 2 - (r.width / 2 - v.x) * (k / v.k), y: r.height / 2 - (r.height / 2 - v.y) * (k / v.k) }; });
+  };
 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -293,7 +369,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
       <div className="absolute bottom-3 left-3 flex flex-col overflow-hidden rounded-md border bg-card shadow-sm" onPointerDown={e => e.stopPropagation()}>
         <button className="p-1.5 hover:bg-accent" onClick={() => zoom(1.2)} aria-label="Zoom in"><ZoomIn className="h-3.5 w-3.5" /></button>
         <button className="p-1.5 hover:bg-accent" onClick={() => zoom(1 / 1.2)} aria-label="Zoom out"><ZoomOut className="h-3.5 w-3.5" /></button>
-        <button className="p-1.5 hover:bg-accent" onClick={() => setView(fitView(nodes, ref.current))} aria-label="Fit view"><Maximize className="h-3.5 w-3.5" /></button>
+        <button className="p-1.5 hover:bg-accent" onClick={() => { autoFitRef.current = true; applyFit(); }} aria-label="Fit view"><Maximize className="h-3.5 w-3.5" /></button>
       </div>
 
       {/* Bottom-right controls: Zoom % and Clear Board */}
