@@ -2,66 +2,37 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
-// ===== types =====
-// System Design Studio — shared types
+import {
+  allSteps,
+  currentVersion,
+  getStepStatus,
+  parseMarkdownPlanToSections,
+  planToMarkdown,
+  sameSections,
+  type AISession,
+  type DesignView,
+  type Plan,
+  type PlanSection,
+  type PlanStep,
+  type PlanVersion,
+  type StepCheck,
+  type StepStatus,
+} from "./planLogic";
 
-export type DesignView = "hld" | "schema" | "sequence" | "api";
+export type {
+  AISession,
+  DesignView,
+  Plan,
+  PlanSection,
+  PlanStep,
+  PlanVersion,
+  StepCheck,
+  StepStatus,
+};
+
 export type StudioView = "board" | "plan";
 export type PlanTab = "tasks" | "document" | "solution";
 export type MentorMode = "ask" | "plan" | "agent" | "fix";
-
-export type StepStatus = "not-started" | "in-progress" | "needs-fix" | "done";
-
-export interface StepCheck {
-  id: string;
-  label: string; // e.g. "Load Balancer → URL Service"
-  passed: boolean; // computed from the real board state
-}
-
-export interface AISession {
-  id: string;
-  type: "Agent" | "Hint" | "Ask";
-  time: string; // "14:21"
-  durationSec: number;
-  model: string; // "DeepSeek Flash"
-  boardChanged: boolean;
-}
-
-export interface PlanStep {
-  id: string;
-  number: string; // "1.2"
-  title: string;
-  whatToDo: string;
-  checks: StepCheck[];
-  notes: string; // "My thinking" (Markdown)
-  sessions: AISession[];
-  selfMarkedDone?: boolean; // only allowed when a step has no checks
-}
-
-export interface PlanSection {
-  id: string;
-  view: DesignView;
-  title: string; // "Architecture"
-  steps: PlanStep[];
-}
-
-export interface PlanVersion {
-  version: number; // 1, 2, 3...
-  createdAt: string; // "14:19"
-  label?: string; // "initial"
-  sections: PlanSection[];
-  markdownOverride?: string; // set when the student edits the Document view
-}
-
-export interface Plan {
-  id: string;
-  name: string; // "URL shortener system design"
-  fileName: string; // "4_plan_url_shortener_system_design.md"
-  filePath: string; // ".yuvro-developer/plan/4_plan_url_shortener_system_design.md"
-  createdAt: string; // "09/12/2026, 14:19:04"
-  versions: PlanVersion[]; // oldest → newest
-  currentVersion: number;
-}
 
 export interface StatusBarInfo {
   activeFile: string;
@@ -88,16 +59,6 @@ export interface StudioApi {
 }
 
 // ===== planUtils =====
-/** A step is Done ONLY when all its board checks pass (or it has no checks and was self-marked). */
-function getStepStatus(step: PlanStep): StepStatus {
-  if (step.checks.length > 0 && step.checks.every((c) => c.passed)) return "done";
-  if (step.checks.length === 0 && step.selfMarkedDone) return "done";
-  const agentRanWithoutChange = step.sessions.some((s) => s.type === "Agent" && !s.boardChanged);
-  if (agentRanWithoutChange) return "needs-fix";
-  if (step.checks.some((c) => c.passed) || step.notes.trim().length > 0) return "in-progress";
-  return "not-started";
-}
-
 const statusLabel: Record<StepStatus, string> = {
   "not-started": "Not started",
   "in-progress": "In progress",
@@ -105,51 +66,10 @@ const statusLabel: Record<StepStatus, string> = {
   done: "Done",
 };
 
-function currentVersion(plan: Plan): PlanVersion {
-  return plan.versions.find((v) => v.version === plan.currentVersion) ?? plan.versions[plan.versions.length - 1];
-}
-
-function allSteps(sections: PlanSection[]): PlanStep[] {
-  return sections.flatMap((s) => s.steps);
-}
-
 function progress(sections: PlanSection[]) {
   const steps = allSteps(sections);
   const done = steps.filter((s) => getStepStatus(s) === "done").length;
   return { done, total: steps.length, pct: steps.length ? Math.round((done / steps.length) * 100) : 0 };
-}
-
-/** Plan → Markdown (what the Document view shows and what Download .md saves). */
-function planToMarkdown(plan: Plan, version: PlanVersion): string {
-  if (version.markdownOverride !== undefined) return version.markdownOverride;
-  const lines: string[] = [];
-  lines.push(`# Implementation Plan: ${plan.name}`);
-  lines.push(`Created: ${plan.createdAt} · Mode: Yuvro AI Mentor Plan`);
-  lines.push("");
-  version.sections.forEach((section, i) => {
-    lines.push(`## ${i + 1} · ${section.title}`);
-    section.steps.forEach((step) => {
-      const done = getStepStatus(step) === "done";
-      lines.push(`- [${done ? "x" : " "}] ${step.number} ${step.title}`);
-      if (step.checks.length) lines.push(`  > done when: ${step.checks.map((c) => c.label).join(", ")}`);
-      if (step.notes.trim()) {
-        step.notes
-          .trim()
-          .split("\n")
-          .forEach((n, idx) => lines.push(`  > ${idx === 0 ? "my thinking: " : ""}${n.replace(/^-\s*/, "")}`));
-      }
-    });
-    lines.push("");
-  });
-  lines.push("## Open questions");
-  lines.push("- ");
-  return lines.join("\n");
-}
-
-/** Two plans are "the same" if their step titles and order match. Used to avoid saving duplicates. */
-function sameSections(a: PlanSection[], b: PlanSection[]): boolean {
-  const sig = (s: PlanSection[]) => JSON.stringify(s.map((x) => [x.view, x.steps.map((st) => st.title.trim().toLowerCase())]));
-  return sig(a) === sig(b);
 }
 
 function nowTime(): string {
@@ -257,7 +177,11 @@ function usePlan(
         versions: p.versions.map((v) =>
           v.version !== p.currentVersion
             ? v
-            : { ...v, sections: v.sections.map((s) => ({ ...s, steps: s.steps.map(fn) })) }
+            : {
+                ...v,
+                markdownOverride: undefined,
+                sections: v.sections.map((s) => ({ ...s, steps: s.steps.map(fn) })),
+              }
         ),
       };
     });
@@ -391,9 +315,38 @@ function usePlan(
 
   const setMarkdown = useCallback((markdown: string) => {
     hasUserMutatedRef.current = true;
-    setPlan((p) =>
-      p ? { ...p, versions: p.versions.map((v) => (v.version === p.currentVersion ? { ...v, markdownOverride: markdown } : v)) } : p
-    );
+    setPlan((p) => {
+      if (!p) return p;
+      return {
+        ...p,
+        versions: p.versions.map((v) => {
+          if (v.version !== p.currentVersion) return v;
+          const prevStepsById = new Map(allSteps(v.sections).map((s) => [s.id, s]));
+          const parsedSections = parseMarkdownPlanToSections(markdown).map((sec) => ({
+            ...sec,
+            steps: sec.steps.map((step) => {
+              const prev = prevStepsById.get(step.id);
+              if (!prev) return step;
+              const prevPassed = new Map(prev.checks.map((c) => [c.label.trim().toLowerCase(), c.passed]));
+              return {
+                ...step,
+                whatToDo: prev.title === step.title ? prev.whatToDo : step.whatToDo,
+                sessions: prev.sessions,
+                checks: step.checks.map((c) => ({
+                  ...c,
+                  passed: prevPassed.get(c.label.trim().toLowerCase()) ?? c.passed,
+                })),
+              };
+            }),
+          }));
+          return {
+            ...v,
+            sections: parsedSections.length > 0 ? parsedSections : v.sections,
+            markdownOverride: markdown,
+          };
+        }),
+      };
+    });
   }, []);
 
   const checkStep = useCallback(
@@ -578,7 +531,7 @@ function Segmented<T extends string>({
             aria-pressed={role === "group" ? active : undefined}
             onClick={() => onChange(o.value)}
             className={cx(
-              "flex-1 rounded-[7px] transition-colors",
+              "flex-1 whitespace-nowrap rounded-[7px] transition-colors",
               size === "sm" ? "h-7 px-3 text-xs" : "h-[30px] px-3 text-[13px]",
               active ? "bg-white font-semibold text-[#4F6CC4] shadow-sm" : "text-slate-600 hover:text-[#4F6CC4]"
             )}
@@ -1319,10 +1272,10 @@ function PlanWorkspace(p: PlanWorkspaceProps) {
 function PlanToolbar(p: PlanWorkspaceProps & { menuOpen: boolean; setMenuOpen: (v: boolean) => void }) {
   const { plan } = p.ctrl;
   return (
-    <div className="flex h-[52px] shrink-0 items-center gap-2.5 border-b border-slate-200 px-4">
-      <Button size="sm" onClick={p.onBackToBoard}>← Back to board</Button>
-      <span className="h-5 w-px bg-slate-200" />
-      <span className="text-[15px] font-semibold text-slate-900">Plan</span>
+    <div className="flex h-[52px] min-w-0 shrink-0 items-center gap-2.5 overflow-hidden border-b border-slate-200 px-4">
+      <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={p.onBackToBoard}>← Back to board</Button>
+      <span className="h-5 w-px shrink-0 bg-slate-200" />
+      <span className="shrink-0 text-[15px] font-semibold text-slate-900">Plan</span>
       {plan && (
         <>
           <label htmlFor="ws-version" className="sr-only">Plan version</label>
@@ -1330,17 +1283,17 @@ function PlanToolbar(p: PlanWorkspaceProps & { menuOpen: boolean; setMenuOpen: (
             id="ws-version"
             value={plan.currentVersion}
             onChange={(e) => p.ctrl.viewVersion(Number(e.target.value))}
-            className="h-[30px] rounded-[7px] border border-slate-200 bg-white px-2 text-xs focus:outline focus:outline-2 focus:outline-[#5E7DD5]"
+            className="h-[30px] max-w-[200px] shrink-0 rounded-[7px] border border-slate-200 bg-white px-2 text-xs focus:outline focus:outline-2 focus:outline-[#5E7DD5]"
           >
             {[...plan.versions].reverse().map((v) => (
               <option key={v.version} value={v.version}>v{v.version} · {v.createdAt}{v.label ? ` · ${v.label}` : ""}</option>
             ))}
           </select>
-          <span className="max-w-[300px] truncate rounded-md border border-slate-100 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-500" title={plan.filePath}>
+          <span className="min-w-0 flex-1 max-w-[240px] truncate rounded-md border border-slate-100 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-500" title={plan.filePath}>
             {plan.fileName}
           </span>
-          <div className="ml-auto flex items-center gap-2.5">
-            <span className="text-xs text-green-800">Saved &amp; synced</span>
+          <div className="ml-auto flex shrink-0 items-center gap-2.5">
+            <span className="hidden whitespace-nowrap text-xs text-green-800 xl:inline">Saved &amp; synced</span>
             <Segmented<PlanTab>
               size="sm"
               label="View"
@@ -1606,11 +1559,20 @@ function DocumentView({ plan, ctrl }: { plan: Plan; ctrl: PlanController }) {
   const prev = plan.versions.filter((v) => v.version < version.version).pop();
   const prevMd = useMemo(() => (prev ? planToMarkdown(plan, prev) : ""), [plan, prev]);
 
+  const latestDraftRef = useRef({ draft, md, setMarkdown: ctrl.setMarkdown });
+  latestDraftRef.current = { draft, md, setMarkdown: ctrl.setMarkdown };
+
   useEffect(() => setDraft(md), [md]);
   useEffect(() => {
     const t = window.setTimeout(() => draft !== md && ctrl.setMarkdown(draft), 400);
     return () => window.clearTimeout(t);
   }, [draft, md, ctrl]);
+  useEffect(() => {
+    return () => {
+      const cur = latestDraftRef.current;
+      if (cur.draft !== cur.md) cur.setMarkdown(cur.draft);
+    };
+  }, []);
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -1628,6 +1590,7 @@ function DocumentView({ plan, ctrl }: { plan: Plan; ctrl: PlanController }) {
             id="plan-md"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => { if (draft !== md) ctrl.setMarkdown(draft); }}
             spellCheck={false}
             className="min-h-0 flex-1 resize-none bg-transparent px-5 py-4 font-mono text-[12.5px] leading-[1.75] text-slate-700 outline-none"
           />
