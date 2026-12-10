@@ -229,3 +229,93 @@ class YcoinConversionAPITests(APITestCase):
             entry.delete()
         with self.assertRaises(ValidationError):
             YcoinLedgerEntry.objects.filter(pk=entry.pk).update(delta=999)
+
+    def test_redeem_ai_credits_and_mock_interview_fulfillment(self):
+        from decimal import Decimal
+        from ai_credits.models import CreditPack, CreditWallet
+        from mockinterviews.models import CandidateMockInterviewQuota, MockInterview
+
+        CreditPack.objects.get_or_create(
+            id="starter",
+            defaults={
+                "name": "Starter Pack",
+                "credits": 500000,
+                "price_inr": Decimal("199.00"),
+                "price_paise": 19900,
+                "is_active": True,
+                "is_signup_bonus": False,
+            },
+        )
+        mock_iv = MockInterview.objects.create(
+            title="Python Development",
+            description="Backend interview",
+            instructions="Answer clearly",
+            publish_status="active",
+            products=["ylabs"],
+            created_by=self.admin,
+        )
+
+        # Grant student 6,000 Ycoins
+        self.client.force_authenticate(user=self.admin)
+        self.client.post(
+            "/api/coins/admin/adjust/",
+            {"email": self.student.email, "amount": 6000, "idempotency_key": "seed-6k"},
+            format="json",
+        )
+
+        self.client.force_authenticate(user=self.student)
+        before_credits = CreditWallet.objects.get(user=self.student).total_available
+
+        # Redeem AI credits
+        res_cr = self.client.post(
+            "/api/coins/redeem/",
+            {
+                "item_type": "ai_credits",
+                "item_id": "starter",
+                "item_name": "5,00,000 AI credits",
+                "quantity": 500000,
+                "idempotency_key": "redeem-cr-1",
+            },
+            format="json",
+        )
+        self.assertEqual(res_cr.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_cr.data["ycoins"], 4010)
+        self.assertEqual(res_cr.data["ai_credits_total_available"], before_credits + 500000)
+
+        # Idempotent retry does not double-grant or double-deduct
+        res_cr_retry = self.client.post(
+            "/api/coins/redeem/",
+            {
+                "item_type": "ai_credits",
+                "item_id": "starter",
+                "idempotency_key": "redeem-cr-1",
+            },
+            format="json",
+        )
+        self.assertEqual(res_cr_retry.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_cr_retry.data["was_already_redeemed"])
+        self.assertEqual(
+            CreditWallet.objects.get(user=self.student).total_available,
+            before_credits + 500000,
+        )
+
+        # Redeem 1 mock interview (price 2000 Ycoins)
+        before_iv = CandidateMockInterviewQuota.get_or_create_quota(self.student).available_interviews
+        res_iv = self.client.post(
+            "/api/coins/redeem/",
+            {
+                "item_type": "mock_interview",
+                "item_id": str(mock_iv.id),
+                "quantity": 1,
+                "idempotency_key": "redeem-iv-1",
+            },
+            format="json",
+        )
+        self.assertEqual(res_iv.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_iv.data["ycoins"], 2010)
+        self.assertEqual(res_iv.data["mock_interviews_available"], before_iv + 1)
+
+        # Orders endpoint lists both persisted orders
+        orders_res = self.client.get("/api/coins/orders/")
+        self.assertEqual(orders_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(orders_res.data), 2)

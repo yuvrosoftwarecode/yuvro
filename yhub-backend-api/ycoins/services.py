@@ -16,6 +16,8 @@ from .exceptions import (
 from .models import (
     CoinConversion,
     CoinConversionStatus,
+    StoreItemType,
+    StoreOrder,
     YcoinEntryType,
     YcoinLedgerEntry,
     YcoinWallet,
@@ -414,3 +416,317 @@ class YcoinService:
                 metadata={"admin_user_id": str(admin_user.id), "admin_email": admin_user.email},
             )
             return wallet, entry
+
+    @classmethod
+    def _generate_order_code(cls) -> str:
+        for _ in range(10):
+            code = f"YV-{uuid.uuid4().hex[:6].upper()}"
+            if not StoreOrder.objects.filter(order_code=code).exists():
+                return code
+        return f"YV-{uuid.uuid4().hex[:10].upper()}"
+
+    @classmethod
+    def _resolve_store_item(
+        cls,
+        *,
+        item_type: str,
+        item_id: str,
+        item_name: str = "",
+        quantity: int = 1,
+        amount_inr: Optional[int] = None,
+        email: str = "",
+    ) -> dict:
+        from ai_credits.models import CreditPack
+        from mockinterviews.models import MockInterview
+
+        clean_id = (item_id or "").strip()
+        if item_type == StoreItemType.AI_CREDITS:
+            fallback_packs = {
+                "cr-100": ("100 AI credits", 100, 1500),
+                "cr-300": ("300 AI credits", 300, 3900),
+                "cr-1000": ("1,000 AI credits", 1000, 11000),
+            }
+            pack = CreditPack.objects.filter(
+                id=clean_id, is_active=True, is_signup_bonus=False
+            ).first()
+            if pack:
+                credits_count = int(pack.credits)
+                price_ycoins = int(round(float(pack.price_inr) * 10))
+                resolved_name = item_name.strip() or f"{credits_count:,} AI credits"
+            elif clean_id in fallback_packs:
+                default_name, credits_count, price_ycoins = fallback_packs[clean_id]
+                resolved_name = item_name.strip() or default_name
+            else:
+                raise InvalidConversionAmountError(f"Unknown AI credits pack '{clean_id}'.")
+
+            if price_ycoins <= 0 or credits_count <= 0:
+                raise InvalidConversionAmountError("Invalid AI credits pack configuration.")
+
+            return {
+                "item_id": clean_id,
+                "item_name": resolved_name,
+                "quantity": credits_count,
+                "price_ycoins": price_ycoins,
+                "status": "Active",
+                "metadata": {"credits_granted": credits_count, "pack_id": clean_id},
+            }
+
+        if item_type == StoreItemType.MOCK_INTERVIEW:
+            pack_discounts = {1: 0, 3: 10, 5: 15}
+            if quantity not in pack_discounts:
+                raise InvalidConversionAmountError("Mock interview pack quantity must be 1, 3, or 5.")
+
+            static_roles = {
+                "iv-py": ("Python backend", 2000),
+                "iv-fe": ("React frontend", 2000),
+                "iv-dsa": ("Data structures and algorithms", 1500),
+                "iv-sd": ("System design", 3000),
+            }
+            if clean_id in static_roles:
+                role_title, base_price = static_roles[clean_id]
+            else:
+                mock_obj = MockInterview.objects.filter(id=clean_id).first()
+                if not mock_obj:
+                    raise InvalidConversionAmountError(f"Unknown mock interview '{clean_id}'.")
+                role_title = mock_obj.title
+                base_price = 2000
+
+            off = pack_discounts[quantity]
+            price_ycoins = int(round((base_price * quantity * (100 - off)) / 100))
+            label = "interview" if quantity == 1 else "interviews"
+            resolved_name = item_name.strip() or f"{quantity} AI mock {label}: {role_title}"
+            return {
+                "item_id": clean_id,
+                "item_name": resolved_name,
+                "quantity": quantity,
+                "price_ycoins": price_ycoins,
+                "status": "Active",
+                "metadata": {
+                    "interviews_granted": quantity,
+                    "mock_interview_id": clean_id,
+                    "role_title": role_title,
+                },
+            }
+
+        if item_type == StoreItemType.VOUCHER:
+            brands = {"amazon": "Amazon", "flipkart": "Flipkart", "myntra": "Myntra"}
+            valid_amounts = {500, 1000, 2000, 5000, 10000, 15000}
+            if clean_id not in brands:
+                raise InvalidConversionAmountError(f"Unknown voucher brand '{clean_id}'.")
+            if amount_inr not in valid_amounts:
+                raise InvalidConversionAmountError("Invalid voucher denomination.")
+            if not (email or "").strip():
+                raise InvalidConversionAmountError("A delivery email address is required for vouchers.")
+            price_ycoins = int(amount_inr) * 10
+            resolved_name = item_name.strip() or f"{brands[clean_id]} voucher · ₹{amount_inr:,}"
+            return {
+                "item_id": clean_id,
+                "item_name": resolved_name,
+                "quantity": 1,
+                "price_ycoins": price_ycoins,
+                "status": "Code on its way",
+                "metadata": {"brand_id": clean_id, "amount_inr": int(amount_inr)},
+            }
+
+        if item_type == StoreItemType.JOB_ACCOUNT:
+            job_plans = {
+                "job-1": ("Premium job account · 1 month", 5000, 1),
+                "job-3": ("Premium job account · 3 months", 12000, 3),
+                "job-6": ("Premium job account · 6 months", 20000, 6),
+            }
+            if clean_id not in job_plans:
+                raise InvalidConversionAmountError(f"Unknown job account plan '{clean_id}'.")
+            default_name, price_ycoins, months = job_plans[clean_id]
+            return {
+                "item_id": clean_id,
+                "item_name": item_name.strip() or default_name,
+                "quantity": months,
+                "price_ycoins": price_ycoins,
+                "status": "Active",
+                "metadata": {"plan_id": clean_id, "months": months},
+            }
+
+        raise InvalidConversionAmountError(f"Unsupported store item_type '{item_type}'.")
+
+    @classmethod
+    def redeem_store_item(
+        cls,
+        *,
+        user,
+        item_type: str,
+        item_id: str,
+        item_name: str = "",
+        quantity: int = 1,
+        amount_inr: Optional[int] = None,
+        email: str = "",
+        idempotency_key: Optional[str] = None,
+    ) -> dict:
+        """
+        Atomically deducts Ycoins and fulfills the redeemed item (AI credits,
+        mock interviews, voucher order, or premium job account).
+        """
+        from ai_credits.models import (
+            CreditBucket,
+            CreditEntryType,
+            CreditLedgerEntry,
+            CreditWallet,
+        )
+        from mockinterviews.models import (
+            CandidateMockInterviewQuota,
+            MockInterviewCreditLedger,
+        )
+
+        clean_key = (idempotency_key or "").strip() or f"redeem:{user.id}:{uuid.uuid4()}"
+
+        existing_order = StoreOrder.objects.select_related("wallet").filter(
+            idempotency_key=clean_key
+        ).first()
+        if existing_order:
+            if existing_order.user_id != user.id:
+                raise InvalidConversionAmountError("idempotency_key belongs to another user.")
+            ai_wallet = CreditWallet.objects.filter(user=user).first()
+            mq = CandidateMockInterviewQuota.objects.filter(user=user).first()
+            return {
+                "order": existing_order,
+                "wallet": existing_order.wallet,
+                "was_already_redeemed": True,
+                "ai_credits_total_available": ai_wallet.total_available if ai_wallet else None,
+                "mock_interviews_available": mq.available_interviews if mq else None,
+            }
+
+        resolved = cls._resolve_store_item(
+            item_type=item_type,
+            item_id=item_id,
+            item_name=item_name,
+            quantity=quantity,
+            amount_inr=amount_inr,
+            email=email,
+        )
+        price_ycoins = resolved["price_ycoins"]
+
+        with transaction.atomic():
+            wallet, _ = YcoinWallet.objects.select_for_update().get_or_create(
+                user=user,
+                defaults={
+                    "balance": 0,
+                    "total_earned_from_conversion": 0,
+                    "total_yp_converted": 0,
+                    "total_spent": 0,
+                },
+            )
+
+            concurrent_order = StoreOrder.objects.filter(idempotency_key=clean_key).first()
+            if concurrent_order:
+                ai_wallet = CreditWallet.objects.filter(user=user).first()
+                mq = CandidateMockInterviewQuota.objects.filter(user=user).first()
+                return {
+                    "order": concurrent_order,
+                    "wallet": wallet,
+                    "was_already_redeemed": True,
+                    "ai_credits_total_available": ai_wallet.total_available if ai_wallet else None,
+                    "mock_interviews_available": mq.available_interviews if mq else None,
+                }
+
+            if wallet.balance < price_ycoins:
+                raise InsufficientYcoinsError(
+                    f"Insufficient Ycoins balance. Available: {wallet.balance}, required: {price_ycoins}.",
+                    available=wallet.balance,
+                    required=price_ycoins,
+                )
+
+            order_code = cls._generate_order_code()
+
+            wallet.balance -= price_ycoins
+            wallet.total_spent += price_ycoins
+            wallet.save(update_fields=["balance", "total_spent", "updated_at"])
+
+            ledger_entry = YcoinLedgerEntry.objects.create(
+                wallet=wallet,
+                user=user,
+                entry_type=YcoinEntryType.STORE_REDEMPTION,
+                delta=-price_ycoins,
+                balance_after=wallet.balance,
+                idempotency_key=f"ledger_redeem:{clean_key}",
+                description=f"Store redeem: {resolved['item_name']}"[:255],
+                metadata={
+                    "order_code": order_code,
+                    "item_type": item_type,
+                    "item_id": resolved["item_id"],
+                    **resolved["metadata"],
+                },
+            )
+
+            ai_credits_total = None
+            mock_interviews_available = None
+
+            if item_type == StoreItemType.AI_CREDITS:
+                credits_granted = int(resolved["quantity"])
+                credit_wallet, _ = CreditWallet.objects.select_for_update().get_or_create(user=user)
+                credit_wallet.purchased_balance += credits_granted
+                credit_wallet.save(update_fields=["purchased_balance", "updated_at"])
+
+                CreditLedgerEntry.objects.create(
+                    wallet=credit_wallet,
+                    user=user,
+                    entry_type=CreditEntryType.PURCHASE,
+                    bucket=CreditBucket.PURCHASED,
+                    delta=credits_granted,
+                    balance_after_bonus=credit_wallet.bonus_balance,
+                    balance_after_purchased=credit_wallet.purchased_balance,
+                    reserved_after_bonus=credit_wallet.reserved_bonus,
+                    reserved_after_purchased=credit_wallet.reserved_purchased,
+                    idempotency_key=f"ycoin_redeem_credits:{clean_key}",
+                    description=f"Ycoin Store redeem: {credits_granted:,} AI credits",
+                    metadata={
+                        "order_code": order_code,
+                        "pack_id": resolved["item_id"],
+                        "ycoins_spent": price_ycoins,
+                    },
+                )
+                ai_credits_total = credit_wallet.total_available
+
+            elif item_type == StoreItemType.MOCK_INTERVIEW:
+                interviews_granted = int(resolved["quantity"])
+                quota = CandidateMockInterviewQuota.get_or_create_quota(user)
+                quota = CandidateMockInterviewQuota.objects.select_for_update().get(id=quota.id)
+                quota.purchased_interviews += interviews_granted
+                quota.save(update_fields=["purchased_interviews", "updated_at"])
+
+                MockInterviewCreditLedger.objects.create(
+                    user=user,
+                    quota=quota,
+                    entry_type=MockInterviewCreditLedger.TYPE_PURCHASE,
+                    delta=interviews_granted,
+                    balance_after=quota.available_interviews,
+                    description=f"Ycoin Store redeem: {resolved['item_name']}"[:255],
+                    metadata={
+                        "order_code": order_code,
+                        "mock_interview_id": resolved["item_id"],
+                        "ycoins_spent": price_ycoins,
+                    },
+                )
+                mock_interviews_available = quota.available_interviews
+
+            order = StoreOrder.objects.create(
+                order_code=order_code,
+                user=user,
+                wallet=wallet,
+                item_type=item_type,
+                item_id=resolved["item_id"],
+                item_name=resolved["item_name"][:255],
+                quantity=resolved["quantity"],
+                price_ycoins=price_ycoins,
+                status=resolved["status"],
+                email=(email or "").strip(),
+                idempotency_key=clean_key,
+                ledger_entry=ledger_entry,
+                metadata=resolved["metadata"],
+            )
+
+            return {
+                "order": order,
+                "wallet": wallet,
+                "was_already_redeemed": False,
+                "ai_credits_total_available": ai_credits_total,
+                "mock_interviews_available": mock_interviews_available,
+            }

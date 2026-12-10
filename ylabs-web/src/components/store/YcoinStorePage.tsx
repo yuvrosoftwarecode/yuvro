@@ -12,6 +12,7 @@ import { ConvertDialog } from "./ConvertDialog";
 import { Orders, Order } from "./Orders";
 import { Button } from "./ui/button";
 import { convertYp, getStoreState, redeem } from "@/services/storeAdapter";
+import { useCreditWallet } from "@/context/CreditWalletContext";
 import "./store.css";
 
 const TABS: Array<[string, string]> = [
@@ -22,6 +23,7 @@ const TABS: Array<[string, string]> = [
 ];
 
 export function YcoinStorePage() {
+  const { refreshWallet } = useCreditWallet();
   const [balance, setBalance] = useState(0);
   const [userYp, setUserYp] = useState<number | undefined>(undefined);
   const [userEmail, setUserEmail] = useState("");
@@ -46,12 +48,19 @@ export function YcoinStorePage() {
 
   const confirm = async (it: RedeemItemPayload, targetEmail: string) => {
     const res = await redeem({
-      itemId: it.name,
+      itemId: it.itemId || it.name,
+      itemName: it.name,
+      itemType: it.itemType,
       kind: it.kind,
       price: it.price,
+      quantity: it.quantity,
+      amountInr: it.amountInr,
       email: targetEmail,
     });
     setBalance(res.ycoins);
+    if (it.itemType === "ai_credits") {
+      refreshWallet(true).catch(() => {});
+    }
     setOrders((o) => [
       { id: res.orderId, name: it.name, price: it.price, status: res.status, date: new Date().toISOString() },
       ...o,
@@ -99,8 +108,16 @@ export function YcoinStorePage() {
             <Button
               variant="outline"
               size="sm"
-              disabled={!isLoaded || (userYp ?? 0) < 100}
-              onClick={() => setShowConvert(true)}
+              disabled={!isLoaded}
+              onClick={() => {
+                setShowConvert(true);
+                getStoreState()
+                  .then((state) => {
+                    setBalance(state.ycoins);
+                    setUserYp(state.yp);
+                  })
+                  .catch(() => {});
+              }}
             >
               Convert YP
             </Button>

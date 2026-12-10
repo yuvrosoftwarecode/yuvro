@@ -109,7 +109,12 @@ export function ConvertDialog({
           </div>
 
           <p className="mt-2 min-h-[18px] text-[13px] text-destructive">
-            {err || (exceedsBalance ? `Exceeds your available ${fmt(userYp)} YP.` : "")}
+            {err ||
+              (exceedsBalance
+                ? `Exceeds your available ${fmt(userYp)} YP.`
+                : userYp < 100
+                  ? `You have ${fmt(userYp)} YP available. Earn at least 100 YP to convert.`
+                  : "")}
           </p>
         </div>
 

@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import CoinConversion, YcoinLedgerEntry, YcoinWallet
+from .models import CoinConversion, StoreItemType, StoreOrder, YcoinLedgerEntry, YcoinWallet
 
 
 class YcoinWalletSerializer(serializers.ModelSerializer):
@@ -105,3 +105,36 @@ class AdminAdjustYcoinsRequestSerializer(serializers.Serializer):
         if value == 0:
             raise serializers.ValidationError("Adjustment amount cannot be zero.")
         return value
+
+
+class RedeemStoreItemRequestSerializer(serializers.Serializer):
+    """Validates Ycoin Store item redemptions."""
+
+    item_type = serializers.ChoiceField(choices=StoreItemType.choices, required=True)
+    item_id = serializers.CharField(required=True, max_length=100)
+    item_name = serializers.CharField(required=False, allow_blank=True, max_length=255, default="")
+    quantity = serializers.IntegerField(required=False, min_value=1, default=1)
+    amount_inr = serializers.IntegerField(required=False, min_value=1, default=None, allow_null=True)
+    email = serializers.EmailField(required=False, allow_blank=True, default="")
+    idempotency_key = serializers.CharField(required=False, allow_blank=True, max_length=255, default=None)
+
+
+class StoreOrderSerializer(serializers.ModelSerializer):
+    """Read-only serializer for Ycoin Store orders."""
+
+    class Meta:
+        model = StoreOrder
+        fields = [
+            "id",
+            "order_code",
+            "item_type",
+            "item_id",
+            "item_name",
+            "quantity",
+            "price_ycoins",
+            "status",
+            "email",
+            "metadata",
+            "created_at",
+        ]
+        read_only_fields = fields

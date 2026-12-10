@@ -11,8 +11,12 @@ export interface StoreState {
 
 export interface RedeemPayload {
   itemId: string;
+  itemName?: string;
+  itemType?: "ai_credits" | "mock_interview" | "voucher" | "job_account";
   kind: "voucher" | "digital";
   price: number;
+  quantity?: number;
+  amountInr?: number;
   email?: string;
 }
 
@@ -20,6 +24,8 @@ export interface RedeemResult {
   orderId: string;
   status: string;
   ycoins: number;
+  aiCreditsTotalAvailable?: number | null;
+  mockInterviewsAvailable?: number | null;
 }
 
 export interface ConvertYpResult {
@@ -36,6 +42,26 @@ interface WalletSummaryResponse {
   yp_sync_available: boolean;
 }
 
+interface StoreOrderApiItem {
+  id: string;
+  order_code: string;
+  item_type: string;
+  item_id: string;
+  item_name: string;
+  quantity: number;
+  price_ycoins: number;
+  status: string;
+  created_at: string;
+}
+
+interface RedeemApiResponse {
+  order_id: string;
+  status: string;
+  ycoins: number;
+  ai_credits_total_available?: number | null;
+  mock_interviews_available?: number | null;
+}
+
 interface ConvertYpApiResponse {
   conversion_id: string;
   status: string;
@@ -45,34 +71,11 @@ interface ConvertYpApiResponse {
   ycoins: number;
 }
 
-interface DeductYcoinsApiResponse {
-  success: boolean;
-  ycoins_deducted: number;
-  ycoins: number;
-}
-
-const STORAGE_PREFIX = "yuvro_ycoin_store_";
-
 function makeIdempotencyKey(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}_${crypto.randomUUID()}`;
   }
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function getStorageKey(): string {
-  try {
-    const rawUser = localStorage.getItem("user");
-    if (rawUser) {
-      const u = JSON.parse(rawUser);
-      if (u?.id || u?.email || u?.username) {
-        return `${STORAGE_PREFIX}${u.id || u.email || u.username}`;
-      }
-    }
-  } catch {
-    /* ignore storage errors */
-  }
-  return `${STORAGE_PREFIX}default`;
 }
 
 function getUserEmail(): string {
@@ -88,49 +91,38 @@ function getUserEmail(): string {
   return "";
 }
 
-function loadLocalOrders(): Order[] {
-  try {
-    const item = localStorage.getItem(getStorageKey());
-    if (item) {
-      const parsed = JSON.parse(item);
-      if (Array.isArray(parsed?.orders)) {
-        return parsed.orders;
-      }
-    }
-  } catch {
-    /* ignore storage errors */
-  }
-  return [];
-}
-
-function saveLocalOrders(orders: Order[]) {
-  try {
-    localStorage.setItem(getStorageKey(), JSON.stringify({ orders }));
-  } catch {
-    /* ignore storage errors */
-  }
-}
-
 /**
- * Loads current store state (Ycoins balance from YHub wallet, YP from backend, email, orders).
+ * Loads current store state (Ycoins balance, YP, email, and persisted orders from YHub).
  */
 export async function getStoreState(): Promise<StoreState> {
   const email = getUserEmail();
-  const orders = loadLocalOrders();
 
   let ycoins = 0;
   let yp = 0;
   let hasYpFromWallet = false;
+  let orders: Order[] = [];
 
   try {
-    const wallet = await yhubApiAuthUtil.get<WalletSummaryResponse>("/coins/wallet/");
+    const [wallet, ordersResp] = await Promise.all([
+      yhubApiAuthUtil.get<WalletSummaryResponse>("/coins/wallet/"),
+      yhubApiAuthUtil.get<StoreOrderApiItem[]>("/coins/orders/").catch(() => []),
+    ]);
     ycoins = typeof wallet.ycoins === "number" ? wallet.ycoins : wallet.balance || 0;
     if (typeof wallet.total_yp === "number") {
       yp = wallet.total_yp;
       hasYpFromWallet = true;
     }
+    if (Array.isArray(ordersResp)) {
+      orders = ordersResp.map((o) => ({
+        id: o.order_code,
+        name: o.item_name,
+        price: o.price_ycoins,
+        status: o.status,
+        date: o.created_at,
+      }));
+    }
   } catch {
-    /* ignore storage errors */
+    /* ignore wallet errors */
   }
 
   if (!hasYpFromWallet) {
@@ -153,36 +145,26 @@ export async function getStoreState(): Promise<StoreState> {
 }
 
 /**
- * Redeems an item (voucher or digital product) by deducting Ycoins from YHub wallet.
+ * Redeems an item (AI credits, mock interview, voucher, or job account) atomically on YHub.
  */
 export async function redeem(payload: RedeemPayload): Promise<RedeemResult> {
-  const res = await yhubApiAuthUtil.post<DeductYcoinsApiResponse>("/coins/deduct/", {
-    amount: payload.price,
-    description: `Store redeem: ${payload.itemId}`,
+  const itemType = payload.itemType || (payload.kind === "voucher" ? "voucher" : "job_account");
+  const res = await yhubApiAuthUtil.post<RedeemApiResponse>("/coins/redeem/", {
+    item_type: itemType,
+    item_id: payload.itemId,
+    item_name: payload.itemName || payload.itemId,
+    quantity: payload.quantity ?? 1,
+    ...(payload.amountInr ? { amount_inr: payload.amountInr } : {}),
+    ...(payload.email ? { email: payload.email } : {}),
     idempotency_key: makeIdempotencyKey("redeem"),
-    metadata: {
-      item_id: payload.itemId,
-      kind: payload.kind,
-      ...(payload.email ? { email: payload.email } : {}),
-    },
   });
 
-  const orderId = "YV-" + Math.random().toString(36).slice(2, 8).toUpperCase();
-  const status = payload.kind === "voucher" ? "Code on its way" : "Active";
-  const newOrder: Order = {
-    id: orderId,
-    name: payload.itemId,
-    price: payload.price,
-    status,
-    date: new Date().toISOString(),
-  };
-
-  saveLocalOrders([newOrder, ...loadLocalOrders()]);
-
   return {
-    orderId,
-    status,
+    orderId: res.order_id,
+    status: res.status,
     ycoins: res.ycoins,
+    aiCreditsTotalAvailable: res.ai_credits_total_available,
+    mockInterviewsAvailable: res.mock_interviews_available,
   };
 }
 

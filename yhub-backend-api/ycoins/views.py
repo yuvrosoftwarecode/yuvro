@@ -11,13 +11,15 @@ from .exceptions import (
     YPBackendSyncError,
     YPBackendUnavailableError,
 )
-from .models import CoinConversion, YcoinLedgerEntry
+from .models import CoinConversion, StoreOrder, YcoinLedgerEntry
 from .pagination import YcoinHistoryPagination
 from .serializers import (
     AdminAdjustYcoinsRequestSerializer,
     CoinConversionSerializer,
     ConvertYpRequestSerializer,
     DeductYcoinsRequestSerializer,
+    RedeemStoreItemRequestSerializer,
+    StoreOrderSerializer,
     YcoinLedgerEntrySerializer,
     YcoinWalletSerializer,
 )
@@ -335,3 +337,69 @@ class AdminUserYcoinWalletView(views.APIView):
 
         wallet, _ = YcoinService.get_or_create_wallet(target_user)
         return Response(YcoinWalletSerializer(wallet).data, status=status.HTTP_200_OK)
+
+
+class RedeemStoreItemView(views.APIView):
+    """
+    Atomically deducts Ycoins and fulfills the redeemed store item
+    (AI credits, mock interviews, shopping voucher, or premium job account).
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [YcoinDeductionRateThrottle]
+
+    def post(self, request):
+        serializer = RedeemStoreItemRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            result = YcoinService.redeem_store_item(
+                user=request.user,
+                item_type=data["item_type"],
+                item_id=data["item_id"],
+                item_name=data.get("item_name", ""),
+                quantity=data.get("quantity", 1),
+                amount_inr=data.get("amount_inr"),
+                email=data.get("email", ""),
+                idempotency_key=data.get("idempotency_key"),
+            )
+            order = result["order"]
+            return Response(
+                {
+                    "order_id": order.order_code,
+                    "status": order.status,
+                    "ycoins": result["wallet"].balance,
+                    "was_already_redeemed": result["was_already_redeemed"],
+                    "ai_credits_total_available": result["ai_credits_total_available"],
+                    "mock_interviews_available": result["mock_interviews_available"],
+                    "order": StoreOrderSerializer(order).data,
+                },
+                status=status.HTTP_200_OK if result["was_already_redeemed"] else status.HTTP_201_CREATED,
+            )
+        except InsufficientYcoinsError as exc:
+            return Response(
+                {
+                    "error": "insufficient_ycoins",
+                    "message": str(exc),
+                    "available": exc.available,
+                    "required": exc.required,
+                },
+                status=status.HTTP_402_PAYMENT_REQUIRED,
+            )
+        except InvalidConversionAmountError as exc:
+            return Response(
+                {"error": "invalid_store_item", "message": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+class StoreOrderListView(generics.ListAPIView):
+    """Lists persisted Ycoin Store orders for the authenticated user."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    serializer_class = StoreOrderSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return StoreOrder.objects.filter(user=self.request.user).order_by("-created_at")

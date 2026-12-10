@@ -17,6 +17,13 @@ class CoinConversionStatus(models.TextChoices):
     REVERSED = "reversed", "Reversed"
 
 
+class StoreItemType(models.TextChoices):
+    AI_CREDITS = "ai_credits", "AI Credits"
+    MOCK_INTERVIEW = "mock_interview", "Mock Interview"
+    VOUCHER = "voucher", "Voucher"
+    JOB_ACCOUNT = "job_account", "Premium Job Account"
+
+
 class ImmutableYcoinLedgerQuerySet(models.QuerySet):
     """Blocks bulk updates and bulk deletes on append-only Ycoin ledger records."""
 
@@ -210,3 +217,57 @@ class CoinConversion(models.Model):
     def __str__(self):
         user_label = getattr(self.user, "email", str(self.user_id))
         return f"Conversion({user_label}: {self.yp_converted} YP -> {self.ycoins_credited} Ycoins)"
+
+
+class StoreOrder(models.Model):
+    """
+    Persisted Ycoin Store redemption order with atomic fulfillment metadata.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order_code = models.CharField(max_length=24, unique=True, db_index=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="ycoin_store_orders",
+    )
+    wallet = models.ForeignKey(
+        YcoinWallet,
+        on_delete=models.PROTECT,
+        related_name="store_orders",
+    )
+    item_type = models.CharField(
+        max_length=32,
+        choices=StoreItemType.choices,
+        db_index=True,
+    )
+    item_id = models.CharField(max_length=100)
+    item_name = models.CharField(max_length=255)
+    quantity = models.PositiveIntegerField(default=1)
+    price_ycoins = models.PositiveIntegerField()
+    status = models.CharField(max_length=50, default="Active")
+    email = models.EmailField(blank=True, default="")
+    idempotency_key = models.CharField(max_length=255, unique=True, db_index=True)
+    ledger_entry = models.OneToOneField(
+        YcoinLedgerEntry,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="store_order",
+    )
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "ycoins_store_order"
+        verbose_name = "Ycoin Store Order"
+        verbose_name_plural = "Ycoin Store Orders"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["user", "created_at"]),
+            models.Index(fields=["user", "item_type"]),
+        ]
+
+    def __str__(self):
+        return f"StoreOrder({self.order_code} - {self.item_name} - {self.price_ycoins} Ycoins)"

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import CoinConversion, YcoinLedgerEntry, YcoinWallet
+from .models import CoinConversion, StoreOrder, YcoinLedgerEntry, YcoinWallet
 
 
 @admin.register(YcoinWallet)
@@ -58,4 +58,21 @@ class CoinConversionAdmin(admin.ModelAdmin):
     )
     search_fields = ("user__email", "idempotency_key", "external_deduction_id")
     list_filter = ("status", "source", "created_at")
+    readonly_fields = ("id", "created_at", "updated_at")
+
+
+@admin.register(StoreOrder)
+class StoreOrderAdmin(admin.ModelAdmin):
+    list_display = (
+        "order_code",
+        "user",
+        "item_type",
+        "item_name",
+        "quantity",
+        "price_ycoins",
+        "status",
+        "created_at",
+    )
+    search_fields = ("order_code", "user__email", "item_name", "idempotency_key")
+    list_filter = ("item_type", "status", "created_at")
     readonly_fields = ("id", "created_at", "updated_at")

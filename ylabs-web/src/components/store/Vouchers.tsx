@@ -11,6 +11,10 @@ export interface RedeemItemPayload {
   kind: "voucher" | "digital";
   name: string;
   price: number;
+  itemType?: "ai_credits" | "mock_interview" | "voucher" | "job_account";
+  itemId?: string;
+  quantity?: number;
+  amountInr?: number;
 }
 
 function Logo({ brand }: { brand: Brand }) {
@@ -63,6 +67,9 @@ function VoucherCard({
                 kind: "voucher",
                 name: `${brand.name} ${brand.kind} · ₹${fmt(amt)}`,
                 price,
+                itemType: "voucher",
+                itemId: brand.id,
+                amountInr: amt,
               })
             }
           >
