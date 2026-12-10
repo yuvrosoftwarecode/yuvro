@@ -35,7 +35,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Sparkles,
   Trash2,
   Wand2,
   X,
@@ -267,26 +266,54 @@ function SplitEditor({ value, onChange, preview, hint, onOpenExamples }: {
   hint: string;
   onOpenExamples?: () => void;
 }) {
+  const [splitPct, setSplitPct] = useState(40);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const onDragSplit = (e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    const onMove = (ev: PointerEvent) => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const pct = ((ev.clientX - rect.left) / rect.width) * 100;
+      setSplitPct(Math.max(25, Math.min(75, Math.round(pct))));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+    };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
   return (
-    <div className="grid h-full grid-cols-1 md:grid-cols-[minmax(320px,40%)_1fr]">
-      <div className="flex min-h-0 flex-col border-r bg-card">
-        <div className="border-b px-3 py-1.5 text-[11px] text-muted-foreground bg-muted/20 flex items-center justify-between gap-1">
+    <div ref={containerRef} className="flex h-full min-h-0 flex-col md:flex-row">
+      <div style={{ width: `${splitPct}%` }} className="flex min-h-0 min-w-[240px] flex-col border-b md:border-b-0 md:border-r border-slate-200 bg-white">
+        <div className="border-b border-slate-200 px-3 py-1.5 text-[11px] text-slate-500 bg-slate-50/70 flex items-center justify-between gap-1">
           <span className="truncate">{hint}</span>
           {onOpenExamples && (
             <button
               type="button"
               onClick={onOpenExamples}
-              className="p-1 rounded-md border border-border/70 hover:bg-[#f7931e]/10 text-muted-foreground hover:text-[#f7931e] transition-colors shrink-0 cursor-pointer"
+              className="p-1 rounded-md border border-slate-200 hover:bg-[#EEF3FC] text-slate-500 hover:text-[#3B6FD4] transition-colors shrink-0 cursor-pointer"
               title="View Examples"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#f7931e]" />
+              <BookOpen className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
         <textarea value={value} onChange={e => onChange(e.target.value)} spellCheck={false}
-          className="min-h-[300px] flex-1 resize-none bg-background p-3 font-mono text-[12.5px] leading-relaxed text-foreground outline-none" />
+          className="min-h-[300px] flex-1 resize-none bg-white p-3 font-mono text-[12.5px] leading-relaxed text-slate-800 outline-none" />
       </div>
-      <div className="min-h-0 bg-background">{preview}</div>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        onPointerDown={onDragSplit}
+        className="hidden md:block w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
+        title="Drag to resize editor"
+      />
+      <div className="min-h-0 flex-1 bg-white">{preview}</div>
     </div>
   );
 }
@@ -454,33 +481,32 @@ function ExamplesDialog({ tab, scenario, subject, onClose, onUseTab, onLoadAll }
   const code = tab === "sequence" ? d.seq : tab === "schema" ? d.schema : tab === "api" ? d.apis.map(a => `${a.method} ${a.path}${a.summary ? `  # ${a.summary}` : ""}${a.request ? `\nRequest:\n${a.request}` : ""}${a.response ? `\nResponse ${a.status ?? ""}:\n${a.response}` : ""}`).join("\n\n") : JSON.stringify({ components: d.nodes.map(x => x.label), connections: d.edges.map(x => `${d.nodes.find(y => y.id === x.from)?.label} → ${d.nodes.find(y => y.id === x.to)?.label}${x.label ? ` (${x.label})` : ""}`) }, null, 2);
   const label = { hld: "HLD · Architecture", sequence: "Sequence diagram", schema: "DB schema", api: "REST API" }[tab];
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-background/95 backdrop-blur-md" onClick={onClose}>
-      <div className="flex h-full w-full flex-col overflow-hidden bg-card" onClick={ev => ev.stopPropagation()}>
-        <div className="flex flex-wrap items-center gap-3 border-b border-border/80 px-4 py-3 bg-muted/30">
-          <Sparkles className="h-4 w-4 text-[#f7931e]" />
-          <div className="text-sm font-semibold text-foreground">Example · {label}</div>
-          <div className="ml-2 inline-flex rounded-md border border-border/70 p-0.5 text-xs bg-background">
-            <button onClick={() => setSrc("scenario")} className={`rounded px-2.5 py-1 transition-colors ${src === "scenario" ? "bg-[#f7931e] text-white font-medium" : "text-muted-foreground hover:text-foreground"}`}>{subject}</button>
-            <button onClick={() => setSrc("users")} className={`rounded px-2.5 py-1 transition-colors ${src === "users" ? "bg-[#f7931e] text-white font-medium" : "text-muted-foreground hover:text-foreground"}`}>users & user_tasks</button>
+    <div className="fixed inset-0 z-[60] flex flex-col bg-slate-900/20" onClick={onClose}>
+      <div className="flex h-full w-full flex-col overflow-hidden bg-white border border-slate-200" onClick={ev => ev.stopPropagation()}>
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 bg-slate-50/70">
+          <BookOpen className="h-4 w-4 text-slate-500" />
+          <div className="text-sm font-semibold text-slate-900">Example · {label}</div>
+          <div className="ml-2 inline-flex rounded-md border border-slate-200 p-0.5 text-xs bg-white">
+            <button onClick={() => setSrc("scenario")} className={`rounded px-2.5 py-1 transition-colors ${src === "scenario" ? "bg-[#3B6FD4] text-white font-medium" : "text-slate-600 hover:text-slate-900"}`}>{subject}</button>
+            <button onClick={() => setSrc("users")} className={`rounded px-2.5 py-1 transition-colors ${src === "users" ? "bg-[#3B6FD4] text-white font-medium" : "text-slate-600 hover:text-slate-900"}`}>users & user_tasks</button>
           </div>
-          <button onClick={onClose} className="ml-auto rounded p-1 hover:bg-[#f7931e]/10 text-muted-foreground hover:text-foreground transition-colors" aria-label="Close"><X className="h-4 w-4" /></button>
+          <button onClick={onClose} className="ml-auto rounded p-1 hover:bg-[#EEF3FC] text-slate-500 hover:text-[#3B6FD4] transition-colors" aria-label="Close"><X className="h-4 w-4" /></button>
         </div>
         <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(360px,35%)_1fr]">
-          <div className="flex min-h-0 flex-col border-r bg-card">
-            <div className="border-b px-3 py-1.5 text-[11px] text-muted-foreground bg-muted/20 font-medium">{tab === "hld" ? "Components & connections" : "Code"}</div>
-            <pre className="min-h-0 flex-1 overflow-auto bg-background p-3 font-mono text-[12px] leading-relaxed text-foreground">{code}</pre>
+          <div className="flex min-h-0 flex-col border-r border-slate-200 bg-white">
+            <div className="border-b border-slate-200 px-3 py-1.5 text-[11px] text-slate-500 bg-slate-50/70 font-medium">{tab === "hld" ? "Components & connections" : "Code"}</div>
+            <pre className="min-h-0 flex-1 overflow-auto bg-white p-3 font-mono text-[12px] leading-relaxed text-slate-800">{code}</pre>
           </div>
-          <div className="min-h-0 bg-background flex flex-col">
+          <div className="min-h-0 bg-white flex flex-col">
             {tab === "hld" ? <DiagramBoard key={src} nodes={d.nodes} edges={d.edges} readOnly />
               : tab === "schema" ? <ErdBoard key={src} src={d.schema} />
                 : tab === "api" ? <ApiDocs apis={d.apis} />
                   : <MermaidView code={d.seq} />}
           </div>
-          {d.notes[tab] && <div className="max-h-40 overflow-auto border-t bg-card p-3 md:col-span-2"><div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Solution notes</div><MarkdownPreview src={d.notes[tab]!} /></div>}
+          {d.notes[tab] && <div className="max-h-40 overflow-auto border-t border-slate-200 bg-white p-3 md:col-span-2"><div className="mb-1 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Solution notes</div><MarkdownPreview src={d.notes[tab]!} /></div>}
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t px-4 py-3 bg-muted/20">
-          <Button size="sm" onClick={() => onUseTab(d)} className="bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white transition-colors">
-            <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 px-4 py-3 bg-slate-50/50">
+          <Button size="sm" onClick={() => onUseTab(d)} className="bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white transition-colors">
             Load in Editor
           </Button>
         </div>
@@ -2928,8 +2954,8 @@ export function SystemDesignStudio({
           title={activeSidebarView === "problem" ? "Hide Problem Statement" : "Show Problem Statement"}
           className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
             activeSidebarView === "problem"
-              ? "bg-[#EEF3FC] text-[#4F6CC4]"
-              : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+              ? "bg-[#EEF3FC] text-[#3B6FD4]"
+              : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
           }`}
         >
           <BookOpen className="h-4 w-4" />
@@ -2941,8 +2967,8 @@ export function SystemDesignStudio({
         title={activeSidebarView === "explorer" ? "Hide File Explorer" : "Show File Explorer"}
         className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
           activeSidebarView === "explorer"
-            ? "bg-[#EEF3FC] text-[#4F6CC4]"
-            : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+            ? "bg-[#EEF3FC] text-[#3B6FD4]"
+            : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
         }`}
       >
         <FileCode2 className="h-4 w-4" />
@@ -2953,8 +2979,8 @@ export function SystemDesignStudio({
         title={activeSidebarView === "search" ? "Hide Search" : "Search in Files"}
         className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
           activeSidebarView === "search"
-            ? "bg-[#EEF3FC] text-[#4F6CC4]"
-            : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+            ? "bg-[#EEF3FC] text-[#3B6FD4]"
+            : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
         }`}
       >
         <Search className="h-4 w-4" />
@@ -2965,8 +2991,8 @@ export function SystemDesignStudio({
         title={activeSidebarView === "git" ? "Hide Source Control" : "Source Control"}
         className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
           activeSidebarView === "git"
-            ? "bg-[#EEF3FC] text-[#4F6CC4]"
-            : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+            ? "bg-[#EEF3FC] text-[#3B6FD4]"
+            : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
         }`}
       >
         <GitBranch className="h-4 w-4" />
@@ -3135,7 +3161,7 @@ export function SystemDesignStudio({
         <button
           type="button"
           onClick={() => setIsCommitDialogOpen(true)}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#5E7DD5] py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#4F6CC4] cursor-pointer"
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#3B6FD4] py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#2E5BC0] cursor-pointer"
         >
           <Github className="h-3.5 w-3.5" />
           {activeRepoUrl ? "Commit & Push to GitHub" : "Connect & Push to GitHub"}
@@ -3155,12 +3181,12 @@ export function SystemDesignStudio({
             key={item.file}
             type="button"
             onClick={() => handleOpenStudioFile(item.file)}
-            className="flex w-full items-center justify-between rounded-md p-1.5 text-left text-slate-700 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+            className="flex w-full items-center justify-between rounded-md p-1.5 text-left text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
           >
             <span className="truncate font-mono text-[11px]">{item.file}</span>
             <span className="flex items-center gap-1.5 shrink-0">
               <span className="text-[10px] text-slate-400">{item.label}</span>
-              <span className="font-mono text-[10px] font-bold text-[#4F6CC4]">M</span>
+              <span className="font-mono text-[10px] font-bold text-[#3B6FD4]">M</span>
             </span>
           </button>
         ))}
@@ -3180,11 +3206,11 @@ export function SystemDesignStudio({
                 onClick={() => setActiveStudioFile(fPath)}
                 className={`group flex cursor-pointer select-none items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors ${
                   isActive
-                    ? "border-slate-200 bg-white font-medium text-[#4F6CC4] shadow-2xs"
+                    ? "border-slate-200 bg-white font-medium text-[#3B6FD4]"
                     : "border-transparent text-slate-600 hover:bg-white/70 hover:text-slate-900"
                 }`}
               >
-                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[#5E7DD5]" />
+                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <span className="max-w-[160px] truncate font-mono text-[11px]">{fName}</span>
                 <button
                   type="button"
@@ -3198,11 +3224,11 @@ export function SystemDesignStudio({
                 </button>
               </div>
             </ContextMenuTrigger>
-            <ContextMenuContent className="w-48 text-xs">
+            <ContextMenuContent className="w-48 border-slate-200 bg-white text-xs shadow-sm">
               <ContextMenuItem onSelect={() => setActiveStudioFile(fPath)}>Select Tab</ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem onSelect={() => handleFormatStudioFile(fPath)}>
-                <Wand2 className="mr-2 h-3.5 w-3.5 text-[#5E7DD5]" />
+                <Wand2 className="mr-2 h-3.5 w-3.5 text-slate-400" />
                 Format Document
               </ContextMenuItem>
               <ContextMenuItem
@@ -3213,7 +3239,7 @@ export function SystemDesignStudio({
                   }
                 }}
               >
-                <Copy className="mr-2 h-3.5 w-3.5" />
+                <Copy className="mr-2 h-3.5 w-3.5 text-slate-400" />
                 Copy File Path
               </ContextMenuItem>
               <ContextMenuSeparator />
@@ -3269,16 +3295,16 @@ export function SystemDesignStudio({
           <button
             type="button"
             onClick={() => setFileViewMode((m) => (m === "raw" ? "preview" : "raw"))}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
           >
             {fileViewMode === "raw" ? (
               <>
-                <Eye className="h-3 w-3 text-[#5E7DD5]" />
+                <Eye className="h-3 w-3 text-slate-400" />
                 <span>Preview</span>
               </>
             ) : (
               <>
-                <Code2 className="h-3 w-3 text-[#5E7DD5]" />
+                <Code2 className="h-3 w-3 text-slate-400" />
                 <span>Raw</span>
               </>
             )}
@@ -3296,9 +3322,9 @@ export function SystemDesignStudio({
                 else if (activeStudioFile === "rest_api.json") setTab("api");
                 setActiveStudioFile(null);
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-[#BFD0F2] bg-[#EEF3FC] px-2 py-0.5 text-[11px] font-medium text-[#4F6CC4] hover:bg-[#E3EBFA] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-[#C8D8F8] bg-[#EEF3FC] px-2 py-0.5 text-[11px] font-medium text-[#3B6FD4] hover:bg-[#E0EAFC] cursor-pointer"
             >
-              <Boxes className="h-3 w-3" />
+              <Boxes className="h-3 w-3 text-slate-500" />
               <span>Design Mode</span>
             </button>
           )}
@@ -3307,9 +3333,9 @@ export function SystemDesignStudio({
           <button
             type="button"
             onClick={() => handleOpenStudioFile(activeDesignFile)}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
           >
-            <Code2 className="h-3 w-3 text-[#5E7DD5]" />
+            <Code2 className="h-3 w-3 text-slate-400" />
             <span>Raw Mode</span>
           </button>
         )}
@@ -3319,9 +3345,9 @@ export function SystemDesignStudio({
             type="button"
             onClick={() => setActiveStudioFile(null)}
             title="Return to visual designer"
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
           >
-            <X className="h-3 w-3" />
+            <X className="h-3 w-3 text-slate-400" />
             <span>Canvas</span>
           </button>
         )}
@@ -3796,12 +3822,12 @@ export function SystemDesignStudio({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-transparent px-3 text-[13px] font-medium text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+          className="inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-transparent px-3 text-[13px] font-medium text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
         >
           File ▾
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
+      <DropdownMenuContent align="start" className="w-56 border-slate-200 bg-white shadow-sm">
         <DropdownMenuItem
           onClick={() => {
             setProjectModalTab("new");
@@ -3811,10 +3837,10 @@ export function SystemDesignStudio({
           }}
           className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
         >
-          <FolderPlus className="w-3.5 h-3.5 text-[#5E7DD5]" />
+          <FolderPlus className="w-3.5 h-3.5 text-slate-400" />
           <div className="flex flex-col">
-            <span className="font-medium">New Project</span>
-            <span className="text-[10px] text-muted-foreground">Blank architecture design</span>
+            <span className="font-medium text-slate-900">New Project</span>
+            <span className="text-[10px] text-slate-500">Blank architecture design</span>
           </div>
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -3826,10 +3852,10 @@ export function SystemDesignStudio({
           }}
           className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
         >
-          <Github className="w-3.5 h-3.5 text-[#5E7DD5]" />
+          <Github className="w-3.5 h-3.5 text-slate-400" />
           <div className="flex flex-col">
-            <span className="font-medium">New Git Project</span>
-            <span className="text-[10px] text-muted-foreground">Clone or link GitHub architecture</span>
+            <span className="font-medium text-slate-900">New Git Project</span>
+            <span className="text-[10px] text-slate-500">Clone or link GitHub architecture</span>
           </div>
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -3839,11 +3865,11 @@ export function SystemDesignStudio({
           }}
           className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
         >
-          <FolderKanban className="w-3.5 h-3.5 text-muted-foreground" />
+          <FolderKanban className="w-3.5 h-3.5 text-slate-400" />
           <div className="flex items-center justify-between flex-1">
-            <span>Existing Projects</span>
+            <span className="text-slate-900">Existing Projects</span>
             {savedProjects.length > 0 && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground">
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-slate-100 text-slate-600">
                 {savedProjects.length}
               </span>
             )}
@@ -3852,9 +3878,9 @@ export function SystemDesignStudio({
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={() => setShowResetProgressDialog(true)}
-          className="cursor-pointer text-xs flex items-center gap-2 py-1.5 text-destructive focus:text-destructive"
+          className="cursor-pointer text-xs flex items-center gap-2 py-1.5 text-slate-700 hover:text-red-600 focus:text-red-600"
         >
-          <RotateCcw className="w-3.5 h-3.5" />
+          <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
           <span>Reset Progress</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -3866,46 +3892,46 @@ export function SystemDesignStudio({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+          className="inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
         >
           Export ▾
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuLabel className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+      <DropdownMenuContent align="end" className="w-72 border-slate-200 bg-white shadow-sm">
+        <DropdownMenuLabel className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
           Export Options
         </DropdownMenuLabel>
         <DropdownMenuItem onClick={exportAll4} className="cursor-pointer flex flex-col items-start py-2">
-          <span className="font-semibold text-xs flex items-center gap-1.5 text-foreground">
-            <Boxes className="h-3.5 w-3.5 text-[#5E7DD5]" />
+          <span className="font-semibold text-xs flex items-center gap-1.5 text-slate-900">
+            <Boxes className="h-3.5 w-3.5 text-slate-400" />
             Export All 4 Tabs at Once
           </span>
-          <span className="text-[11px] text-muted-foreground mt-0.5">
+          <span className="text-[11px] text-slate-500 mt-0.5">
             Downloads complete JSON with HLD, Sequence, DBML Schema & REST APIs
           </span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={exportCurrentTab} className="cursor-pointer flex flex-col items-start py-2">
-          <span className="font-medium text-xs flex items-center gap-1.5 text-foreground">
-            <FileCode2 className="h-3.5 w-3.5 text-[#5E7DD5]" />
+          <span className="font-medium text-xs flex items-center gap-1.5 text-slate-900">
+            <FileCode2 className="h-3.5 w-3.5 text-slate-400" />
             Export Active Tab Only ({tabLabel(tab)})
           </span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={exportHld} className="text-xs cursor-pointer py-1.5">
-          <Boxes className="h-3.5 w-3.5 mr-2 text-[#5E7DD5]" />
+        <DropdownMenuItem onClick={exportHld} className="text-xs cursor-pointer py-1.5 text-slate-700">
+          <Boxes className="h-3.5 w-3.5 mr-2 text-slate-400" />
           Export HLD Architecture (.json)
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={exportSequence} className="text-xs cursor-pointer py-1.5">
-          <GitBranch className="h-3.5 w-3.5 mr-2 text-[#5E7DD5]" />
+        <DropdownMenuItem onClick={exportSequence} className="text-xs cursor-pointer py-1.5 text-slate-700">
+          <GitBranch className="h-3.5 w-3.5 mr-2 text-slate-400" />
           Export Sequence Diagram (.mmd)
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={exportSchema} className="text-xs cursor-pointer py-1.5">
-          <Database className="h-3.5 w-3.5 mr-2 text-[#5E7DD5]" />
+        <DropdownMenuItem onClick={exportSchema} className="text-xs cursor-pointer py-1.5 text-slate-700">
+          <Database className="h-3.5 w-3.5 mr-2 text-slate-400" />
           Export DB Schema (.dbml)
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={exportApis} className="text-xs cursor-pointer py-1.5">
-          <FileText className="h-3.5 w-3.5 mr-2 text-[#5E7DD5]" />
+        <DropdownMenuItem onClick={exportApis} className="text-xs cursor-pointer py-1.5 text-slate-700">
+          <FileText className="h-3.5 w-3.5 mr-2 text-slate-400" />
           Export REST APIs (.json)
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -4156,43 +4182,43 @@ export function SystemDesignStudio({
         onRepoLinked={updateActiveProjectRepoMeta}
         onCommitAndPush={handleCommitToGithub}
         extraInfo={
-          <div className="rounded-lg border bg-accent/20 p-3 text-xs space-y-2">
-            <div className="font-medium text-muted-foreground text-[11px] uppercase tracking-wider">
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-2">
+            <div className="font-medium text-slate-500 text-[11px] uppercase tracking-wider">
               Files generated & pushed
             </div>
             <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-              <div className="flex items-center gap-1.5 text-foreground">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" />
+              <div className="flex items-center gap-1.5 text-slate-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0" />
                 <span className="truncate">high_level_design.json</span>
               </div>
-              <div className="flex items-center gap-1.5 text-foreground">
-                <span className="h-1.5 w-1.5 rounded-full bg-blue-500 shrink-0" />
+              <div className="flex items-center gap-1.5 text-slate-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0" />
                 <span className="truncate">sequence_diagram.mmd</span>
               </div>
-              <div className="flex items-center gap-1.5 text-foreground">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+              <div className="flex items-center gap-1.5 text-slate-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0" />
                 <span className="truncate">db_schema.dbml</span>
               </div>
-              <div className="flex items-center gap-1.5 text-foreground">
-                <span className="h-1.5 w-1.5 rounded-full bg-purple-500 shrink-0" />
+              <div className="flex items-center gap-1.5 text-slate-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0" />
                 <span className="truncate">rest_api.json</span>
               </div>
-              <div className="flex items-center gap-1.5 text-foreground">
-                <span className="h-1.5 w-1.5 rounded-full bg-rose-500 shrink-0" />
+              <div className="flex items-center gap-1.5 text-slate-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0" />
                 <span className="truncate">README.md</span>
               </div>
               {Object.keys(sessionPlanFiles).length + Object.keys(customFiles).length > 0 && (
-                <div className="flex items-center gap-1.5 text-foreground">
-                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-500 shrink-0" />
+                <div className="flex items-center gap-1.5 text-slate-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0" />
                   <span className="truncate">
                     {Object.keys(sessionPlanFiles).length + Object.keys(customFiles).length} plan/custom file(s)
                   </span>
                 </div>
               )}
             </div>
-            <div className="text-[10px] text-muted-foreground border-t pt-1.5 mt-1.5">
+            <div className="text-[10px] text-slate-500 border-t border-slate-200 pt-1.5 mt-1.5">
               Archived under{" "}
-              <code className="bg-muted px-1 py-0.5 rounded text-[10px]">
+              <code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] text-slate-700">
                 designs/{ticketData?.ticket_slug || ticketId || currentProjectName || "sd-spec"}/
               </code>
             </div>
@@ -4226,29 +4252,29 @@ export function SystemDesignStudio({
 
       {/* New Project / Existing Projects Modal for System Design Studio */}
       {isProjectModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="relative w-full max-w-xl bg-background border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 animate-in fade-in duration-150">
+          <div className="relative w-full max-w-xl bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/20">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/50">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#f7931e]/15 text-[#f7931e] flex items-center justify-center font-bold">
+                <div className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-500 flex items-center justify-center">
                   {projectModalTab === "existing" ? (
                     <FolderKanban className="w-4 h-4" />
                   ) : projectModalTab === "git" ? (
-                    <Github className="w-4 h-4 text-primary" />
+                    <Github className="w-4 h-4" />
                   ) : (
                     <Boxes className="w-4 h-4" />
                   )}
                 </div>
                 <div>
-                  <h2 className="text-base font-semibold text-foreground">
+                  <h2 className="text-base font-semibold text-slate-900">
                     {projectModalTab === "existing"
                       ? "Existing Projects"
                       : projectModalTab === "git"
                         ? "New Git Project"
                         : "Create New Project"}
                   </h2>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-slate-500">
                     {projectModalTab === "existing"
                       ? "Select or delete your saved architecture projects"
                       : projectModalTab === "git"
@@ -4260,7 +4286,7 @@ export function SystemDesignStudio({
               <button
                 type="button"
                 onClick={() => setIsProjectModalOpen(false)}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4269,12 +4295,12 @@ export function SystemDesignStudio({
             {projectModalTab === "git" ? (
               <div className="p-6 space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-900 flex items-center justify-between">
                     <span className="flex items-center gap-1">
                       <span>Git Repository URL</span>
                       <span className="text-red-500 font-bold">*</span>
                     </span>
-                    <span className="text-[10px] text-muted-foreground font-normal">
+                    <span className="text-[10px] text-slate-500 font-normal">
                       GitHub repository containing system architecture
                     </span>
                   </label>
@@ -4292,9 +4318,9 @@ export function SystemDesignStudio({
                       }
                     }}
                     placeholder="https://github.com/organization/my-architecture.git"
-                    className={`w-full px-3 py-2 text-xs bg-muted/50 border rounded-lg focus:outline-none focus:ring-1 text-foreground placeholder:text-muted-foreground/60 transition-all font-mono ${projectError
-                      ? "border-red-500 focus:ring-red-500 bg-red-500/5"
-                      : "border-border focus:ring-[#f7931e] focus:border-[#f7931e]"
+                    className={`w-full px-3 py-2 text-xs bg-white border rounded-lg focus:outline-none focus:ring-1 text-slate-900 placeholder:text-slate-400 transition-all font-mono ${projectError
+                      ? "border-red-500 focus:ring-red-500 bg-red-50"
+                      : "border-slate-200 focus:ring-[#3B6FD4] focus:border-[#3B6FD4]"
                       }`}
                     autoFocus
                   />
@@ -4306,9 +4332,9 @@ export function SystemDesignStudio({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-900 flex items-center justify-between">
                     <span>Default Branch</span>
-                    <span className="text-[10px] text-muted-foreground font-normal">
+                    <span className="text-[10px] text-slate-500 font-normal">
                       Branch name
                     </span>
                   </label>
@@ -4317,13 +4343,13 @@ export function SystemDesignStudio({
                     value={gitStudioBranch}
                     onChange={(e) => setGitStudioBranch(e.target.value)}
                     placeholder="main"
-                    className="w-full px-3 py-1.5 text-xs bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#f7931e] focus:border-[#f7931e] text-foreground font-mono"
+                    className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#3B6FD4] focus:border-[#3B6FD4] text-slate-900 font-mono"
                   />
                 </div>
 
-                <div className="rounded-lg bg-muted/30 border border-border/60 p-3 text-xs space-y-1 text-muted-foreground">
-                  <div className="flex items-center gap-1.5 font-medium text-foreground">
-                    <Github className="w-3.5 h-3.5 text-primary" />
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs space-y-1 text-slate-600">
+                  <div className="flex items-center gap-1.5 font-medium text-slate-900">
+                    <Github className="w-3.5 h-3.5 text-slate-500" />
                     <span>Link Git System Architecture</span>
                   </div>
                   <p className="text-[11px]">
@@ -4331,11 +4357,11 @@ export function SystemDesignStudio({
                   </p>
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
                   <button
                     type="button"
                     onClick={() => setIsProjectModalOpen(false)}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
                   >
                     Cancel
                   </button>
@@ -4343,7 +4369,7 @@ export function SystemDesignStudio({
                     type="button"
                     onClick={handleCreateGitStudioProject}
                     disabled={isGitCloning}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all disabled:opacity-50"
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
                   >
                     {isGitCloning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Github className="w-3.5 h-3.5" />}
                     <span>{isGitCloning ? "Cloning..." : "Clone & Open Project"}</span>
@@ -4354,19 +4380,19 @@ export function SystemDesignStudio({
               <div className="p-6 max-h-[50vh] overflow-y-auto space-y-3">
                 {savedProjects.length === 0 ? (
                   <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
-                    <div className="w-12 h-12 rounded-xl bg-muted/60 text-muted-foreground flex items-center justify-center">
-                      <FolderKanban className="w-6 h-6 opacity-60" />
+                    <div className="w-12 h-12 rounded-xl border border-slate-200 bg-slate-50 text-slate-400 flex items-center justify-center">
+                      <FolderKanban className="w-6 h-6" />
                     </div>
                     <div className="space-y-1">
-                      <h4 className="text-sm font-semibold text-foreground">No saved projects yet</h4>
-                      <p className="text-xs text-muted-foreground max-w-sm">
+                      <h4 className="text-sm font-semibold text-slate-900">No saved projects yet</h4>
+                      <p className="text-xs text-slate-500 max-w-sm">
                         Create your first system design project to switch between architectures seamlessly.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => setProjectModalTab("new")}
-                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white flex items-center gap-1.5 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Create Project</span>
@@ -4381,37 +4407,37 @@ export function SystemDesignStudio({
                           key={p.id}
                           onClick={() => handleOpenStudioProject(p)}
                           className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between group ${isCurrent
-                            ? "border-[#f7931e] bg-[#f7931e]/10 shadow-xs ring-1 ring-[#f7931e]/40"
-                            : "border-border/70 bg-card/60 hover:bg-muted/40 hover:border-border"
+                            ? "border-[#3B6FD4] bg-[#EEF3FC]"
+                            : "border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300"
                             }`}
                         >
                           <div>
                             <div className="flex items-center justify-between mb-1.5">
-                              <span className="text-xs font-semibold text-foreground truncate max-w-[170px]">
+                              <span className="text-xs font-semibold text-slate-900 truncate max-w-[170px]">
                                 {p.name}
                               </span>
                               <button
                                 type="button"
                                 onClick={(e) => handleDeleteStudioProject(p.id, e)}
-                                className="w-5 h-5 rounded flex items-center justify-center text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
+                                className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
                                 title="Delete project"
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>
                             </div>
-                            <p className="text-[11px] text-muted-foreground">
+                            <p className="text-[11px] text-slate-500">
                               {p.design?.nodes?.length || 0} nodes · {p.design?.apis?.length || 0} APIs
                             </p>
-                            <p className="text-[10px] text-muted-foreground/70 font-mono mt-0.5">
+                            <p className="text-[10px] text-slate-400 font-mono mt-0.5">
                               {new Date(p.createdAt).toLocaleDateString()}
                             </p>
                           </div>
 
-                          <div className="pt-2.5 border-t border-border/40 mt-2.5 flex items-center justify-between text-[11px]">
-                            <span className="text-muted-foreground font-mono text-[10px]">
+                          <div className="pt-2.5 border-t border-slate-200/70 mt-2.5 flex items-center justify-between text-[11px]">
+                            <span className="text-slate-500 font-mono text-[10px]">
                               {isCurrent ? "Active Project" : "Click to load"}
                             </span>
-                            <span className={`font-semibold text-xs flex items-center gap-1 ${isCurrent ? "text-emerald-500" : "text-[#f7931e]"
+                            <span className={`font-semibold text-xs flex items-center gap-1 ${isCurrent ? "text-emerald-600" : "text-[#3B6FD4]"
                               }`}>
                               {isCurrent ? (
                                 <>
@@ -4435,12 +4461,12 @@ export function SystemDesignStudio({
             ) : (
               <div className="p-6 space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-900 flex items-center justify-between">
                     <span className="flex items-center gap-1">
                       <span>Project Name</span>
                       <span className="text-red-500 font-bold">*</span>
                     </span>
-                    <span className="text-[10px] text-muted-foreground font-normal">
+                    <span className="text-[10px] text-slate-500 font-normal">
                       Name of the system design architecture
                     </span>
                   </label>
@@ -4458,9 +4484,9 @@ export function SystemDesignStudio({
                       }
                     }}
                     placeholder="e.g. ecommerce_order_platform, ride_sharing_system..."
-                    className={`w-full px-3 py-2 text-xs bg-muted/50 border rounded-lg focus:outline-none focus:ring-1 text-foreground placeholder:text-muted-foreground/60 transition-all ${projectError
-                      ? "border-red-500 focus:ring-red-500 bg-red-500/5"
-                      : "border-border focus:ring-[#f7931e] focus:border-[#f7931e]"
+                    className={`w-full px-3 py-2 text-xs bg-white border rounded-lg focus:outline-none focus:ring-1 text-slate-900 placeholder:text-slate-400 transition-all ${projectError
+                      ? "border-red-500 focus:ring-red-500 bg-red-50"
+                      : "border-slate-200 focus:ring-[#3B6FD4] focus:border-[#3B6FD4]"
                       }`}
                     autoFocus
                   />
@@ -4471,20 +4497,19 @@ export function SystemDesignStudio({
                   )}
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
                   <button
                     type="button"
                     onClick={() => setIsProjectModalOpen(false)}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={handleCreateNewStudioProject}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white flex items-center gap-1.5 cursor-pointer transition-all"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
                     <span>Create Project</span>
                   </button>
                 </div>

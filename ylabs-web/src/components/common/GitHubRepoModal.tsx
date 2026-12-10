@@ -227,22 +227,22 @@ export function GitHubRepoModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-      <div className="relative w-full max-w-lg bg-background border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/20">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 animate-in fade-in duration-150">
+      <div className="relative w-full max-w-lg bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/50">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-500 flex items-center justify-center">
               <Github className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-foreground">{title}</h2>
-              <p className="text-xs text-muted-foreground">{subtitle}</p>
+              <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+              <p className="text-xs text-slate-500">{subtitle}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -250,12 +250,12 @@ export function GitHubRepoModal({
 
         {!user ? (
           <div className="p-6 text-center space-y-3">
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-slate-500">
               Sign in to your Yuvro account to create GitHub repositories and save your progress to GitHub.
             </p>
             <a
               href={`/auth?tab=signin&redirect=${encodeURIComponent(redirectPath)}`}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#f7931e] text-white hover:bg-[#e5820f]"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#3B6FD4] text-white hover:bg-[#2E5BC0]"
             >
               Sign In to Continue
             </a>
@@ -263,26 +263,26 @@ export function GitHubRepoModal({
         ) : (
           <div className="p-6 space-y-4">
             {needsGithubConnect ? (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 flex items-center justify-between gap-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-3">
                 <div className="text-xs space-y-0.5">
-                  <p className="font-semibold text-foreground">GitHub account not connected</p>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="font-semibold text-slate-900">GitHub account not connected</p>
+                  <p className="text-[11px] text-slate-500">
                     Connect GitHub once to create repositories and push commits directly.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleConnectGithub}
-                  className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white inline-flex items-center gap-1.5 cursor-pointer"
+                  className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Github className="w-3.5 h-3.5" />
                   Connect GitHub
                 </button>
               </div>
             ) : (
-              <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs">
-                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-medium">
-                  <CheckCircle2 className="h-4 w-4" />
+              <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                <div className="flex items-center gap-2 text-slate-700 font-medium">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                   <span>Connected as @{user?.github_username || (user as any)?.username}</span>
                 </div>
                 {repoUrl && (
@@ -290,7 +290,7 @@ export function GitHubRepoModal({
                     href={repoUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground hover:text-foreground underline"
+                    className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 hover:text-slate-900 underline"
                   >
                     <span className="truncate max-w-[160px]">{repoName || "repo"}</span>
                     <ExternalLink className="h-3 w-3" />
@@ -299,7 +299,7 @@ export function GitHubRepoModal({
               </div>
             )}
 
-            <div className="flex items-center gap-1.5 border-b border-border pb-2">
+            <div className="flex items-center gap-1.5 border-b border-slate-200 pb-2">
               {repoUrl && (
                 <button
                   type="button"
@@ -307,10 +307,10 @@ export function GitHubRepoModal({
                     setTab("commit");
                     setError("");
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                  className={`px-3 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
                     tab === "commit"
-                      ? "bg-[#f7931e] text-white font-semibold"
-                      : "bg-muted/40 text-muted-foreground hover:text-foreground"
+                      ? "bg-[#3B6FD4] text-white font-semibold"
+                      : "bg-slate-100/70 text-slate-600 hover:text-slate-900 font-medium"
                   }`}
                 >
                   Commit & Push
@@ -322,10 +322,10 @@ export function GitHubRepoModal({
                   setTab("create");
                   setError("");
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                className={`px-3 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
                   tab === "create"
-                    ? "bg-[#f7931e] text-white font-semibold"
-                    : "bg-muted/40 text-muted-foreground hover:text-foreground"
+                    ? "bg-[#3B6FD4] text-white font-semibold"
+                    : "bg-slate-100/70 text-slate-600 hover:text-slate-900 font-medium"
                 }`}
               >
                 Create New Repo
@@ -336,10 +336,10 @@ export function GitHubRepoModal({
                   setTab("link");
                   setError("");
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                className={`px-3 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
                   tab === "link"
-                    ? "bg-[#f7931e] text-white font-semibold"
-                    : "bg-muted/40 text-muted-foreground hover:text-foreground"
+                    ? "bg-[#3B6FD4] text-white font-semibold"
+                    : "bg-slate-100/70 text-slate-600 hover:text-slate-900 font-medium"
                 }`}
               >
                 Link Existing Repo
@@ -347,7 +347,7 @@ export function GitHubRepoModal({
             </div>
 
             {error && (
-              <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600">
                 {error}
               </div>
             )}
@@ -355,7 +355,7 @@ export function GitHubRepoModal({
             {tab === "commit" ? (
               <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Commit Message</label>
+                  <label className="text-xs font-semibold text-slate-900">Commit Message</label>
                   <input
                     type="text"
                     value={commitMsgInput}
@@ -367,15 +367,15 @@ export function GitHubRepoModal({
                       }
                     }}
                     placeholder="feat: update progress"
-                    className="w-full px-3 py-2 text-xs bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#f7931e]"
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#3B6FD4] focus:border-[#3B6FD4]"
                   />
                 </div>
                 {extraInfo}
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
                   <button
                     type="button"
                     onClick={() => onOpenChange(false)}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-border hover:bg-accent cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 hover:bg-slate-50 cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -383,7 +383,7 @@ export function GitHubRepoModal({
                     type="button"
                     disabled={loading}
                     onClick={handlePush}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     {loading ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -397,13 +397,13 @@ export function GitHubRepoModal({
             ) : tab === "create" ? (
               <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">New Repository Name</label>
+                  <label className="text-xs font-semibold text-slate-900">New Repository Name</label>
                   <input
                     type="text"
                     value={repoNameInput}
                     onChange={(e) => setRepoNameInput(e.target.value)}
                     placeholder="my-project-repo"
-                    className="w-full px-3 py-2 text-xs font-mono bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#f7931e]"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#3B6FD4] focus:border-[#3B6FD4]"
                   />
                 </div>
                 <div className="flex items-center gap-2">
@@ -412,8 +412,8 @@ export function GitHubRepoModal({
                     onClick={() => setRepoIsPrivate(true)}
                     className={`flex-1 px-3 py-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       repoIsPrivate
-                        ? "border-[#f7931e] bg-[#f7931e]/10 text-[#f7931e]"
-                        : "border-border text-muted-foreground hover:text-foreground"
+                        ? "border-[#3B6FD4] bg-[#EEF3FC] text-[#3B6FD4]"
+                        : "border-slate-200 text-slate-500 hover:text-slate-900"
                     }`}
                   >
                     <Lock className="w-3.5 h-3.5" /> Private
@@ -423,30 +423,30 @@ export function GitHubRepoModal({
                     onClick={() => setRepoIsPrivate(false)}
                     className={`flex-1 px-3 py-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       !repoIsPrivate
-                        ? "border-[#f7931e] bg-[#f7931e]/10 text-[#f7931e]"
-                        : "border-border text-muted-foreground hover:text-foreground"
+                        ? "border-[#3B6FD4] bg-[#EEF3FC] text-[#3B6FD4]"
+                        : "border-slate-200 text-slate-500 hover:text-slate-900"
                     }`}
                   >
                     <Globe className="w-3.5 h-3.5" /> Public
                   </button>
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Initial Commit Message</label>
+                  <label className="text-xs font-semibold text-slate-900">Initial Commit Message</label>
                   <input
                     type="text"
                     value={commitMsgInput}
                     onChange={(e) => setCommitMsgInput(e.target.value)}
                     placeholder="Initial commit"
-                    className="w-full px-3 py-2 text-xs bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#f7931e]"
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#3B6FD4] focus:border-[#3B6FD4]"
                   />
                 </div>
                 {extraInfo}
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
                   <button
                     type="button"
                     disabled={loading}
                     onClick={() => handleCreateRepo(false)}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-border hover:bg-accent cursor-pointer disabled:opacity-50"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
                   >
                     Create Only
                   </button>
@@ -454,7 +454,7 @@ export function GitHubRepoModal({
                     type="button"
                     disabled={loading}
                     onClick={() => handleCreateRepo(true)}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     {loading ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -468,7 +468,7 @@ export function GitHubRepoModal({
             ) : (
               <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">
+                  <label className="text-xs font-semibold text-slate-900">
                     Existing GitHub Repository
                   </label>
                   <input
@@ -476,14 +476,14 @@ export function GitHubRepoModal({
                     value={linkRepoInput}
                     onChange={(e) => setLinkRepoInput(e.target.value)}
                     placeholder="owner/repo or https://github.com/owner/repo"
-                    className="w-full px-3 py-2 text-xs font-mono bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#f7931e]"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#3B6FD4] focus:border-[#3B6FD4]"
                   />
                 </div>
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
                   <button
                     type="button"
                     onClick={() => onOpenChange(false)}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-border hover:bg-accent cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 hover:bg-slate-50 cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -491,7 +491,7 @@ export function GitHubRepoModal({
                     type="button"
                     disabled={loading}
                     onClick={handleLinkRepo}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     {loading ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />

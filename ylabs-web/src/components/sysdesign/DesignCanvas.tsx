@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Trash2, ZoomIn, ZoomOut, Maximize, Search, FileCode2, Copy, Check, Sparkles } from "lucide-react";
+import { Trash2, ZoomIn, ZoomOut, Maximize, Search, FileCode2, Copy, Check, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SD_PALETTE, type SDItem } from "@/lib/sdComponents";
 import {
@@ -156,7 +156,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
         <svg className="pointer-events-none absolute left-0 top-0 overflow-visible text-muted-foreground" width="1" height="1">
           <defs>
             <marker id="sd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" /></marker>
-            <marker id="sd-arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f7931e" /></marker>
+            <marker id="sd-arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3B6FD4" /></marker>
           </defs>
           {edges.map(e => {
             const a = byId.get(e.from), b = byId.get(e.to);
@@ -173,7 +173,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                   onPointerDown={ev => { ev.stopPropagation(); setSel?.({ type: "edge", id: e.id }); }}
                   onDoubleClick={ev => { ev.stopPropagation(); setEditingEdgeId(e.id); }}
                 />
-                <path d={d} fill="none" stroke={on ? "#f7931e" : "currentColor"} strokeWidth={on ? 2.2 : 1.5} strokeDasharray="6 4" markerEnd={`url(#${on ? "sd-arrow-sel" : "sd-arrow"})`} className="sd-flow" />
+                <path d={d} fill="none" stroke={on ? "#3B6FD4" : "currentColor"} strokeWidth={on ? 2.2 : 1.5} strokeDasharray="6 4" markerEnd={`url(#${on ? "sd-arrow-sel" : "sd-arrow"})`} className="sd-flow" />
                 {editingEdgeId === e.id ? (
                   <foreignObject x={midX - 60} y={midY - 14} width={120} height={28} className="overflow-visible pointer-events-auto">
                     <input
@@ -188,7 +188,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                       onKeyDown={ev => {
                         if (ev.key === "Enter" || ev.key === "Escape") setEditingEdgeId(null);
                       }}
-                      className="w-full text-center text-[11px] font-medium bg-background border border-[#f7931e] rounded px-1 py-0.5 shadow-sm outline-none text-foreground"
+                      className="w-full text-center text-[11px] font-medium bg-background border border-[#3B6FD4] rounded px-1 py-0.5 shadow-sm outline-none text-foreground"
                     />
                   </foreignObject>
                 ) : (
@@ -196,18 +196,18 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                     x={midX}
                     y={midY - 6}
                     textAnchor="middle"
-                    className="fill-foreground text-[11px] cursor-pointer pointer-events-auto hover:fill-[#f7931e]"
+                    className="fill-foreground text-[11px] cursor-pointer pointer-events-auto hover:fill-[#3B6FD4]"
                     style={{ paintOrder: "stroke", stroke: "var(--background)", strokeWidth: 4 }}
                     onClick={ev => { ev.stopPropagation(); setSel?.({ type: "edge", id: e.id }); }}
                     onDoubleClick={ev => { ev.stopPropagation(); setEditingEdgeId(e.id); }}
                   >
-                    {e.label || (on ? "✎ click to label" : "")}
+                    {e.label || (on ? "click to label" : "")}
                   </text>
                 )}
               </g>
             );
           })}
-          {link && byId.get(link.from) && (() => { const a = byId.get(link.from)!; return <path d={`M${a.x + W},${a.y + H / 2} L${link.x},${link.y}`} stroke="#f7931e" strokeWidth={1.5} strokeDasharray="4 3" fill="none" />; })()}
+          {link && byId.get(link.from) && (() => { const a = byId.get(link.from)!; return <path d={`M${a.x + W},${a.y + H / 2} L${link.x},${link.y}`} stroke="#3B6FD4" strokeWidth={1.5} strokeDasharray="4 3" fill="none" />; })()}
         </svg>
 
         {nodes.map(n => {
@@ -217,7 +217,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
 
           return (
             <div key={n.id} data-node-id={n.id} onPointerDown={e => onNodeDown(e, n)}
-              className={`group absolute flex items-center gap-2 rounded-lg border bg-card px-2.5 text-xs shadow-sm ${readOnly ? "" : "cursor-move"} ${on ? "border-[#f7931e] ring-2 ring-[#f7931e]/30" : "hover:border-[#f7931e]/60"}`}
+              className={`group absolute flex items-center gap-2 rounded-lg border bg-card px-2.5 text-xs shadow-sm ${readOnly ? "" : "cursor-move"} ${on ? "border-[#3B6FD4] ring-2 ring-[#3B6FD4]/25" : "hover:border-[#3B6FD4]/60"}`}
               style={{ left: n.x, top: n.y, width: W, height: H }}>
               {/* Inline Icon Edit */}
               {isEditingIcon ? (
@@ -232,7 +232,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                   onKeyDown={e => {
                     if (e.key === "Enter" || e.key === "Escape") setEditingIconNodeId(null);
                   }}
-                  className="w-7 h-7 text-center rounded-md border border-[#f7931e] bg-background text-sm outline-none shrink-0"
+                  className="w-7 h-7 text-center rounded-md border border-[#3B6FD4] bg-background text-sm outline-none shrink-0"
                 />
               ) : (
                 <span
@@ -241,7 +241,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                     e.stopPropagation();
                     if (!readOnly) setEditingIconNodeId(n.id);
                   }}
-                  className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-muted text-base select-none grayscale opacity-80 cursor-pointer hover:border hover:border-[#f7931e]"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-muted text-base select-none grayscale opacity-80 cursor-pointer hover:border hover:border-[#3B6FD4]"
                   style={{ filter: "grayscale(100%)" }}
                 >
                   {n.icon}
@@ -262,7 +262,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                     onKeyDown={e => {
                       if (e.key === "Enter" || e.key === "Escape") setEditingNodeId(null);
                     }}
-                    className="w-full bg-background border border-[#f7931e] rounded px-1 py-0.5 text-xs outline-none font-medium leading-tight text-foreground"
+                    className="w-full bg-background border border-[#3B6FD4] rounded px-1 py-0.5 text-xs outline-none font-medium leading-tight text-foreground"
                   />
                 ) : (
                   <span
@@ -271,7 +271,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                       e.stopPropagation();
                       if (!readOnly) setEditingNodeId(n.id);
                     }}
-                    className="block truncate font-medium leading-tight cursor-text hover:text-[#f7931e]"
+                    className="block truncate font-medium leading-tight cursor-text hover:text-[#3B6FD4]"
                   >
                     {n.label}
                   </span>
@@ -281,7 +281,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
 
               {!readOnly && (
                 <span onPointerDown={e => onPortDown(e, n)} title="Drag to connect"
-                  className="absolute -right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-card bg-[#f7931e] opacity-60 group-hover:opacity-100" />
+                  className="absolute -right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-card bg-[#3B6FD4] opacity-70 group-hover:opacity-100" />
               )}
             </div>
           );
@@ -344,10 +344,10 @@ export function HldPalette({ onAddItem, onOpenExamples, className }: {
             <button
               type="button"
               onClick={onOpenExamples}
-              className="p-1.5 rounded-md border border-border/70 hover:bg-[#EEF3FC] text-muted-foreground hover:text-[#4F6CC4] transition-colors shrink-0 cursor-pointer"
+              className="p-1.5 rounded-md border border-slate-200 hover:bg-[#EEF3FC] text-slate-500 hover:text-[#3B6FD4] transition-colors shrink-0 cursor-pointer"
               title="View Examples"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#5E7DD5]" />
+              <BookOpen className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
@@ -366,7 +366,7 @@ export function HldPalette({ onAddItem, onOpenExamples, className }: {
                   {gr.items.map(it => (
                     <div key={it.kind} draggable onClick={() => onAddItem(it)}
                       onDragStart={e => { e.dataTransfer.setData("application/sds", JSON.stringify(it)); e.dataTransfer.effectAllowed = "copy"; }}
-                      className="flex cursor-grab items-center gap-2 rounded-md border bg-card px-2 py-1 text-[11px] hover:border-[#5E7DD5] active:cursor-grabbing">
+                      className="flex cursor-grab items-center gap-2 rounded-md border bg-card px-2 py-1 text-[11px] hover:border-[#3B6FD4] active:cursor-grabbing">
                       <span className="inline-block w-4 text-center select-none grayscale opacity-75" style={{ filter: "grayscale(100%)" }}>{it.icon}</span><span className="truncate">{it.label}</span>
                       {it.tag && <span className="ml-auto text-[9px] text-muted-foreground">{it.tag}</span>}
                     </div>
@@ -436,10 +436,10 @@ export function HldEditor({ nodes, edges, setNodes, setEdges, bottomSlot, sel, s
 
       {/* View JSON Dialog */}
       <Dialog open={showJsonDialog} onOpenChange={setShowJsonDialog}>
-        <DialogContent className="max-w-xl max-h-[80vh] flex flex-col p-4 bg-background text-foreground border">
-          <DialogHeader className="flex flex-row items-center justify-between pb-2 border-b">
+        <DialogContent className="max-w-xl max-h-[80vh] flex flex-col p-4 bg-white text-slate-900 border border-slate-200 shadow-sm">
+          <DialogHeader className="flex flex-row items-center justify-between pb-2 border-b border-slate-200">
             <DialogTitle className="text-sm font-semibold flex items-center gap-1.5">
-              <FileCode2 className="h-4 w-4 text-[#f7931e]" />
+              <FileCode2 className="h-4 w-4 text-slate-500" />
               HLD Architecture JSON
             </DialogTitle>
             <Button

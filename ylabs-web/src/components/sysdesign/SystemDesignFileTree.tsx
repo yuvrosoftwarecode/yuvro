@@ -190,7 +190,7 @@ function TreeFolderNode({
   FileTreeProps,
   "paths" | "rootLabel"
 >) {
-  const iconAccent = accent === "blue" ? "text-[#5E7DD5]" : "text-[#f7931e]";
+  const iconAccent = accent === "blue" ? "text-slate-400" : "text-[#f7931e]";
   const key = node.path || "__root__";
   const open = isFolderOpen(key);
   const pad = { paddingLeft: depth * 10 + 4 };
@@ -451,7 +451,6 @@ function TreeFileNode({
   onCopyFilePath?: (path: string) => void;
   accent?: "orange" | "blue";
 }) {
-  const iconAccent = accent === "blue" ? "text-[#5E7DD5]" : "text-[#f7931e]";
   const pad = { paddingLeft: depth * 10 + 4 };
   const isRenaming = inlineAction?.type === "rename-file" && inlineAction.path === node.path;
 
@@ -459,7 +458,7 @@ function TreeFileNode({
     return (
       <InlineInput
         initialValue={node.name}
-        icon={<FileCode2 className={`h-3 w-3 shrink-0 ${iconAccent}`} />}
+        icon={<FileCode2 className={`h-3 w-3 shrink-0 ${accent === "blue" ? "text-slate-400" : "text-[#f7931e]"}`} />}
         paddingLeft={depth * 10 + 4}
         onCommit={(nextName) => {
           const trimmed = nextName.trim();
@@ -496,15 +495,19 @@ function TreeFileNode({
           className={`flex w-full items-center gap-1.5 rounded py-0.5 pr-1 text-left cursor-pointer transition-colors ${
             active
               ? accent === "blue"
-                ? "bg-[#EEF3FC] text-[#4F6CC4] font-medium"
+                ? "bg-[#EEF3FC] text-[#3B6FD4] font-medium"
                 : "bg-[#f7931e]/15 text-[#f7931e] font-medium"
-              : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+              : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"
           }`}
         >
           <span className="w-3" />
           <FileCode2
             className={`h-3 w-3 shrink-0 ${
-              isJson
+              accent === "blue"
+                ? active
+                  ? "text-[#3B6FD4]"
+                  : "text-slate-400"
+                : isJson
                 ? "text-amber-500"
                 : isMmd
                 ? "text-blue-500"
@@ -522,7 +525,7 @@ function TreeFileNode({
             }`}
           />
           <span className="flex-1 truncate">{node.name}</span>
-          {modified && <span className={`h-1.5 w-1.5 rounded-full ${accent === "blue" ? "bg-[#5E7DD5]" : "bg-[#f7931e]"}`} />}
+          {modified && <span className={`h-1.5 w-1.5 rounded-full ${accent === "blue" ? "bg-[#3B6FD4]" : "bg-[#f7931e]"}`} />}
         </button>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-48">

@@ -415,16 +415,43 @@ function usePlan(
 
 type PlanController = ReturnType<typeof usePlan>;
 
+function startDragResize(
+  axis: "x" | "y",
+  initialValue: number,
+  min: number,
+  max: number,
+  invert: boolean,
+  onChange: (next: number) => void
+) {
+  return (e: { preventDefault: () => void; clientX: number; clientY: number }) => {
+    e.preventDefault();
+    const startPos = axis === "x" ? e.clientX : e.clientY;
+    const onMove = (ev: PointerEvent) => {
+      const curPos = axis === "x" ? ev.clientX : ev.clientY;
+      const delta = (curPos - startPos) * (invert ? -1 : 1);
+      onChange(Math.max(min, Math.min(max, Math.round(initialValue + delta))));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+    };
+    document.body.style.cursor = axis === "x" ? "col-resize" : "row-resize";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+}
+
 // ===== ui =====
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "tint";
 type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-[#5E7DD5] text-white font-semibold hover:bg-[#4F6CC4] border border-transparent",
-  secondary: "bg-white text-slate-700 border border-slate-200 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]",
-  ghost: "bg-transparent text-slate-600 border border-transparent hover:bg-[#EEF3FC] hover:text-[#4F6CC4]",
+  primary: "bg-[#3B6FD4] text-white font-semibold hover:bg-[#2E5BC0] border border-transparent",
+  secondary: "bg-white text-slate-700 border border-slate-200 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]",
+  ghost: "bg-transparent text-slate-600 border border-transparent hover:bg-[#EEF3FC] hover:text-[#3B6FD4]",
   danger: "bg-white text-red-700 border border-slate-200 hover:bg-red-50",
-  tint: "bg-[#EEF3FC] text-[#4F6CC4] font-semibold border border-[#BFD0F2] hover:bg-[#E3EBFA]",
+  tint: "bg-[#EEF3FC] text-[#3B6FD4] font-semibold border border-[#C8D8F8] hover:bg-[#E0EAFC]",
 };
 const sizes: Record<Size, string> = {
   sm: "h-7 px-2.5 text-xs rounded-md",
@@ -443,11 +470,10 @@ function Button({
       type="button"
       className={cx(
         "inline-flex items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-colors",
-        "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#5E7DD5]",
+        "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3B6FD4]",
         "disabled:cursor-not-allowed disabled:opacity-50",
         variants[variant],
         sizes[size],
-        // primary text never smaller than 13px for contrast on #5E7DD5
         variant === "primary" && size === "sm" && "text-[13px]",
         className
       )}
@@ -463,8 +489,8 @@ function IconButton({ label, children, className, ...rest }: ButtonHTMLAttribute
       aria-label={label}
       title={label}
       className={cx(
-        "inline-flex h-[30px] w-[30px] items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-[#EEF3FC] hover:text-[#4F6CC4]",
-        "focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5E7DD5]",
+        "inline-flex h-[30px] w-[30px] items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4]",
+        "focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3B6FD4]",
         className
       )}
       {...rest}
@@ -475,12 +501,12 @@ function IconButton({ label, children, className, ...rest }: ButtonHTMLAttribute
 }
 
 function Badge({ children }: { children: ReactNode }) {
-  return <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-[#2A4F9A] bg-[#E3EBFA]">{children}</span>;
+  return <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-[#2E5BC0] bg-[#EEF3FC]">{children}</span>;
 }
 
 const pillStyles: Record<StepStatus, string> = {
   "not-started": "bg-slate-100 text-slate-600",
-  "in-progress": "bg-[#EEF3FC] text-[#4F6CC4]",
+  "in-progress": "bg-[#EEF3FC] text-[#3B6FD4]",
   "needs-fix": "bg-amber-100 text-amber-800",
   done: "bg-green-100 text-green-800",
 };
@@ -498,7 +524,7 @@ function StatusDot({ status }: { status: StepStatus }) {
   return (
     <span
       aria-label={statusLabel[status]}
-      className={cx("h-4 w-4 shrink-0 rounded-full border-2", status === "needs-fix" ? "border-amber-600" : status === "in-progress" ? "border-[#5E7DD5]" : "border-slate-300")}
+      className={cx("h-4 w-4 shrink-0 rounded-full border-2", status === "needs-fix" ? "border-amber-600" : status === "in-progress" ? "border-[#3B6FD4]" : "border-slate-300")}
     />
   );
 }
@@ -533,7 +559,7 @@ function Segmented<T extends string>({
             className={cx(
               "flex-1 whitespace-nowrap rounded-[7px] transition-colors",
               size === "sm" ? "h-7 px-3 text-xs" : "h-[30px] px-3 text-[13px]",
-              active ? "bg-white font-semibold text-[#4F6CC4] shadow-sm" : "text-slate-600 hover:text-[#4F6CC4]"
+              active ? "bg-white font-semibold text-[#3B6FD4] shadow-sm" : "text-slate-600 hover:text-[#3B6FD4]"
             )}
           >
             {o.label}
@@ -649,22 +675,6 @@ export interface StudioHeaderProps {
 
 function StudioHeader(p: StudioHeaderProps) {
   const Divider = () => <span className="mx-0.5 h-[22px] w-px bg-slate-200" />;
-  const layoutBtn = (mode: LayoutMode, label: string, icon: ReactNode) => (
-    <button
-      key={mode}
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={p.layout === mode}
-      onClick={() => p.onLayoutChange(mode)}
-      className={cx(
-        "flex h-7 w-7 items-center justify-center rounded-md transition-colors",
-        p.layout === mode ? "bg-[#EEF3FC] text-[#4F6CC4]" : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
-      )}
-    >
-      {icon}
-    </button>
-  );
 
   const showExit = p.showExit ?? true;
   const showFileMenu = p.showFileMenu ?? true;
@@ -672,7 +682,6 @@ function StudioHeader(p: StudioHeaderProps) {
   const showCommit = p.showCommit ?? true;
   const showRun = p.showRun ?? true;
   const showSubmit = p.showSubmit ?? true;
-  const showLayoutControls = p.showLayoutControls ?? true;
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3">
@@ -680,7 +689,7 @@ function StudioHeader(p: StudioHeaderProps) {
       {showFileMenu && (p.fileMenuSlot ?? <Button variant="ghost" onClick={p.onFileMenu}>File ▾</Button>)}
       {p.headerBadgesSlot}
       {(showExit || showFileMenu || p.headerBadgesSlot) && <Divider />}
-      <nav aria-label="Design views" className="flex gap-0.5 rounded-[10px] bg-slate-100 p-[3px]">
+      <nav aria-label="Design views" className="flex items-center gap-5 px-1 text-sm">
         {tabs.map((t) => {
           const active = t.value === p.activeTab;
           return (
@@ -690,8 +699,10 @@ function StudioHeader(p: StudioHeaderProps) {
               aria-current={active ? "page" : undefined}
               onClick={() => p.onTabChange(t.value)}
               className={cx(
-                "h-[30px] whitespace-nowrap rounded-[7px] px-3 text-[13px] transition-colors",
-                active ? "bg-white font-semibold text-[#4F6CC4] shadow-sm" : "font-medium text-slate-600 hover:text-[#4F6CC4]"
+                "relative py-1.5 whitespace-nowrap transition-colors cursor-pointer after:absolute after:left-0 after:right-0 after:-bottom-0.5 after:h-[2px] after:rounded-full after:transition-opacity",
+                active
+                  ? "font-medium text-slate-900 after:bg-[#3B6FD4] after:opacity-100"
+                  : "font-normal text-slate-500 hover:text-slate-900 after:bg-[#3B6FD4] after:opacity-0"
               )}
             >
               {t.label}
@@ -705,7 +716,7 @@ function StudioHeader(p: StudioHeaderProps) {
           <button
             type="button"
             onClick={p.onScoreClick}
-            className="flex h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+            className="flex h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
           >
             Score <b className="text-slate-900">{p.score}%</b>
           </button>
@@ -728,22 +739,13 @@ function StudioHeader(p: StudioHeaderProps) {
           <Button variant="primary" onClick={p.onSubmit} disabled={p.submitting} className="px-4">{p.submitting ? "Submitting…" : "Submit"}</Button>
         )}
         {p.headerExtraRightSlot}
-        {showLayoutControls && (
-          <>
-            <Divider />
-            <div role="group" aria-label="Layout" className="flex rounded-lg border border-slate-200 p-0.5">
-              {layoutBtn("canvas", "Canvas only", <Icon.LayoutOne />)}
-              {layoutBtn("canvas-mentor", "Canvas and mentor", <Icon.LayoutTwo />)}
-              {layoutBtn("three", "Three panes", <Icon.LayoutThree />)}
-            </div>
-          </>
-        )}
+        <Divider />
         <button
           type="button"
           aria-label="Full screen"
           title="Full screen"
           onClick={p.onFullscreen}
-          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
         >
           <Icon.Fullscreen />
         </button>
@@ -790,6 +792,7 @@ interface AIMentorProps {
   onByokToggle: () => void; // open your key settings when turning on
   tagFiles?: string[];
   busy?: boolean;
+  width?: number;
 }
 
 const modes: { value: MentorMode; label: string }[] = [
@@ -883,7 +886,7 @@ function AIMentor(p: AIMentorProps) {
   const stepCount = version ? allSteps(version.sections).length : 0;
 
   return (
-    <aside aria-label="AI Mentor" className="flex w-[372px] shrink-0 flex-col border-l border-slate-200 bg-white">
+    <aside aria-label="AI Mentor" style={{ width: p.width ?? 372 }} className="flex shrink-0 flex-col border-l border-slate-200 bg-white">
       {/* Header */}
       <div className="flex flex-col gap-3 border-b border-slate-100 px-3.5 pb-3 pt-3.5">
         <div className="flex items-start gap-1.5">
@@ -990,9 +993,9 @@ function AIMentor(p: AIMentorProps) {
             Using this plan · open ›
           </button>
         )}
-        <div className="relative flex flex-col gap-2 rounded-[10px] border border-slate-300 px-3 py-2.5 focus-within:border-[#5E7DD5] focus-within:ring-[3px] focus-within:ring-[#5E7DD5]/20">
+        <div className="relative flex flex-col gap-2 rounded-[10px] border border-slate-300 px-3 py-2.5 focus-within:border-[#3B6FD4] focus-within:ring-[3px] focus-within:ring-[#3B6FD4]/15">
           {tagMenuOpen && (
-            <div className="absolute bottom-full left-0 right-0 mb-1.5 z-20 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+            <div className="absolute bottom-full left-0 right-0 mb-1.5 z-20 rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
               {availableTags.map((fileTag) => (
                 <button
                   key={fileTag}
@@ -1001,7 +1004,7 @@ function AIMentor(p: AIMentorProps) {
                     setText((prev) => `${prev.replace(/@$/, "")}@${fileTag} `);
                     setTagMenuOpen(false);
                   }}
-                  className="w-full rounded-md px-2.5 py-1.5 text-left font-mono text-xs text-slate-700 hover:bg-[#EEF3FC] hover:text-[#4F6CC4]"
+                  className="w-full rounded-md px-2.5 py-1.5 text-left font-mono text-xs text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
                 >
                   @{fileTag}
                 </button>
@@ -1033,13 +1036,13 @@ function AIMentor(p: AIMentorProps) {
           />
           <div className="relative flex items-center gap-1">
             <IconButton label="Tag a view or file" onClick={() => setTagMenuOpen((o) => !o)}><span className="text-sm">@</span></IconButton>
-            <IconButton label="Voice input" className={listening ? "bg-[#EEF3FC] text-[#4F6CC4]" : ""} onClick={handleVoice}><Icon.Mic /></IconButton>
+            <IconButton label="Voice input" className={listening ? "bg-[#EEF3FC] text-[#3B6FD4]" : ""} onClick={handleVoice}><Icon.Mic /></IconButton>
 
             <Button size="sm" className="ml-1 max-w-[140px] truncate" aria-haspopup="listbox" aria-expanded={modelOpen} onClick={() => setModelOpen((o) => !o)}>
               {p.model} ▾
             </Button>
             {modelOpen && (
-              <ul role="listbox" aria-label="Model" className="absolute bottom-9 left-16 z-20 max-h-56 w-52 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+              <ul role="listbox" aria-label="Model" className="absolute bottom-9 left-16 z-20 max-h-56 w-52 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
                 {p.models.map((m) => (
                   <li key={m}>
                     <button
@@ -1050,7 +1053,7 @@ function AIMentor(p: AIMentorProps) {
                         p.onModelChange(m);
                         setModelOpen(false);
                       }}
-                      className={`w-full rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-[#EEF3FC] hover:text-[#4F6CC4] ${m === p.model ? "font-semibold text-[#4F6CC4]" : "text-slate-700"}`}
+                      className={`w-full rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-[#EEF3FC] hover:text-[#3B6FD4] ${m === p.model ? "font-semibold text-[#3B6FD4]" : "text-slate-700"}`}
                     >
                       {m}
                     </button>
@@ -1064,9 +1067,9 @@ function AIMentor(p: AIMentorProps) {
               aria-pressed={p.byokOn}
               onClick={p.onByokToggle}
               title="Bring your own API key (Claude, OpenAI, Gemini…). Uses your key instead of AI credits."
-              className={p.byokOn ? "border-[#BFD0F2] bg-[#EEF3FC] text-[#4F6CC4]" : ""}
+              className={p.byokOn ? "border-[#C8D8F8] bg-[#EEF3FC] text-[#3B6FD4]" : ""}
             >
-              BYOK <span className={p.byokOn ? "text-[#4F6CC4]" : "text-slate-500"}>· {p.byokOn ? "On" : "Off"}</span>
+              BYOK <span className={p.byokOn ? "text-[#3B6FD4]" : "text-slate-500"}>· {p.byokOn ? "On" : "Off"}</span>
             </Button>
 
             <button
@@ -1074,7 +1077,7 @@ function AIMentor(p: AIMentorProps) {
               aria-label="Send"
               disabled={p.busy || !text.trim()}
               onClick={send}
-              className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg bg-[#5E7DD5] text-[15px] text-white hover:bg-[#4F6CC4] disabled:opacity-50"
+              className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg bg-[#3B6FD4] text-[15px] text-white hover:bg-[#2E5BC0] disabled:opacity-50"
             >
               →
             </button>
@@ -1098,13 +1101,29 @@ interface PlanPanelProps {
   onOpenDocument: () => void;
   onViewSession?: (session: AISession, step: PlanStep) => void;
   solution: ReactNode; // your existing "User Solution" editor
+  height?: number;
+  onResizeHeight?: (next: number) => void;
 }
 
 function PlanPanel(p: PlanPanelProps) {
   const plan = p.ctrl.plan;
+  const panelHeight = p.height ?? 286;
 
   return (
-    <section aria-label="AI Mentor Plan" className={`flex shrink-0 flex-col border-t border-slate-200 bg-white ${p.collapsed ? "h-11" : "h-[286px]"}`}>
+    <section
+      aria-label="AI Mentor Plan"
+      style={p.collapsed ? undefined : { height: panelHeight }}
+      className={cx("relative flex shrink-0 flex-col border-t border-slate-200 bg-white", p.collapsed && "h-11")}
+    >
+      {!p.collapsed && p.onResizeHeight && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          onPointerDown={startDragResize("y", panelHeight, 140, 480, true, p.onResizeHeight)}
+          className="absolute inset-x-0 top-0 z-20 h-1.5 -translate-y-1/2 cursor-row-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
+          title="Drag to resize bottom panel"
+        />
+      )}
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-slate-200 px-3">
         <button
           type="button"
@@ -1117,14 +1136,14 @@ function PlanPanel(p: PlanPanelProps) {
         <button
           type="button"
           onClick={() => p.onBottomTab("plan")}
-          className={`flex h-11 items-center gap-1.5 border-b-2 px-2.5 text-[13px] ${p.bottomTab === "plan" ? "border-[#5E7DD5] font-semibold text-slate-900" : "border-transparent text-slate-500 hover:text-[#4F6CC4]"}`}
+          className={`flex h-11 items-center gap-1.5 border-b-2 px-2.5 text-[13px] ${p.bottomTab === "plan" ? "border-[#3B6FD4] font-semibold text-slate-900" : "border-transparent text-slate-500 hover:text-[#3B6FD4]"}`}
         >
           AI Mentor Plan {plan && <Badge>v{plan.currentVersion}</Badge>}
         </button>
         <button
           type="button"
           onClick={() => p.onBottomTab("solution")}
-          className={`h-11 border-b-2 px-2.5 text-[13px] ${p.bottomTab === "solution" ? "border-[#5E7DD5] font-semibold text-slate-900" : "border-transparent text-slate-500 hover:text-[#4F6CC4]"}`}
+          className={`h-11 border-b-2 px-2.5 text-[13px] ${p.bottomTab === "solution" ? "border-[#3B6FD4] font-semibold text-slate-900" : "border-transparent text-slate-500 hover:text-[#3B6FD4]"}`}
         >
           Your Solution — Approach, Assumptions, Trade-offs
         </button>
@@ -1139,7 +1158,7 @@ function PlanPanel(p: PlanPanelProps) {
             ]}
             onChange={(v) => v === "markdown" && p.onOpenDocument()}
           />
-          <Button variant="tint" size="sm" onClick={() => p.onOpenPlan()}>Open full plan ⤢</Button>
+          <Button variant="ghost" size="sm" className="text-[#3B6FD4] hover:bg-transparent hover:underline" onClick={() => p.onOpenPlan()}>Open full plan ⤢</Button>
         </div>
       </div>
 
@@ -1211,8 +1230,8 @@ function BoardPlanBody({
           <div className="flex items-center gap-2.5 border-b border-slate-200 bg-slate-50 px-3.5 py-2.5">
             <Badge>Task {sectionIndex + 1}</Badge>
             <span className="text-sm font-semibold text-slate-900">{section.title}</span>
-            <span className="text-xs text-[#4F6CC4]">{done === steps.length ? "Done" : `In progress · ${done} of ${steps.length}`}</span>
-            <Button variant="primary" size="sm" className="ml-auto" onClick={() => onOpenPlan(steps.find((s) => getStepStatus(s) !== "done")?.id)}>
+            <span className="text-xs text-[#3B6FD4]">{done === steps.length ? "Done" : `In progress · ${done} of ${steps.length}`}</span>
+            <Button variant="ghost" size="sm" className="ml-auto text-[#3B6FD4] hover:bg-transparent hover:text-[#2E5BC0] hover:underline" onClick={() => onOpenPlan(steps.find((s) => getStepStatus(s) !== "done")?.id)}>
               Continue →
             </Button>
           </div>
@@ -1241,14 +1260,14 @@ function StepRow({
     <div className="flex h-11 items-center gap-2.5 border-b border-slate-100 px-3.5 last:border-b-0">
       <StatusDot status={status} />
       <span className="text-[13px] text-slate-500">{step.number}</span>
-      <button type="button" onClick={onOpen} className="text-[13px] text-slate-900 hover:text-[#4F6CC4] hover:underline">
+      <button type="button" onClick={onOpen} className="text-[13px] text-slate-900 hover:text-[#3B6FD4] hover:underline">
         {step.title}
       </button>
       {status === "done" ? (
         <>
           <span className="ml-1.5 text-[11px] text-green-800">Verified on board</span>
           {step.sessions.length > 0 && (
-            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onViewSession?.(step.sessions[0], step)}>
+            <Button variant="ghost" size="sm" className="ml-auto hover:bg-transparent hover:underline" onClick={() => onViewSession?.(step.sessions[0], step)}>
               View session
             </Button>
           )}
@@ -1256,7 +1275,7 @@ function StepRow({
       ) : (
         <>
           {status === "needs-fix" && <span className="ml-auto"><StatusPill status={status} /></span>}
-          <Button size="sm" variant="tint" className={status === "needs-fix" ? "" : "ml-auto"} onClick={onOpen}>
+          <Button size="sm" variant="ghost" className={cx("text-[#3B6FD4] hover:bg-transparent hover:text-[#2E5BC0] hover:underline", status === "needs-fix" ? "" : "ml-auto")} onClick={onOpen}>
             Open step →
           </Button>
         </>
@@ -1382,10 +1401,11 @@ function TasksView({
   const steps = allSteps(version.sections);
   const selected = steps.find((s) => s.id === selectedStepId) ?? steps.find((s) => getStepStatus(s) !== "done") ?? steps[0];
   const prog = progress(version.sections);
+  const [outlineWidth, setOutlineWidth] = useState(320);
 
   return (
     <div className="flex min-h-0 flex-1">
-      <nav aria-label="Plan outline" className="flex w-[340px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-slate-200 bg-[#FCFCFD] px-3 py-3.5">
+      <nav aria-label="Plan outline" style={{ width: outlineWidth }} className="flex shrink-0 flex-col gap-3 overflow-y-auto border-r border-slate-200 bg-[#FCFCFD] px-3 py-3.5">
         <div className="flex items-center gap-2.5 px-1">
           <div className="h-1.5 flex-1 rounded bg-slate-100"><div className="h-1.5 rounded bg-[#5E7DD5]" style={{ width: `${prog.pct}%` }} /></div>
           <span className="text-xs text-slate-600">{prog.done} of {prog.total} done</span>
@@ -1416,6 +1436,13 @@ function TasksView({
           </div>
         ))}
       </nav>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        onPointerDown={startDragResize("x", outlineWidth, 220, 480, false, setOutlineWidth)}
+        className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
+        title="Drag to resize outline"
+      />
       {selected ? (
         <StepDetail
           key={selected.id}
@@ -1640,8 +1667,8 @@ function DocumentView({ plan, ctrl }: { plan: Plan; ctrl: PlanController }) {
       </div>
 
       {diffOpen && prev && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-6">
-          <div className="flex max-h-[82vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-6">
+          <div className="flex max-h-[82vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             <div className="flex h-12 shrink-0 items-center justify-between border-b border-slate-200 px-4">
               <span className="text-sm font-semibold text-slate-900">
                 Compare v{prev.version} → v{version.version}
@@ -1690,7 +1717,7 @@ function PlanMenu({ plan, ctrl, onClose, onOpenDocument }: { plan: Plan; ctrl: P
   return (
     <>
       <button type="button" aria-label="Close menu" className="absolute inset-0 top-[52px] cursor-default bg-slate-900/[0.04]" onClick={onClose} />
-      <div ref={ref} role="menu" aria-label="Plan options" className="absolute right-4 top-14 z-30 flex w-80 flex-col rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl">
+      <div ref={ref} role="menu" aria-label="Plan options" className="absolute right-4 top-14 z-30 flex w-80 flex-col rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
         <div className="px-3 pb-2 pt-2.5 text-xs text-slate-500">Plan v{plan.currentVersion} · {plan.name}</div>
 
         <button role="menuitem" type="button" className={item} onClick={run(() => void ctrl.regenerate())}>
@@ -1927,9 +1954,13 @@ export default function SystemDesignStudio({
   const [view, setView] = useState<StudioView>("board");
   const [planTab, setPlanTab] = useState<PlanTab>("tasks");
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
-  const [layout, setLayout] = useState<LayoutMode>("three");
-  const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [layout] = useState<LayoutMode>("three");
+  const [panelCollapsed, setPanelCollapsed] = useState(true);
   const [bottomTab, setBottomTab] = useState<"plan" | "solution">("plan");
+  const [leftWidth, setLeftWidth] = useState(260);
+  const [paletteWidth, setPaletteWidth] = useState(216);
+  const [bottomHeight, setBottomHeight] = useState(286);
+  const [mentorWidth, setMentorWidth] = useState(372);
 
   // mentor (per-mode conversation state so mode tab and content always match)
   const [mentorOpen, setMentorOpen] = useState(true);
@@ -2039,11 +2070,11 @@ export default function SystemDesignStudio({
   };
 
   const showSidePanels = layout === "three" && view === "board";
-  const showMentor = showMentorPanel && mentorOpen && layout !== "canvas";
+  const showMentor = showMentorPanel && mentorOpen;
   const resolvedLeftPanel = sidePanel !== undefined ? sidePanel : problemPanel;
 
   return (
-    <div className={cx("flex h-screen min-w-[1280px] flex-col bg-slate-50 text-slate-900", className)}>
+    <div className={cx("flex h-screen min-w-[1280px] flex-col bg-slate-50 font-sans text-slate-900", className)}>
       <StudioHeader
         activeTab={tab}
         onTabChange={(t) => {
@@ -2055,7 +2086,7 @@ export default function SystemDesignStudio({
         onScoreClick={onScoreClick}
         branch={status.branch}
         layout={layout}
-        onLayoutChange={setLayout}
+        onLayoutChange={() => {}}
         onExit={onExit}
         showExit={showExit}
         onFileMenu={onFileMenu ?? (() => { })}
@@ -2087,14 +2118,32 @@ export default function SystemDesignStudio({
             <div className="flex min-h-0 flex-1">
               {activityBar}
               {showSidePanels && resolvedLeftPanel && (
-                <aside className="flex w-[264px] shrink-0 flex-col overflow-hidden border-r border-slate-200 bg-white">
-                  {resolvedLeftPanel}
-                </aside>
+                <>
+                  <aside style={{ width: leftWidth }} className="flex shrink-0 flex-col overflow-hidden border-r border-slate-200 bg-white">
+                    {resolvedLeftPanel}
+                  </aside>
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    onPointerDown={startDragResize("x", leftWidth, 180, 480, false, setLeftWidth)}
+                    className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
+                    title="Drag to resize sidebar"
+                  />
+                </>
               )}
               {showSidePanels && showPalette && !activeFileViewer && componentPalette && tab === "hld" && (
-                <aside className="w-[216px] shrink-0 overflow-y-auto border-r border-slate-200 bg-white">
-                  {componentPalette}
-                </aside>
+                <>
+                  <aside style={{ width: paletteWidth }} className="shrink-0 overflow-y-auto border-r border-slate-200 bg-white">
+                    {componentPalette}
+                  </aside>
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    onPointerDown={startDragResize("x", paletteWidth, 160, 380, false, setPaletteWidth)}
+                    className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
+                    title="Drag to resize component palette"
+                  />
+                </>
               )}
               <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                 {fileTabsSlot}
@@ -2122,6 +2171,8 @@ export default function SystemDesignStudio({
                 }}
                 onViewSession={onViewSession}
                 solution={solutionEditor}
+                height={bottomHeight}
+                onResizeHeight={setBottomHeight}
               />
             )}
           </div>
@@ -2140,47 +2191,67 @@ export default function SystemDesignStudio({
         )}
 
         {showMentor && (
-          <AIMentor
-            activeTabLabel={tabLabels[tab]}
-            mode={mode}
-            onModeChange={setMode}
-            messages={messagesByMode[mode]}
-            onSend={onSend}
-            onNewChat={() => {
-              setMessagesByMode((prev) => ({ ...prev, [mode]: [] }));
-              onNewChat?.(mode);
-            }}
-            onHistory={() => onLoadHistory?.(mode)}
-            historyItems={historyItems}
-            onSelectHistory={async (sessionId) => {
-              if (!onSelectHistory) return;
-              const loaded = await onSelectHistory(sessionId, mode);
-              setMessagesByMode((prev) => ({ ...prev, [mode]: loaded }));
-            }}
-            onClose={() => setMentorOpen(false)}
-            plan={ctrl.plan}
-            onOpenPlan={() => openPlan()}
-            models={models}
-            model={model}
-            onModelChange={setModel}
-            byokOn={byok}
-            onByokToggle={onByokToggle ?? (() => setInternalByok((b) => !b))}
-            tagFiles={tagFiles}
-            busy={ctrl.busy || chatBusy}
-          />
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              onPointerDown={startDragResize("x", mentorWidth, 280, 560, true, setMentorWidth)}
+              className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
+              title="Drag to resize AI Mentor"
+            />
+            <AIMentor
+              activeTabLabel={tabLabels[tab]}
+              mode={mode}
+              onModeChange={setMode}
+              messages={messagesByMode[mode]}
+              onSend={onSend}
+              onNewChat={() => {
+                setMessagesByMode((prev) => ({ ...prev, [mode]: [] }));
+                onNewChat?.(mode);
+              }}
+              onHistory={() => onLoadHistory?.(mode)}
+              historyItems={historyItems}
+              onSelectHistory={async (sessionId) => {
+                if (!onSelectHistory) return;
+                const loaded = await onSelectHistory(sessionId, mode);
+                setMessagesByMode((prev) => ({ ...prev, [mode]: loaded }));
+              }}
+              onClose={() => setMentorOpen(false)}
+              plan={ctrl.plan}
+              onOpenPlan={() => openPlan()}
+              models={models}
+              model={model}
+              onModelChange={setModel}
+              byokOn={byok}
+              onByokToggle={onByokToggle ?? (() => setInternalByok((b) => !b))}
+              tagFiles={tagFiles}
+              busy={ctrl.busy || chatBusy}
+              width={mentorWidth}
+            />
+          </>
+        )}
+
+        {showMentorPanel && !mentorOpen && (
+          <div className="flex w-9 shrink-0 flex-col items-center justify-center border-l border-slate-200 bg-white">
+            <button
+              type="button"
+              onClick={() => setMentorOpen(true)}
+              aria-label="Open AI Mentor"
+              className="flex items-center justify-center rounded-md border border-[#C8D8F8] bg-[#EEF3FC] px-1.5 py-3 text-xs font-semibold tracking-wide text-[#3B6FD4] transition-colors hover:bg-[#3B6FD4] hover:text-white cursor-pointer [writing-mode:vertical-rl] rotate-180"
+            >
+              AI Mentor
+            </button>
+          </div>
         )}
       </div>
 
-      <footer className="flex h-7 shrink-0 items-center gap-4 border-t border-slate-200 bg-white px-3.5 pr-28 font-mono text-[11px] text-slate-500">
-        <span className="truncate text-[#4F6CC4]">{status.activeFile || (ctrl.plan ? ctrl.plan.filePath : "No plan file")}</span>
+      <footer className="flex h-7 shrink-0 items-center gap-4 border-t border-slate-200 bg-white px-3.5 font-mono text-[11px] text-slate-500">
+        <span className="truncate text-[#3B6FD4]">{status.activeFile || (ctrl.plan ? ctrl.plan.filePath : "No plan file")}</span>
         <span>{status.activeTabLabel}</span>
         <span>{status.components} components · {status.connections} connection{status.connections === 1 ? "" : "s"}</span>
         <span>{status.apiEndpoints} API endpoints</span>
         <span>{status.branch}</span>
-        <span className="ml-auto">AI Credits <b className="text-[#4F6CC4]">{status.aiCredits.toLocaleString("en-IN")}</b></span>
-        {showMentorPanel && !mentorOpen && (
-          <button type="button" onClick={() => setMentorOpen(true)} className="h-[22px] rounded-full bg-[#5E7DD5] px-2.5 text-[11px] font-semibold text-white hover:bg-[#4F6CC4]">AI Mentor</button>
-        )}
+        <span className="ml-auto">AI Credits <b className="text-[#3B6FD4]">{status.aiCredits.toLocaleString("en-IN")}</b></span>
       </footer>
     </div>
   );

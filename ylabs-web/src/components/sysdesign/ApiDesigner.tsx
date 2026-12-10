@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, Trash2, Sparkles } from "lucide-react";
+import { Plus, Trash2, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export type ApiEndpoint = { id: string; method: string; path: string; summary?: string; request?: string; status?: string; response?: string };
@@ -56,10 +56,10 @@ export function ApiDesigner({ apis, setApis, onOpenExamples }: {
               <button
                 type="button"
                 onClick={onOpenExamples}
-                className="p-1 rounded-md border border-border/70 hover:bg-[#f7931e]/10 text-muted-foreground hover:text-[#f7931e] transition-colors cursor-pointer"
+                className="p-1 rounded-md border border-slate-200 hover:bg-[#EEF3FC] text-slate-500 hover:text-[#3B6FD4] transition-colors cursor-pointer"
                 title="View Examples"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[#f7931e]" />
+                <BookOpen className="h-3.5 w-3.5" />
               </button>
             )}
             <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={add}><Plus className="h-3 w-3" />Add</Button>

@@ -19,7 +19,6 @@ import {
   RefreshCw,
   Eye,
   EyeOff,
-  Sparkles,
 } from "lucide-react";
 
 export interface BackendAIAgent {
@@ -201,15 +200,15 @@ export const BYOKModal: React.FC<BYOKModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg p-5 bg-background border-border shadow-2xl">
+      <DialogContent className="max-w-lg p-5 bg-white border border-slate-200 shadow-sm">
         <DialogHeader className="space-y-1 text-left">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-500">
               <Key className="w-4 h-4" />
             </div>
             <div>
-              <DialogTitle className="text-base font-bold">Manage BYOK API Keys</DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
+              <DialogTitle className="text-base font-semibold text-slate-900">Manage BYOK API Keys</DialogTitle>
+              <DialogDescription className="text-xs text-slate-500">
                 Add keys for your backend AI Mentor models. Toggle BYOK On/Off anytime from the model switcher.
               </DialogDescription>
             </div>
@@ -217,10 +216,9 @@ export const BYOKModal: React.FC<BYOKModalProps> = ({
         </DialogHeader>
 
         {/* Status Callout */}
-        <div className="p-2.5 rounded-lg border border-primary/20 bg-primary/5 text-xs flex items-center gap-2 text-foreground">
-          <Sparkles className="w-4 h-4 text-primary shrink-0" />
+        <div className="p-2.5 rounded-lg border border-[#C8D8F8] bg-[#EEF3FC] text-xs flex items-center gap-2 text-slate-700">
           <span>
-            Keys are AES-256 encrypted. Requests using your own key deduct <strong>0 credits</strong>.
+            Keys are AES-256 encrypted. Requests using your own key deduct <strong className="text-slate-900">0 credits</strong>.
           </span>
         </div>
 
