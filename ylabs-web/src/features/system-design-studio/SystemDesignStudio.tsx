@@ -712,7 +712,7 @@ export interface StudioHeaderProps {
 }
 
 function StudioHeader(p: StudioHeaderProps) {
-  const Divider = () => <span className="mx-0.5 h-[22px] w-px bg-slate-200" />;
+  const Divider = () => <span className="mx-0.5 h-5 w-px bg-slate-200" />;
 
   const showExit = p.showExit ?? true;
   const showFileMenu = p.showFileMenu ?? true;
@@ -722,12 +722,12 @@ function StudioHeader(p: StudioHeaderProps) {
   const showSubmit = p.showSubmit ?? true;
 
   return (
-    <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 overflow-hidden border-b border-slate-200 bg-white px-3">
-      {showExit && <Button onClick={p.onExit}>‹ Exit</Button>}
-      {showFileMenu && (p.fileMenuSlot ?? <Button variant="ghost" onClick={p.onFileMenu}>File ▾</Button>)}
+    <header className="flex h-[50px] min-w-0 shrink-0 items-center gap-2 overflow-hidden border-b border-slate-200 bg-white px-3">
+      {showExit && <Button className="h-8" onClick={p.onExit}>‹ Exit</Button>}
+      {showFileMenu && (p.fileMenuSlot ?? <Button variant="ghost" className="h-8" onClick={p.onFileMenu}>File ▾</Button>)}
       {p.headerBadgesSlot}
       {(showExit || showFileMenu || p.headerBadgesSlot) && <Divider />}
-      <nav aria-label="Design views" className="flex min-w-0 items-center gap-5 overflow-x-auto px-1 text-sm [scrollbar-width:none]">
+      <nav aria-label="Design views" className="flex min-w-0 items-center gap-5 overflow-x-auto px-1 text-[13.5px] [scrollbar-width:none]">
         {tabs.map((t) => {
           const active = t.value === p.activeTab;
           return (
@@ -737,7 +737,7 @@ function StudioHeader(p: StudioHeaderProps) {
               aria-current={active ? "page" : undefined}
               onClick={() => p.onTabChange(t.value)}
               className={cx(
-                "relative py-1.5 whitespace-nowrap transition-colors cursor-pointer after:absolute after:left-0 after:right-0 after:-bottom-0.5 after:h-[2px] after:rounded-full after:transition-opacity",
+                "relative py-1 whitespace-nowrap transition-colors cursor-pointer after:absolute after:left-0 after:right-0 after:-bottom-0.5 after:h-[2px] after:rounded-full after:transition-opacity",
                 active
                   ? "font-medium text-slate-900 after:bg-[#3B6FD4] after:opacity-100"
                   : "font-normal text-slate-500 hover:text-slate-900 after:bg-[#3B6FD4] after:opacity-0"
@@ -754,24 +754,24 @@ function StudioHeader(p: StudioHeaderProps) {
           <button
             type="button"
             onClick={p.onScoreClick}
-            className="flex h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+            className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
           >
             Score <b className="text-slate-900">{p.score}%</b>
           </button>
         )}
-        {p.exportMenuSlot ?? <Button onClick={p.onExport}>Export ▾</Button>}
+        {p.exportMenuSlot ?? <Button className="h-8" onClick={p.onExport}>Export ▾</Button>}
         {p.repoBadge}
         {showCommit && (
-          <Button onClick={p.onCommit} disabled={p.committing}>
+          <Button className="h-8" onClick={p.onCommit} disabled={p.committing}>
             {p.committing ? "Pushing…" : (p.commitLabel || "Commit")}
           </Button>
         )}
         {(showRun || showSubmit) && <Divider />}
         {showRun && (
-          <Button variant="tint" onClick={p.onRun} disabled={p.running}>{p.running ? "Evaluating…" : "Run"}</Button>
+          <Button variant="tint" className="h-8" onClick={p.onRun} disabled={p.running}>{p.running ? "Evaluating…" : "Run"}</Button>
         )}
         {showSubmit && (
-          <Button variant="primary" onClick={p.onSubmit} disabled={p.submitting} className="px-4">{p.submitting ? "Submitting…" : "Submit"}</Button>
+          <Button variant="primary" onClick={p.onSubmit} disabled={p.submitting} className="h-8 px-4">{p.submitting ? "Submitting…" : "Submit"}</Button>
         )}
         {p.headerExtraRightSlot}
         <Divider />
@@ -780,7 +780,7 @@ function StudioHeader(p: StudioHeaderProps) {
           aria-label="Full screen"
           title="Full screen"
           onClick={p.onFullscreen}
-          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
         >
           <Icon.Fullscreen />
         </button>

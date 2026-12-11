@@ -3418,7 +3418,7 @@ export function SystemDesignStudio({
   const headerExtraRightNode = isLandingPage ? (
     <Link
       to="/system-design-studio"
-      className="inline-flex h-[34px] items-center gap-1 rounded-lg bg-[#5E7DD5] px-3 text-[13px] font-semibold text-white hover:bg-[#4F6CC4] transition-colors"
+      className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#5E7DD5] px-3 text-[13px] font-semibold text-white hover:bg-[#4F6CC4] transition-colors"
       title="Open dedicated full-screen System Design Studio"
     >
       <span>Full Screen</span>
@@ -3829,7 +3829,7 @@ export function SystemDesignStudio({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-transparent px-3 text-[13px] font-medium text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+          className="inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-transparent px-3 text-[13px] font-medium text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
         >
           File ▾
         </button>
@@ -3899,7 +3899,7 @@ export function SystemDesignStudio({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+          className="inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
         >
           Export ▾
         </button>
