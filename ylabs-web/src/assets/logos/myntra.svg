@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 72" width="220" height="72" role="img" aria-label="Myntra">
+  <!-- Myntra colorful M emblem -->
+  <g transform="translate(16, 15)">
+    <path
+      d="M4 38 L14 6 C15.5 2, 20.5 2, 22 6 L29 24 L21 38 Z"
+      fill="#FF3F6C"
+    />
+    <path
+      d="M20 38 L29 14 C30.5 10, 34.5 10, 36 14 L43 38 Z"
+      fill="#FDB913"
+    />
+    <path
+      d="M34 38 L42 6 C43.5 2, 48.5 2, 50 6 L60 38 H50 L45 19 L39 38 Z"
+      fill="#FF5722"
+    />
+    <path
+      d="M21 38 L29 24 L35 38 Z"
+      fill="#E91E63"
+      opacity="0.85"
+    />
+  </g>
+  <!-- Myntra wordmark -->
+  <text
+    x="88"
+    y="47"
+    font-family="Arial, Helvetica, sans-serif"
+    font-size="33"
+    font-weight="700"
+    letter-spacing="-0.6"
+    fill="#282C3F"
+  >Myntra</text>
+</svg>

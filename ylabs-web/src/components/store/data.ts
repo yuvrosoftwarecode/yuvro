@@ -1,3 +1,7 @@
+import amazonLogo from "@/assets/logos/amazon.svg";
+import flipkartLogo from "@/assets/logos/flipkart.svg";
+import myntraLogo from "@/assets/logos/myntra.svg";
+
 export interface Brand {
   id: string;
   name: string;
@@ -33,11 +37,10 @@ export interface JobPlan {
 
 export const AMOUNTS = [500, 1000, 2000, 5000, 10000, 15000]; // rupees, 10 Ycoins = Rs 1
 
-// Put the real logo file (png, svg or a data: URI) in `logo`. Until then the brand name is shown as plain text.
 export const BRANDS: Brand[] = [
-  { id: "amazon", name: "Amazon", kind: "e-gift card", site: "Redeemable on Amazon.in", logo: "" },
-  { id: "flipkart", name: "Flipkart", kind: "e-gift voucher", site: "Redeemable on the Flipkart app and website", logo: "" },
-  { id: "myntra", name: "Myntra", kind: "e-gift card", site: "Redeemable on the Myntra app and website", logo: "" },
+  { id: "amazon", name: "Amazon", kind: "e-gift card", site: "Redeemable on Amazon.in", logo: amazonLogo },
+  { id: "flipkart", name: "Flipkart", kind: "e-gift voucher", site: "Redeemable on the Flipkart app and website", logo: flipkartLogo },
+  { id: "myntra", name: "Myntra", kind: "e-gift card", site: "Redeemable on the Myntra app and website", logo: myntraLogo },
 ];
 
 export const ROLES: Role[] = [
