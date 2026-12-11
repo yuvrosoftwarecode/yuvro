@@ -840,14 +840,60 @@ export function SystemDesignStudio({
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   const [elapsed, setElapsed] = useState<number>(0);
+  const elapsedRef = useRef<number>(0);
+  elapsedRef.current = elapsed;
+  const lastSyncedElapsedRef = useRef<number>(0);
+
+  const syncTimerToBackend = useCallback(
+    (secondsVal: number, keepalive = false, force = false) => {
+      if (!ticketId || isPureStudio || isLandingPage) return;
+      const clamped = Math.max(0, Math.floor(secondsVal));
+      if (!force && clamped === lastSyncedElapsedRef.current) return;
+      lastSyncedElapsedRef.current = clamped;
+      void restApiAuthUtil
+        .post(
+          `/lab/tickets/${ticketId}/system-design/`,
+          {
+            action: "sync_timer",
+            elapsed_seconds: clamped,
+          },
+          keepalive ? { keepalive: true } : undefined
+        )
+        .catch(() => { });
+    },
+    [ticketId, isPureStudio, isLandingPage]
+  );
 
   useEffect(() => {
-    if (!ticketId || isPureStudio) return;
-    const interval = setInterval(() => {
-      setElapsed((prev) => prev + 1);
+    if (!ticketId || isPureStudio || isLandingPage || !hasInitialized) return;
+    const tickInterval = setInterval(() => {
+      setElapsed((prev) => {
+        const next = prev + 1;
+        elapsedRef.current = next;
+        return next;
+      });
     }, 1000);
-    return () => clearInterval(interval);
-  }, [ticketId, isPureStudio]);
+    const syncInterval = setInterval(() => {
+      syncTimerToBackend(elapsedRef.current);
+    }, 5000);
+    const flushTimer = () => {
+      syncTimerToBackend(elapsedRef.current, true);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushTimer();
+      }
+    };
+    window.addEventListener("pagehide", flushTimer);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      clearInterval(tickInterval);
+      clearInterval(syncInterval);
+      window.removeEventListener("pagehide", flushTimer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      syncTimerToBackend(elapsedRef.current, true);
+    };
+  }, [ticketId, isPureStudio, isLandingPage, hasInitialized, syncTimerToBackend]);
 
   const timeStr = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
 
@@ -1895,6 +1941,7 @@ export function SystemDesignStudio({
       if (ticketId) {
         const resp = await restApiAuthUtil.post<any>(`/lab/tickets/${ticketId}/system-design/`, {
           ...designPayload,
+          elapsed_seconds: elapsedRef.current,
           action: "evaluate",
           is_submitted: false,
         });
@@ -1978,6 +2025,7 @@ export function SystemDesignStudio({
       if (ticketId) {
         const resp = await restApiAuthUtil.post<any>(`/lab/tickets/${ticketId}/system-design/`, {
           ...designPayload,
+          elapsed_seconds: elapsedRef.current,
           action: "submit",
           is_submitted: true,
           status: isPassed ? "done" : "in_progress",
@@ -2160,6 +2208,13 @@ export function SystemDesignStudio({
         } else {
           setTicketStatus("in_progress");
         }
+        const remoteElapsed = Number(res.elapsed_seconds ?? res.user_design?.elapsed_seconds ?? 0);
+        if (Number.isFinite(remoteElapsed) && remoteElapsed >= 0) {
+          const initialSec = Math.floor(remoteElapsed);
+          setElapsed(initialSec);
+          elapsedRef.current = initialSec;
+          lastSyncedElapsedRef.current = initialSec;
+        }
         setHasInitialized(true);
       })
       .catch(() => {
@@ -2216,9 +2271,12 @@ export function SystemDesignStudio({
       }
 
       if (ticketId) {
+        const syncedElapsed = elapsedRef.current;
+        lastSyncedElapsedRef.current = syncedElapsed;
         restApiAuthUtil
           .post(`/lab/tickets/${ticketId}/system-design/`, {
             ...designPayload,
+            elapsed_seconds: syncedElapsed,
             is_submitted: false,
           })
           .then(() => {
@@ -2511,6 +2569,8 @@ export function SystemDesignStudio({
   const handleResetProgress = async () => {
     try {
       setElapsed(0);
+      elapsedRef.current = 0;
+      lastSyncedElapsedRef.current = 0;
       apply(EMPTY);
       setSessionPlanFiles({});
       setLoadedPlan(null);
@@ -2522,6 +2582,7 @@ export function SystemDesignStudio({
         restApiAuthUtil
           .post(`/lab/tickets/${ticketId}/system-design/`, {
             ...EMPTY,
+            elapsed_seconds: 0,
             is_submitted: false,
             status: "backlog",
           })
@@ -2546,6 +2607,7 @@ export function SystemDesignStudio({
       restApiAuthUtil
         .post(`/lab/tickets/${ticketId}/system-design/`, {
           ...EMPTY,
+          elapsed_seconds: elapsedRef.current,
           is_submitted: false,
         })
         .catch(() => { });
@@ -3473,9 +3535,12 @@ export function SystemDesignStudio({
       const designPayload = { ...board, plans: files, customFiles };
 
       if (ticketId && !isLandingPage) {
+        const syncedElapsed = elapsedRef.current;
+        lastSyncedElapsedRef.current = syncedElapsed;
         await restApiAuthUtil
           .post(`/lab/tickets/${ticketId}/system-design/`, {
             ...designPayload,
+            elapsed_seconds: syncedElapsed,
             is_submitted: false,
           })
           .catch(() => { });

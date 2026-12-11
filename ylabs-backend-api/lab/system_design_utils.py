@@ -123,6 +123,12 @@ def normalize_system_design(data):
         result["plans"] = {str(k): str(v or "") for k, v in data["plans"].items() if k}
     if isinstance(data.get("customFiles"), dict):
         result["customFiles"] = {str(k): str(v or "") for k, v in data["customFiles"].items() if k}
+    raw_elapsed = data.get("elapsed_seconds")
+    if raw_elapsed is not None:
+        try:
+            result["elapsed_seconds"] = max(0, int(raw_elapsed))
+        except (TypeError, ValueError):
+            pass
     return result
 
 

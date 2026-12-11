@@ -995,20 +995,83 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
         if request.method == 'GET':
             template_design = ticket.system_design if ticket.system_design else normalize_system_design({})
             user_design = submission.system_design if (submission and submission.system_design) else None
+            stored_design = user_design if isinstance(user_design, dict) else {}
+            if "elapsed_seconds" in stored_design and stored_design.get("elapsed_seconds") is not None:
+                try:
+                    elapsed_seconds = max(0, int(stored_design.get("elapsed_seconds") or 0))
+                except (TypeError, ValueError):
+                    elapsed_seconds = 0
+            elif submission and submission.minutes_solved:
+                elapsed_seconds = int(submission.minutes_solved) * 60
+            else:
+                elapsed_seconds = 0
             return Response({
                 "ticket_id": str(ticket.id),
                 "ticket_title": ticket.title,
                 "template_design": template_design,
                 "user_design": user_design,
+                "elapsed_seconds": elapsed_seconds,
                 "status": submission.ticket_status if submission else TicketProgressStatus.BACKLOG,
                 "solution_revealed": submission.solution_revealed if submission else False,
                 "yuvro_points": submission.yuvro_points if submission else 0,
                 "solution_output": submission.solution_output if submission else "",
             })
 
+        # Lightweight timer sync so refreshing or leaving preserves elapsed time without full AI re-evaluation
+        if request.data.get("action") == "sync_timer":
+            try:
+                elapsed_val = max(0, int(request.data.get("elapsed_seconds") or 0))
+            except (TypeError, ValueError):
+                elapsed_val = 0
+            minutes_val = max(1, int(round(elapsed_val / 60))) if elapsed_val > 0 else 0
+            if not submission:
+                base_design = normalize_system_design(ticket.system_design or {})
+                base_design["elapsed_seconds"] = elapsed_val
+                submission = UserLabSprintTicketSubmission.objects.create(
+                    user=user,
+                    lab_sprint_ticket=ticket,
+                    ticket_status=TicketProgressStatus.IN_PROGRESS,
+                    system_design=base_design,
+                    minutes_solved=minutes_val,
+                    yuvro_points=0,
+                )
+            else:
+                existing_design = (
+                    dict(submission.system_design)
+                    if isinstance(submission.system_design, dict)
+                    else normalize_system_design({})
+                )
+                existing_design["elapsed_seconds"] = elapsed_val
+                submission.system_design = existing_design
+                if elapsed_val > 0:
+                    submission.minutes_solved = minutes_val
+                elif request.data.get("reset") is True:
+                    submission.minutes_solved = 0
+                if submission.ticket_status == TicketProgressStatus.BACKLOG:
+                    submission.ticket_status = TicketProgressStatus.IN_PROGRESS
+                    submission.save(update_fields=["system_design", "minutes_solved", "ticket_status"])
+                else:
+                    submission.save(update_fields=["system_design", "minutes_solved"])
+            return Response({
+                "status": "success",
+                "elapsed_seconds": elapsed_val,
+            })
+
         # POST: save, evaluate, or submit design
         raw_design = request.data.get("design") if "design" in request.data else request.data
         clean_design = normalize_system_design(raw_design)
+        if "elapsed_seconds" in request.data and request.data.get("elapsed_seconds") is not None:
+            try:
+                clean_design["elapsed_seconds"] = max(0, int(request.data.get("elapsed_seconds") or 0))
+            except (TypeError, ValueError):
+                pass
+        elif (
+            "elapsed_seconds" not in clean_design
+            and submission
+            and isinstance(submission.system_design, dict)
+            and submission.system_design.get("elapsed_seconds") is not None
+        ):
+            clean_design["elapsed_seconds"] = submission.system_design.get("elapsed_seconds")
 
         # Check for Run / Evaluate action
         is_evaluate = (
@@ -1019,6 +1082,7 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
             eval_result = evaluate_system_design_with_ai(ticket, clean_design, user=user)
             eval_output_str = json.dumps(eval_result)
             if not submission:
+                elapsed_val = clean_design.get("elapsed_seconds") or 0
                 submission = UserLabSprintTicketSubmission.objects.create(
                     user=user,
                     lab_sprint_ticket=ticket,
@@ -1026,12 +1090,16 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
                     system_design=clean_design,
                     solution=json.dumps(clean_design),
                     solution_output=eval_output_str,
+                    minutes_solved=(max(1, int(round(elapsed_val / 60))) if elapsed_val > 0 else 0),
                     yuvro_points=0,
                 )
             else:
                 submission.system_design = clean_design
                 submission.solution = json.dumps(clean_design)
                 submission.solution_output = eval_output_str
+                elapsed_val = clean_design.get("elapsed_seconds") or 0
+                if elapsed_val > 0:
+                    submission.minutes_solved = max(1, int(round(elapsed_val / 60)))
                 if submission.ticket_status == TicketProgressStatus.BACKLOG:
                     submission.ticket_status = TicketProgressStatus.IN_PROGRESS
                 submission.save()
@@ -1039,6 +1107,7 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
             return Response({
                 "status": "success",
                 "evaluation": eval_result,
+                "elapsed_seconds": clean_design.get("elapsed_seconds", 0),
                 "ticket_status": submission.ticket_status,
                 "solution_output": submission.solution_output,
             })
@@ -1068,7 +1137,14 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
             client_status == "done"
             or (float(eval_percentage) >= 70.0)
         ) if is_submit else False
-        new_status = TicketProgressStatus.DONE if is_passed else TicketProgressStatus.IN_PROGRESS
+        is_reset_backlog = (client_status == "backlog" and not is_submit)
+        new_status = (
+            TicketProgressStatus.BACKLOG
+            if is_reset_backlog
+            else (TicketProgressStatus.DONE if is_passed else TicketProgressStatus.IN_PROGRESS)
+        )
+        elapsed_val = clean_design.get("elapsed_seconds") or 0
+        minutes_val = 0 if is_reset_backlog else (max(1, int(round(elapsed_val / 60))) if elapsed_val > 0 else 0)
 
         if not submission:
             submission = UserLabSprintTicketSubmission.objects.create(
@@ -1078,16 +1154,24 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
                 system_design=clean_design,
                 solution=json.dumps(clean_design),
                 solution_output=submission_output_str,
+                minutes_solved=minutes_val,
                 yuvro_points=0,
             )
         else:
             submission.system_design = clean_design
             submission.solution = json.dumps(clean_design)
             submission.solution_output = submission_output_str
-            if is_submit:
+            if is_reset_backlog:
+                submission.ticket_status = TicketProgressStatus.BACKLOG
+                submission.minutes_solved = 0
+            elif is_submit:
                 submission.ticket_status = new_status
+                if minutes_val > 0:
+                    submission.minutes_solved = minutes_val
             elif submission.ticket_status == TicketProgressStatus.BACKLOG:
                 submission.ticket_status = TicketProgressStatus.IN_PROGRESS
+            if not is_reset_backlog and minutes_val > 0:
+                submission.minutes_solved = minutes_val
             submission.save()
 
         if is_submit:
@@ -1118,6 +1202,7 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
             "message": "System design submitted successfully" if is_submit else "System design saved successfully",
             "ticket_status": submission.ticket_status,
             "yuvro_points": submission.yuvro_points,
+            "elapsed_seconds": clean_design.get("elapsed_seconds", 0),
             "design": clean_design,
             "solution_output": submission.solution_output,
         })
