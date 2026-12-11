@@ -38,11 +38,9 @@ import {
   Trash2,
   Wand2,
   X,
-  Zap,
   AlertTriangle,
   Check,
 } from "lucide-react";
-import { DiffBadge, StatusBadge } from "@/components/Badges";
 import { SystemDesignFileTree } from "@/components/sysdesign/SystemDesignFileTree";
 import {
   ContextMenu,
@@ -3383,11 +3381,6 @@ export function SystemDesignStudio({
     </span>
   ) : !isPureStudio ? (
     <div className="hidden xl:flex items-center gap-1.5 text-xs">
-      <StatusBadge value={ticketStatus} />
-      <DiffBadge value={(ticketData?.difficulty || "Advanced") as any} />
-      <span className="inline-flex items-center gap-1 text-slate-500">
-        <Zap className="h-3 w-3 text-[#5E7DD5]" />+{ticketData?.xp || 180} YP
-      </span>
       <span className="inline-flex items-center gap-1 text-slate-500">
         <Clock className="h-3 w-3" />
         <span className="font-mono text-slate-700">{timeStr}</span>
@@ -3401,7 +3394,7 @@ export function SystemDesignStudio({
     </div>
   ) : null;
 
-  const repoBadgeNode = !isLandingPage && activeRepoUrl ? (
+  const repoBadgeNode = isPureStudio && !isLandingPage && activeRepoUrl ? (
     <a
       href={activeRepoUrl}
       target="_blank"
@@ -4008,6 +4001,7 @@ export function SystemDesignStudio({
         repoBadge={repoBadgeNode}
         headerExtraRightSlot={headerExtraRightNode}
         showExit={!isLandingPage}
+        showFileMenu={isPureStudio}
         showScore={!isPureStudio}
         showCommit={!isLandingPage}
         commitLabel={activeRepoUrl ? "Commit & Push" : "Commit"}
