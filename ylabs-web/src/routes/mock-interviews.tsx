@@ -100,7 +100,7 @@ function MockHub() {
             </span>
           </div>
           <h3 className="mt-1.5 text-base font-semibold text-foreground">
-            Beta version is going to release on this Friday, November 20, 2026
+            Beta version is going to release on this Friday, December 16, 2026
           </h3>
           <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
             Mock interviews are currently in preview mode. Starting interview sessions is locked until the official beta release this Friday.
