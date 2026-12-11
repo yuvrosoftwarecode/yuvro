@@ -54,25 +54,25 @@ export function EvaluationDrawer({
       <SheetContent
         side="right"
         overlayClassName="z-[65] bg-slate-900/15"
-        className="mentor-glow-panel z-[70] flex h-dvh w-full flex-col gap-0 overflow-hidden !border-0 bg-[#F4F8FF] p-0 text-slate-900 sm:w-[45vw] sm:max-w-none motion-reduce:animate-none motion-reduce:transition-none"
+        className="z-[70] flex h-dvh w-full flex-col gap-0 overflow-visible !border-0 bg-transparent p-0 shadow-none sm:w-[45vw] sm:max-w-none ease-[cubic-bezier(0.22,1,0.36,1)] data-[state=open]:duration-[450ms] data-[state=closed]:duration-300 motion-reduce:animate-none motion-reduce:transition-none"
       >
-        <span aria-hidden="true" className="mentor-glow-beam" />
-        {/* Header */}
-        <header className="shrink-0 border-b border-[#E2EBFC] px-5 py-5 pr-12 bg-transparent">
-          <div className="flex items-center gap-2">
-            <ClipboardCheck className="size-4 text-[#5E7DD5]" />
-            <SheetTitle className="text-base font-semibold text-slate-900">Ticket Evaluation</SheetTitle>
-          </div>
-          {context && (
-            <>
-              <SheetDescription className="mt-1.5 text-xs text-slate-500">
-                {context.project}
-                {context.sprint ? ` / ${context.sprint}` : ""} /{" "}
-                <span className="font-mono">{context.ticketId}</span>
-              </SheetDescription>
-              <p className="mt-1.5 text-sm font-medium text-slate-900">{context.title}</p>
-            </>
-          )}
+        <div className="mentor-glow-panel relative flex h-full w-full flex-col overflow-hidden bg-[#F4F8FF] text-slate-900">
+          <span aria-hidden="true" className="mentor-glow-beam" />
+          {/* Header */}
+          <header className="shrink-0 border-b border-[#E2EBFC] px-5 py-5 pr-12 bg-transparent">
+            <div className="flex items-center gap-2">
+              <ClipboardCheck className="size-4 text-[#5E7DD5]" />
+              <SheetTitle className="text-base font-semibold text-slate-900">Ticket Evaluation</SheetTitle>
+            </div>
+            {context && (
+              <>
+                <SheetDescription className="mt-1.5 text-xs text-slate-500">
+                  {context.project}
+                  {context.sprint ? ` / ${context.sprint}` : ""}
+                </SheetDescription>
+                <p className="mt-1.5 text-sm font-medium text-slate-900">{context.title}</p>
+              </>
+            )}
 
           {loading ? (
             <div className="mt-2.5 flex items-center gap-2 text-xs text-[#3B6FD4]">
@@ -392,6 +392,7 @@ export function EvaluationDrawer({
             )}
           </div>
         </footer>
+        </div>
       </SheetContent>
     </Sheet>
   );
