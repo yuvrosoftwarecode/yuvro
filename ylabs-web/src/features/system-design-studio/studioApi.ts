@@ -275,18 +275,15 @@ export interface CreateStudioApiParams {
   getSelectedAgent: () => BackendAgent | null;
   getByokEnabled: () => boolean;
   getPlanPromptHint: () => string | null;
+  getCustomPromptHint?: () => string | null;
   applyAgentResponse: (raw: string, targetView: DesignView) => boolean;
   persistPlanFiles: (plan: Plan | null, files: Record<string, string>) => Promise<void> | void;
 }
 
 export function createRealStudioApi(params: CreateStudioApiParams): StudioApi {
   const getCustomPromptOverride = (): string => {
-    try {
-      const val = typeof window !== "undefined" ? localStorage.getItem("yuvro_custom_system_prompt") || "" : "";
-      return val.trim() ? `\n\n[USER CUSTOM PROMPT OVERRIDE]:\n${val.trim()}` : "";
-    } catch {
-      return "";
-    }
+    const val = params.getCustomPromptHint?.() || "";
+    return val.trim() ? `\n\n[USER CUSTOM PROMPT OVERRIDE]:\n${val.trim()}` : "";
   };
 
   return {

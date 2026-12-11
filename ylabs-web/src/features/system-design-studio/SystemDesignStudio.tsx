@@ -858,6 +858,8 @@ interface AIMentorProps {
   width?: number;
   isOpen?: boolean;
   beamKey?: number;
+  customPrompt?: string;
+  onCustomPromptChange?: (next: string) => void;
   renderMarkdown?: (markdown: string) => ReactNode;
 }
 
@@ -893,16 +895,8 @@ function AIMentor(p: AIMentorProps) {
   const [modelOpen, setModelOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [showPromptConfig, setShowPromptConfig] = useState(false);
-  const [customSystemPrompt, setCustomSystemPrompt] = useState(() => {
-    if (typeof window !== "undefined") {
-      try {
-        return localStorage.getItem("yuvro_custom_system_prompt") || "";
-      } catch {
-        return "";
-      }
-    }
-    return "";
-  });
+  const [internalCustomPrompt, setInternalCustomPrompt] = useState("");
+  const customSystemPrompt = p.customPrompt ?? internalCustomPrompt;
   const [promptDraft, setPromptDraft] = useState(customSystemPrompt);
   const [promptSavedNotice, setPromptSavedNotice] = useState(false);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
@@ -936,16 +930,8 @@ function AIMentor(p: AIMentorProps) {
   };
 
   const savePromptConfig = (nextValue: string) => {
-    setCustomSystemPrompt(nextValue);
-    if (typeof window !== "undefined") {
-      try {
-        if (nextValue.trim()) {
-          localStorage.setItem("yuvro_custom_system_prompt", nextValue);
-        } else {
-          localStorage.removeItem("yuvro_custom_system_prompt");
-        }
-      } catch {}
-    }
+    setInternalCustomPrompt(nextValue);
+    p.onCustomPromptChange?.(nextValue);
     setPromptSavedNotice(true);
     setShowPromptConfig(false);
   };
@@ -2073,6 +2059,8 @@ export interface SystemDesignStudioProps {
   onTabChange?: (tab: DesignView) => void;
   onPlanChange?: (plan: Plan | null) => void;
   onPlanPromptChange?: (prompt: string | null) => void;
+  customPrompt?: string;
+  onCustomPromptChange?: (prompt: string) => void;
   onMentorSend?: (
     text: string,
     mode: MentorMode,
@@ -2140,6 +2128,8 @@ export default function SystemDesignStudio({
   onTabChange,
   onPlanChange,
   onPlanPromptChange,
+  customPrompt,
+  onCustomPromptChange,
   onMentorSend,
   onNewChat,
   historyItems,
@@ -2516,6 +2506,8 @@ export default function SystemDesignStudio({
                 width={mentorWidth}
                 isOpen={showMentor}
                 beamKey={mentorOpenSeq}
+                customPrompt={customPrompt}
+                onCustomPromptChange={onCustomPromptChange}
                 renderMarkdown={renderMentorMarkdown}
               />
             </div>

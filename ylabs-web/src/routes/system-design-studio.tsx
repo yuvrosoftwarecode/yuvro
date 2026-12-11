@@ -124,7 +124,6 @@ export const Route = createFileRoute("/system-design-studio")({
 
 type Tab = "hld" | "sequence" | "schema" | "api";
 type Notes = Partial<Record<Tab, string>>;
-const LS = "yuvro-sds-v2";
 
 type Design = {
   nodes: SDNode[];
@@ -183,16 +182,6 @@ Table clicks {
   country varchar
   clicked_at timestamp
 }`;
-
-function loadState(key: string) {
-  if (typeof window === "undefined") return null;
-  try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; }
-}
-
-function saveState(key: string, data: any) {
-  if (typeof window === "undefined") return;
-  try { localStorage.setItem(key, JSON.stringify(data)); } catch { }
-}
 
 // ---------- DBML -> mermaid erDiagram ----------
 function dbmlToMermaid(src: string): { code: string; error?: string } {
@@ -787,31 +776,6 @@ export function SystemDesignStudio({
     };
   }, [ticketId, ticket, isPureStudio]);
 
-  const storageKey = isStandaloneStudio
-    ? `${LS}:standalone`
-    : isLandingPage
-      ? `${LS}:landing`
-      : `${LS}:${slug}:${ticketId ?? "sandbox"}`;
-  const [saved] = useState<Partial<Design> | null>(() => {
-    const s = loadState(storageKey);
-    // If the saved content is the legacy default sample design, clear it so workspace starts blank
-    if (
-      s &&
-      Array.isArray(s.nodes) &&
-      s.nodes.some((item: any) => item.id === "n1" && item.label === "Web Client")
-    ) {
-      try {
-        localStorage.removeItem(storageKey);
-      } catch { }
-      return null;
-    }
-    return s;
-  });
-  const initialDesign =
-    saved && (saved.nodes?.length || saved.seq || saved.schema || saved.apis?.length)
-      ? saved
-      : EMPTY;
-
   const subject = design?.subject ?? "System Design";
   const taskTitle = taskOverride?.title ?? ticketData?.title ?? task?.title ?? `Design ${subject}`;
   const sanitizeTicketPlan = (parsed: Plan | null, preferredName?: string): Plan | null => {
@@ -832,15 +796,12 @@ export function SystemDesignStudio({
   const taskDescription = taskOverride?.description ?? ticketData?.description ?? task?.description;
   const labDisplayName = lab?.name ?? realLabTitle ?? "System Design Lab";
   const [tab, setTab] = useState<Tab>("hld");
-  const [nodes, setNodes] = useState<SDNode[]>(initialDesign?.nodes ?? EMPTY.nodes);
-  const [edges, setEdges] = useState<SDEdge[]>(initialDesign?.edges ?? EMPTY.edges);
-  const [seq, setSeq] = useState<string>(initialDesign?.seq ?? "");
-  const [schema, setSchema] = useState<string>(initialDesign?.schema ?? "");
-  const [apis, setApis] = useState<ApiEndpoint[]>(Array.isArray(initialDesign?.apis) ? initialDesign.apis : []);
-  const [notes, setNotes] = useState<Notes>(() => {
-    const n = initialDesign?.notes as unknown;
-    return typeof n === "string" ? { hld: n } : (n as Notes) ?? {};
-  });
+  const [nodes, setNodes] = useState<SDNode[]>(EMPTY.nodes);
+  const [edges, setEdges] = useState<SDEdge[]>(EMPTY.edges);
+  const [seq, setSeq] = useState<string>("");
+  const [schema, setSchema] = useState<string>("");
+  const [apis, setApis] = useState<ApiEndpoint[]>([]);
+  const [notes, setNotes] = useState<Notes>({});
   const setNote = (v: string) => setNotes(ns => ({ ...ns, [tab]: v }));
   const [showEx, setShowEx] = useState(false);
   const [referenceDesign, setReferenceDesign] = useState<Design | null>(null);
@@ -878,25 +839,12 @@ export function SystemDesignStudio({
 
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
-  const [elapsed, setElapsed] = useState<number>(() => {
-    try {
-      const stored = localStorage.getItem(`elapsed_${ticketId || ""}`);
-      return stored ? parseInt(stored, 10) || 0 : 0;
-    } catch {
-      return 0;
-    }
-  });
+  const [elapsed, setElapsed] = useState<number>(0);
 
   useEffect(() => {
     if (!ticketId || isPureStudio) return;
     const interval = setInterval(() => {
-      setElapsed((prev) => {
-        const next = prev + 1;
-        try {
-          localStorage.setItem(`elapsed_${ticketId}`, String(next));
-        } catch { }
-        return next;
-      });
+      setElapsed((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(interval);
   }, [ticketId, isPureStudio]);
@@ -940,8 +888,6 @@ export function SystemDesignStudio({
   const [activeSessionId, setActiveSessionId] = useState<any>(null);
 
   // System Design Studio Project Management
-  const SD_PROJECTS_STORAGE_KEY = "yuvro_system_design_studio_projects";
-  const SD_DEFAULT_REPO_STORAGE_KEY = "yuvro_sd_studio_default_repo";
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [projectModalTab, setProjectModalTab] = useState<"new" | "existing" | "git">("new");
   const [newProjectName, setNewProjectName] = useState("");
@@ -963,37 +909,13 @@ export function SystemDesignStudio({
     githubBranch?: string;
     lastCommittedAt?: string;
   };
-  const [savedProjects, setSavedProjects] = useState<StudioProjectItem[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem(SD_PROJECTS_STORAGE_KEY);
-        if (raw) return JSON.parse(raw);
-      } catch { }
-    }
-    return [];
+  const [savedProjects, setSavedProjects] = useState<StudioProjectItem[]>([]);
+  const [standaloneRepoMeta, setStandaloneRepoMeta] = useState<GitHubRepoMeta>({
+    githubRepoName: "",
+    githubRepoUrl: "",
+    githubBranch: "main",
   });
-  const [standaloneRepoMeta, setStandaloneRepoMeta] = useState<GitHubRepoMeta>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem(SD_DEFAULT_REPO_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          return {
-            githubRepoName: parsed.githubRepoName || "",
-            githubRepoUrl: parsed.githubRepoUrl || "",
-            githubBranch: parsed.githubBranch || "main",
-          };
-        }
-      } catch { }
-    }
-    return { githubRepoName: "", githubRepoUrl: "", githubBranch: "main" };
-  });
-  const [currentProjectId, setCurrentProjectId] = useState<string | null>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("yuvro_current_sd_project_id") || null;
-    }
-    return null;
-  });
+  const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
 
   const activeSavedProject = useMemo(
     () => (isPureStudio && currentProjectId ? savedProjects.find((p) => p.id === currentProjectId) || null : null),
@@ -1040,7 +962,7 @@ export function SystemDesignStudio({
       const now = new Date();
       setSavedAt(now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
     } catch {
-      // Keep localStorage cache intact if backend is offline or unmigrated
+      // Ignore backend sync errors when unauthenticated/offline
     }
   };
 
@@ -1071,11 +993,6 @@ export function SystemDesignStudio({
           };
           return updatedProj;
         });
-        if (typeof window !== "undefined") {
-          try {
-            localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
-          } catch { }
-        }
         return next;
       });
       if (updatedProj) {
@@ -1085,11 +1002,6 @@ export function SystemDesignStudio({
     }
 
     setStandaloneRepoMeta(meta);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem(SD_DEFAULT_REPO_STORAGE_KEY, JSON.stringify(meta));
-      } catch { }
-    }
     void syncSystemDesignProjectToDb({
       id: "sd_studio_default",
       name: currentProjectName,
@@ -1117,11 +1029,6 @@ export function SystemDesignStudio({
             githubBranch: defaultRow.github_branch || "main",
           };
           setStandaloneRepoMeta(meta);
-          if (typeof window !== "undefined") {
-            try {
-              localStorage.setItem(SD_DEFAULT_REPO_STORAGE_KEY, JSON.stringify(meta));
-            } catch { }
-          }
         }
 
         const remoteProjects: StudioProjectItem[] = list
@@ -1151,42 +1058,11 @@ export function SystemDesignStudio({
             };
           });
 
-        let mergedSorted: StudioProjectItem[] = [];
-        if (remoteProjects.length > 0) {
-          setSavedProjects((prev) => {
-            const mergedMap = new Map<string, StudioProjectItem>();
-            for (const localItem of prev) {
-              mergedMap.set(localItem.id, localItem);
-            }
-            for (const remoteItem of remoteProjects) {
-              const existing = mergedMap.get(remoteItem.id);
-              if (!existing) {
-                mergedMap.set(remoteItem.id, remoteItem);
-              } else {
-                const existingTs = new Date(existing.updatedAt || 0).getTime();
-                const remoteTs = new Date(remoteItem.updatedAt || 0).getTime();
-                mergedMap.set(remoteItem.id, remoteTs > existingTs
-                  ? { ...existing, ...remoteItem }
-                  : {
-                      ...remoteItem,
-                      ...existing,
-                      githubRepoName: existing.githubRepoName || remoteItem.githubRepoName,
-                      githubRepoUrl: existing.githubRepoUrl || remoteItem.githubRepoUrl,
-                      githubBranch: existing.githubBranch || remoteItem.githubBranch,
-                    });
-              }
-            }
-            const next = Array.from(mergedMap.values()).sort(
-              (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
-            );
-            mergedSorted = next;
-            if (typeof window !== "undefined") {
-              try {
-                localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
-              } catch { }
-            }
-            return next;
-          });
+        const sortedRemote = [...remoteProjects].sort(
+          (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
+        );
+        if (sortedRemote.length > 0) {
+          setSavedProjects(sortedRemote);
         }
 
         const hasLocalCanvasWork =
@@ -1233,21 +1109,16 @@ export function SystemDesignStudio({
           }
         };
 
-        // Hydrate active or latest DB project on a new browser/device when local canvas is empty
+        // Hydrate active or latest DB project when in-memory canvas is empty
         if (!hasLocalCanvasWork) {
           if (currentProjectId) {
             const activeRemote = remoteProjects.find((p) => p.id === currentProjectId);
             if (activeRemote && hasRemoteDesignWork(activeRemote.design)) {
               applyRemoteDesignToCanvas(activeRemote.design);
             }
-          } else if (mergedSorted.length > 0 && hasRemoteDesignWork(mergedSorted[0].design)) {
-            const topProj = mergedSorted[0];
+          } else if (sortedRemote.length > 0 && hasRemoteDesignWork(sortedRemote[0].design)) {
+            const topProj = sortedRemote[0];
             setCurrentProjectId(topProj.id);
-            if (typeof window !== "undefined") {
-              try {
-                localStorage.setItem("yuvro_current_sd_project_id", topProj.id);
-              } catch { }
-            }
             applyRemoteDesignToCanvas(topProj.design);
           } else if (defaultRow?.design && hasRemoteDesignWork(defaultRow.design)) {
             applyRemoteDesignToCanvas(defaultRow.design);
@@ -1283,16 +1154,7 @@ export function SystemDesignStudio({
       notes: {},
     };
 
-    setSavedProjects((prev) => {
-      const next = [newProj, ...prev];
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
-          localStorage.setItem("yuvro_current_sd_project_id", projId);
-        } catch { }
-      }
-      return next;
-    });
+    setSavedProjects((prev) => [newProj, ...prev]);
 
     setCurrentProjectId(projId);
     setNodes([]);
@@ -1378,16 +1240,7 @@ export function SystemDesignStudio({
         notes: importedDesign.notes || {},
       };
 
-      setSavedProjects((prev) => {
-        const next = [newProj, ...prev];
-        if (typeof window !== "undefined") {
-          try {
-            localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
-            localStorage.setItem("yuvro_current_sd_project_id", projId);
-          } catch { }
-        }
-        return next;
-      });
+      setSavedProjects((prev) => [newProj, ...prev]);
 
       setCurrentProjectId(projId);
       setNodes(importedDesign.nodes || []);
@@ -1412,11 +1265,6 @@ export function SystemDesignStudio({
 
   const handleOpenStudioProject = (proj: any) => {
     setCurrentProjectId(proj.id);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem("yuvro_current_sd_project_id", proj.id);
-      } catch { }
-    }
     if (proj.design) {
       setNodes(proj.design.nodes || []);
       setEdges(proj.design.edges || []);
@@ -1448,22 +1296,9 @@ export function SystemDesignStudio({
 
   const handleDeleteStudioProject = (projId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setSavedProjects((prev) => {
-      const next = prev.filter((p) => p.id !== projId);
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
-        } catch { }
-      }
-      return next;
-    });
+    setSavedProjects((prev) => prev.filter((p) => p.id !== projId));
     if (currentProjectId === projId) {
       setCurrentProjectId(null);
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.removeItem("yuvro_current_sd_project_id");
-        } catch { }
-      }
     }
     if (user && isPureStudio && !isLandingPage) {
       restApiAuthUtil.post("/lab/system-designs/delete-project/", { project_key: projId }).catch(() => { });
@@ -1522,21 +1357,9 @@ export function SystemDesignStudio({
   }, [tab]);
 
   // Keep track of plan files and custom files in memory
-  const [customFiles, setCustomFiles] = useState<Record<string, string>>(() => {
-    return (saved?.customFiles as Record<string, string>) || {};
-  });
-  const [sessionPlanFiles, setSessionPlanFiles] = useState<Record<string, string>>(() => {
-    if (saved?.plans && typeof saved.plans === "object") {
-      const migratedPlans: Record<string, string> = {};
-      for (const [k, v] of Object.entries(saved.plans)) {
-        const newKey = k.replace(/^\.yuvro-developer\/plan\/hld\b/, ".yuvro-developer/plan/high-level-design");
-        migratedPlans[newKey] = v;
-      }
-      return migratedPlans;
-    }
-    return {};
-  });
-  const [loadedPlan, setLoadedPlan] = useState<Plan | null>(() => sanitizeTicketPlan(loadPlanFromFiles(saved?.plans)));
+  const [customFiles, setCustomFiles] = useState<Record<string, string>>({});
+  const [sessionPlanFiles, setSessionPlanFiles] = useState<Record<string, string>>({});
+  const [loadedPlan, setLoadedPlan] = useState<Plan | null>(null);
   const planRef = useRef<Plan | null>(loadedPlan);
 
   // State for file viewer/editor in System Design Studio
@@ -2244,11 +2067,6 @@ export function SystemDesignStudio({
             githubBranch: res.github_branch || overrideRepo?.githubBranch || activeRepoBranch || "main",
           });
         }
-        if (typeof window !== "undefined") {
-          try {
-            localStorage.setItem(`${storageKey}:pushed_to_git`, new Date().toISOString());
-          } catch { }
-        }
         return true;
       }
       throw new Error(res?.error || "Commit failed");
@@ -2352,27 +2170,22 @@ export function SystemDesignStudio({
     };
   }, [ticketId]);
 
-  // Debounced auto-save to localStorage & backend
+  // Debounced auto-save to backend
   useEffect(() => {
     if (!hasInitialized) return;
     const t = setTimeout(() => {
       const designPayload = { nodes, edges, seq, schema, apis, notes, plans: sessionPlanFiles, customFiles };
-      localStorage.setItem(storageKey, JSON.stringify(designPayload));
 
       // Also persist to current saved project if one is selected
       if (currentProjectId) {
         let updatedProj: StudioProjectItem | null = null;
-        setSavedProjects((prev) => {
-          const next = prev.map((p) => {
+        setSavedProjects((prev) =>
+          prev.map((p) => {
             if (p.id !== currentProjectId) return p;
             updatedProj = { ...p, updatedAt: new Date().toISOString(), design: designPayload, notes };
             return updatedProj;
-          });
-          try {
-            localStorage.setItem(SD_PROJECTS_STORAGE_KEY, JSON.stringify(next));
-          } catch { }
-          return next;
-        });
+          })
+        );
         if (updatedProj && isPureStudio && user && !isLandingPage) {
           void syncSystemDesignProjectToDb(updatedProj);
         }
@@ -2417,7 +2230,7 @@ export function SystemDesignStudio({
       }
     }, 1200);
     return () => clearTimeout(t);
-  }, [nodes, edges, seq, schema, apis, notes, sessionPlanFiles, customFiles, storageKey, ticketId, hasInitialized, currentProjectId]);
+  }, [nodes, edges, seq, schema, apis, notes, sessionPlanFiles, customFiles, ticketId, hasInitialized, currentProjectId]);
 
   const apply = (d: Design) => { setNodes(d.nodes); setEdges(d.edges); setSeq(d.seq); setSchema(d.schema); setApis(d.apis); setNotes(d.notes); };
   const useTab = (d: Design) => {
@@ -2476,10 +2289,8 @@ export function SystemDesignStudio({
             const raw = parsed.tabs?.sequence?.code || parsed.sequence?.code || parsed.seq || parsed.sequence || text;
             const finalSeq = typeof raw === "string" ? raw : text;
             setSeq(finalSeq);
-            saveState(storageKey, { nodes, edges, seq: finalSeq, schema, apis, notes });
           } catch {
             setSeq(text);
-            saveState(storageKey, { nodes, edges, seq: text, schema, apis, notes });
           }
           toast.success("Sequence diagram imported successfully into active tab");
           return;
@@ -2491,10 +2302,8 @@ export function SystemDesignStudio({
             const raw = parsed.tabs?.schema?.dbml || parsed.schema?.dbml || parsed.schema || parsed.db_schema || text;
             const finalSchema = typeof raw === "string" ? raw : text;
             setSchema(finalSchema);
-            saveState(storageKey, { nodes, edges, seq, schema: finalSchema, apis, notes });
           } catch {
             setSchema(text);
-            saveState(storageKey, { nodes, edges, seq, schema: text, apis, notes });
           }
           toast.success("DBML schema imported successfully into active tab");
           return;
@@ -2507,7 +2316,6 @@ export function SystemDesignStudio({
             : parsed.tabs?.api?.endpoints || parsed.api?.endpoints || parsed.apis || parsed.api_endpoints || parsed.endpoints || [];
           if (Array.isArray(raw)) {
             setApis(raw);
-            saveState(storageKey, { nodes, edges, seq, schema, apis: raw, notes });
             toast.success(`Imported ${raw.length} REST API endpoints into active tab`);
           } else {
             toast.error("Invalid API format in JSON");
@@ -2522,7 +2330,6 @@ export function SystemDesignStudio({
           const newEdges: SDEdge[] = Array.isArray(raw.edges) ? raw.edges : Array.isArray(parsed.edges) ? parsed.edges : [];
           setNodes(newNodes);
           setEdges(newEdges);
-          saveState(storageKey, { nodes: newNodes, edges: newEdges, seq, schema, apis, notes });
           toast.success(`Imported HLD Architecture (${newNodes.length} nodes, ${newEdges.length} connections)`);
           return;
         }
@@ -2607,7 +2414,6 @@ export function SystemDesignStudio({
         };
 
         apply(importedDesign);
-        saveState(storageKey, importedDesign);
         toast.success(
           `Imported all 4 tabs at once: HLD (${importedNodes.length} nodes), Sequence, DBML Schema & REST APIs (${importedApis.length} endpoints)`
         );
@@ -2704,10 +2510,6 @@ export function SystemDesignStudio({
 
   const handleResetProgress = async () => {
     try {
-      localStorage.removeItem(storageKey);
-      try {
-        if (ticketId) localStorage.removeItem(`elapsed_${ticketId}`);
-      } catch { }
       setElapsed(0);
       apply(EMPTY);
       setSessionPlanFiles({});
@@ -2739,7 +2541,6 @@ export function SystemDesignStudio({
   const [showClearWorkspaceDialog, setShowClearWorkspaceDialog] = useState(false);
 
   const handleConfirmClearWorkspace = () => {
-    localStorage.removeItem(storageKey);
     apply(EMPTY);
     if (ticketId && !isLandingPage) {
       restApiAuthUtil
@@ -3550,17 +3351,15 @@ export function SystemDesignStudio({
   const activeTabRef = useRef<DesignView>(tab);
   activeTabRef.current = tab;
   const planPromptRef = useRef<string | null>(null);
+  const [customPrompt, setCustomPrompt] = useState<string>("");
+  const customPromptRef = useRef<string>("");
+  customPromptRef.current = customPrompt;
 
   // Real AI agents (models), BYOK state, and chat history
   const [agents, setAgents] = useState<BackendAgent[]>([]);
   const [selectedModelName, setSelectedModelName] = useState<string>("DeepSeek Flash");
   const [byokKeys, setByokKeys] = useState<UserAIKeyItem[]>([]);
-  const [byokEnabled, setByokEnabled] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("ai-mentor-byok-enabled") === "true";
-    }
-    return false;
-  });
+  const [byokEnabled, setByokEnabled] = useState<boolean>(false);
   const [isBYOKModalOpen, setIsBYOKModalOpen] = useState(false);
   const [historyItems, setHistoryItems] = useState<MentorHistoryItem[]>([]);
   const chatSessionIdsRef = useRef<Partial<Record<MentorMode, string | null>>>({});
@@ -3616,9 +3415,6 @@ export function SystemDesignStudio({
   const handleByokToggle = () => {
     const next = !byokEnabled;
     setByokEnabled(next);
-    try {
-      localStorage.setItem("ai-mentor-byok-enabled", String(next));
-    } catch { }
     if (next) {
       setIsBYOKModalOpen(true);
     }
@@ -3675,9 +3471,6 @@ export function SystemDesignStudio({
       setSessionPlanFiles(files);
       const board = designRef.current;
       const designPayload = { ...board, plans: files, customFiles };
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(designPayload));
-      } catch { }
 
       if (ticketId && !isLandingPage) {
         await restApiAuthUtil
@@ -3700,7 +3493,7 @@ export function SystemDesignStudio({
         });
       }
     },
-    [storageKey, ticketId, isLandingPage, isPureStudio, user, currentProjectId, currentProjectName, activeSavedProject, activeRepoName, activeRepoUrl, activeRepoBranch, customFiles]
+    [ticketId, isLandingPage, isPureStudio, user, currentProjectId, currentProjectName, activeSavedProject, activeRepoName, activeRepoUrl, activeRepoBranch, customFiles]
   );
 
   const studioApi = useMemo(
@@ -3713,6 +3506,7 @@ export function SystemDesignStudio({
         getSelectedAgent: () => activeAgentRef.current,
         getByokEnabled: () => byokEnabledRef.current,
         getPlanPromptHint: () => planPromptRef.current,
+        getCustomPromptHint: () => customPromptRef.current,
         applyAgentResponse: applyAgentResponseBlocks,
         persistPlanFiles,
       }),
@@ -3729,13 +3523,8 @@ export function SystemDesignStudio({
     const agent = agents.find((a) => a.name === modelName) || activeAgentRef.current;
     const backendMode = activeMode === "fix" ? "bugfix" : activeMode;
     const context = buildSystemDesignContext(realProblemName, tab, designRef.current);
-    let customPromptOverride = "";
-    try {
-      const storedPrompt = typeof window !== "undefined" ? localStorage.getItem("yuvro_custom_system_prompt") || "" : "";
-      if (storedPrompt.trim()) {
-        customPromptOverride = `\n\n[USER CUSTOM PROMPT OVERRIDE]:\n${storedPrompt.trim()}`;
-      }
-    } catch {}
+    const trimmedCustom = customPromptRef.current.trim();
+    const customPromptOverride = trimmedCustom ? `\n\n[USER CUSTOM PROMPT OVERRIDE]:\n${trimmedCustom}` : "";
     const res = await runAIRequest({
       prompt: text,
       pageContent: `${context}\n\n[MODE: ${activeMode.toUpperCase()}]${customPromptOverride}`,
@@ -3983,6 +3772,8 @@ export function SystemDesignStudio({
         onPlanPromptChange={(promptText) => {
           planPromptRef.current = promptText;
         }}
+        customPrompt={customPrompt}
+        onCustomPromptChange={setCustomPrompt}
         onMentorSend={handleMentorSend}
         onNewChat={(activeMode) => {
           chatSessionIdsRef.current[activeMode] = null;
