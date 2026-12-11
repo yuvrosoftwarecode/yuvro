@@ -684,6 +684,8 @@ const tabs: { value: DesignView; label: string }[] = [
 export interface StudioHeaderProps {
   activeTab: DesignView;
   onTabChange: (tab: DesignView) => void;
+  score: number;
+  onScoreClick?: () => void;
   branch: string;
   layout: LayoutMode;
   onLayoutChange: (l: LayoutMode) => void;
@@ -693,6 +695,7 @@ export interface StudioHeaderProps {
   fileMenuSlot?: ReactNode;
   showFileMenu?: boolean;
   headerBadgesSlot?: ReactNode;
+  showScore?: boolean;
   onExport: () => void;
   exportMenuSlot?: ReactNode;
   repoBadge?: ReactNode;
@@ -716,6 +719,7 @@ function StudioHeader(p: StudioHeaderProps) {
 
   const showExit = p.showExit ?? true;
   const showFileMenu = p.showFileMenu ?? true;
+  const showScore = p.showScore ?? true;
   const showCommit = p.showCommit ?? true;
   const showRun = p.showRun ?? true;
   const showSubmit = p.showSubmit ?? true;
@@ -749,6 +753,15 @@ function StudioHeader(p: StudioHeaderProps) {
       </nav>
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
+        {showScore && (
+          <button
+            type="button"
+            onClick={p.onScoreClick}
+            className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#4F6CC4] bg-[#5E7DD5] px-2.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-[#4F6CC4] cursor-pointer"
+          >
+            Score <b>{p.score}%</b>
+          </button>
+        )}
         {p.exportMenuSlot ?? <Button size="sm" className="h-7" onClick={p.onExport}>Export ▾</Button>}
         {p.repoBadge}
         {showCommit && (
@@ -2245,6 +2258,8 @@ export default function SystemDesignStudio({
           setView("board"); // tabs always return to the board
           onTabChange?.(t);
         }}
+        score={score}
+        onScoreClick={onScoreClick}
         branch={status.branch}
         layout={layout}
         onLayoutChange={() => {}}
@@ -2254,6 +2269,7 @@ export default function SystemDesignStudio({
         fileMenuSlot={fileMenuSlot}
         showFileMenu={showFileMenu}
         headerBadgesSlot={headerBadgesSlot}
+        showScore={showScore}
         onExport={onExport ?? (() => { })}
         exportMenuSlot={exportMenuSlot}
         repoBadge={repoBadge}
@@ -2351,43 +2367,24 @@ export default function SystemDesignStudio({
             />
           )}
 
-          {((showMentorPanel && !mentorOpen) || showScore) && (
-            <div className="absolute right-0 top-[14%] z-30 flex flex-col items-end gap-2">
-              {showMentorPanel && !mentorOpen && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMentorOpenSeq((s) => s + 1);
-                    setMentorOpen(true);
-                  }}
-                  aria-label="Open AI Mentor"
-                  className="flex flex-col items-center gap-1.5 rounded-l-xl border border-r-0 border-[#4F6CC4] bg-[#5E7DD5] px-2 py-3 text-white shadow-sm transition-colors hover:bg-[#4F6CC4] cursor-pointer"
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-white" aria-hidden="true">
-                    <rect x="4" y="6" width="16" height="12" rx="3" />
-                    <path d="M9 11h.01M15 11h.01M9 15h6M12 6V3" strokeLinecap="round" />
-                  </svg>
-                  <span className="text-[12px] font-medium tracking-wide [writing-mode:vertical-rl]">
-                    AI Mentor
-                  </span>
-                </button>
-              )}
-              {showScore && (
-                <button
-                  type="button"
-                  onClick={onScoreClick}
-                  aria-label={`Score ${score}%`}
-                  className="flex flex-col items-center gap-1.5 rounded-l-xl border border-r-0 border-[#4F6CC4] bg-[#5E7DD5] px-2 py-3 text-white shadow-sm transition-colors hover:bg-[#4F6CC4] cursor-pointer"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="text-white" aria-hidden="true">
-                    <path d="M12 20V10M18 20V4M6 20v-4" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  <span className="text-[12px] font-medium tracking-wide [writing-mode:vertical-rl]">
-                    Score {score}%
-                  </span>
-                </button>
-              )}
-            </div>
+          {showMentorPanel && !mentorOpen && (
+            <button
+              type="button"
+              onClick={() => {
+                setMentorOpenSeq((s) => s + 1);
+                setMentorOpen(true);
+              }}
+              aria-label="Open AI Mentor"
+              className="absolute right-0 top-[20%] z-30 -translate-y-1/2 flex flex-col items-center gap-1.5 rounded-l-xl border border-r-0 border-[#4F6CC4] bg-[#5E7DD5] px-2 py-3 text-white shadow-sm transition-colors hover:bg-[#4F6CC4] cursor-pointer"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-white" aria-hidden="true">
+                <rect x="4" y="6" width="16" height="12" rx="3" />
+                <path d="M9 11h.01M15 11h.01M9 15h6M12 6V3" strokeLinecap="round" />
+              </svg>
+              <span className="text-[12px] font-medium tracking-wide [writing-mode:vertical-rl]">
+                AI Mentor
+              </span>
+            </button>
           )}
         </div>
 

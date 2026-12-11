@@ -2844,14 +2844,9 @@ export function SystemDesignStudio({
       <div className="flex-1 overflow-y-auto p-4 text-xs space-y-4">
         {sidebarTab === "problem" && (
           <div className="space-y-4">
-            <div>
-              <span className="inline-block rounded bg-[#E3EBFA] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#2A4F9A]">
-                {ticketData?.tag || "System Design"}
-              </span>
-              <h2 className="text-base font-semibold mt-1.5 text-slate-900 leading-snug">
-                {taskTitle}
-              </h2>
-            </div>
+            <h2 className="text-base font-semibold text-slate-900 leading-snug">
+              {taskTitle}
+            </h2>
 
             <div className="text-slate-600 leading-relaxed prose prose-xs max-w-none [&>h3]:text-slate-900 [&>h3]:font-semibold [&>h3]:text-sm [&>h3]:mt-3 [&>h3]:mb-1 [&>p]:mb-2 [&>ul]:list-disc [&>ul]:pl-4 [&>ul]:mb-2 [&>ol]:list-decimal [&>ol]:pl-4 [&>ol]:mb-2 [&_code]:bg-slate-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[11px] [&_code]:font-mono">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -3385,12 +3380,6 @@ export function SystemDesignStudio({
         <Clock className="h-3 w-3" />
         <span className="font-mono text-slate-700">{timeStr}</span>
       </span>
-      {savedAt && (
-        <span className="inline-flex items-center gap-1 text-green-700">
-          <Check className="h-3 w-3" />
-          Saved {savedAt}
-        </span>
-      )}
     </div>
   ) : null;
 
