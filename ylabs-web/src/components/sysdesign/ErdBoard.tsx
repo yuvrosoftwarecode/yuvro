@@ -139,7 +139,7 @@ export function ErdBoard({ src }: { src: string }) {
               </div>
               {t.cols.map(c => (
                 <div key={c.name} title={c.note} className="flex items-center gap-1.5 border-t px-3 font-mono text-[11px] hover:bg-accent" style={{ height: RH }}>
-                  <span className="w-3.5 shrink-0">{c.pk ? <KeyRound className="h-3 w-3 text-amber-500" /> : c.ref ? <Link2 className="h-3 w-3 text-primary" /> : null}</span>
+                  <span className="w-3.5 shrink-0">{c.pk ? <KeyRound className="h-3 w-3 text-[#5E7DD5]" /> : c.ref ? <Link2 className="h-3 w-3 text-primary" /> : null}</span>
                   <span className={`truncate ${c.pk ? "font-semibold" : ""}`}>{c.name}</span>
                   {c.unique && !c.pk && <span className="rounded bg-muted px-1 text-[8px] uppercase text-muted-foreground">uq</span>}
                   <span className="ml-auto text-muted-foreground">{c.type}</span>

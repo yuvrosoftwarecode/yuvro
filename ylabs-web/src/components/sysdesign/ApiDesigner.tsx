@@ -7,7 +7,7 @@ export type ApiEndpoint = { id: string; method: string; path: string; summary?: 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const METHOD_CLS: Record<string, string> = {
   GET: "bg-primary/15 text-primary", POST: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-  PUT: "bg-amber-500/15 text-amber-600 dark:text-amber-400", PATCH: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  PUT: "bg-[#EEF3FC] text-[#3B6FD4]", PATCH: "bg-[#EEF3FC] text-[#3B6FD4]",
   DELETE: "bg-destructive/15 text-destructive",
 };
 export const MethodBadge = ({ m }: { m: string }) => <span className={`inline-block w-14 shrink-0 rounded px-1.5 py-0.5 text-center font-mono text-[10px] font-bold ${METHOD_CLS[m] ?? "bg-muted"}`}>{m}</span>;
@@ -106,14 +106,14 @@ export function ApiDesigner({ apis, setApis, onOpenExamples }: {
             <div className="flex min-h-0 flex-col gap-1">
               <div className="text-[11px] text-muted-foreground">Request body / query <span className="opacity-70">(optional)</span></div>
               <textarea value={sel.request ?? ""} onChange={e => upd({ request: e.target.value })} spellCheck={false} placeholder={'{\n  "field": "value"\n}'} className={code} />
-              {jsonError(sel.request) && <div className="text-[10px] text-amber-600">{jsonError(sel.request)}</div>}
+              {jsonError(sel.request) && <div className="text-[10px] text-slate-500">{jsonError(sel.request)}</div>}
             </div>
             <div className="flex min-h-0 flex-col gap-1">
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground">Response <span className="opacity-70">(optional)</span>
                 <input value={sel.status ?? ""} onChange={e => upd({ status: e.target.value })} placeholder="200 OK" className="ml-auto w-28 rounded border bg-transparent px-1.5 py-0.5 font-mono text-[11px] outline-none" />
               </div>
               <textarea value={sel.response ?? ""} onChange={e => upd({ response: e.target.value })} spellCheck={false} placeholder={'{\n  "id": 1\n}'} className={code} />
-              {jsonError(sel.response) && <div className="text-[10px] text-amber-600">{jsonError(sel.response)}</div>}
+              {jsonError(sel.response) && <div className="text-[10px] text-slate-500">{jsonError(sel.response)}</div>}
             </div>
           </div>
         </div>

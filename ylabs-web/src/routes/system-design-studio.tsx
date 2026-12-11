@@ -94,6 +94,7 @@ import { MarkdownPreview } from "@/components/sysdesign/MarkdownNotes";
 import { DiagramBoard, HldPalette, type SDNode, type SDEdge, type Sel } from "@/components/sysdesign/DesignCanvas";
 import { ExamplesButton } from "@/components/sysdesign/ExamplesButton";
 import { useCreditWallet } from "@/context/CreditWalletContext";
+import { WalletBalanceBadge } from "@/components/credits/WalletBalanceBadge";
 import { type PlanTask } from "@/components/common/ai-buddy/AIMentor";
 import { AdminShell } from "@/components/admin/AdminShell";
 import NewSystemDesignStudio, {
@@ -4011,6 +4012,13 @@ export function SystemDesignStudio({
         showLayoutControls={!isLandingPage}
         showMentorPanel={!isLandingPage}
         showBottomPanel={!isLandingPage}
+        aiCreditsSlot={
+          <WalletBalanceBadge
+            variant="minimal"
+            accent="blue"
+            className="!text-[11px] font-mono cursor-pointer"
+          />
+        }
         onCommit={() => setIsCommitDialogOpen(true)}
         committing={isCommitting}
         onRun={handleRun}

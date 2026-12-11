@@ -544,7 +544,7 @@ function Badge({ children, tone = "blue" }: { children: ReactNode; tone?: "blue"
 const pillStyles: Record<StepStatus, string> = {
   "not-started": "bg-slate-100 text-slate-600",
   "in-progress": "bg-[#EEF3FC] text-[#3B6FD4]",
-  "needs-fix": "bg-amber-100 text-amber-800",
+  "needs-fix": "bg-slate-100 text-slate-700",
   done: "bg-green-100 text-green-800",
 };
 function StatusPill({ status }: { status: StepStatus }) {
@@ -561,7 +561,7 @@ function StatusDot({ status }: { status: StepStatus }) {
   return (
     <span
       aria-label={statusLabel[status]}
-      className={cx("h-4 w-4 shrink-0 rounded-full border-2", status === "needs-fix" ? "border-amber-600" : status === "in-progress" ? "border-[#3B6FD4]" : "border-slate-300")}
+      className={cx("h-4 w-4 shrink-0 rounded-full border-2", status === "needs-fix" ? "border-slate-500" : status === "in-progress" ? "border-[#3B6FD4]" : "border-slate-300")}
     />
   );
 }
@@ -1647,7 +1647,7 @@ function TasksView({
                 >
                   <StatusDot status={status} />
                   <span className="flex-1">{step.title}</span>
-                  {status === "needs-fix" && <span className="text-[11px] font-medium text-amber-700">Needs fix</span>}
+                  {status === "needs-fix" && <span className="text-[11px] font-medium text-slate-600">Needs fix</span>}
                 </button>
               );
             })}
@@ -1708,7 +1708,7 @@ function StepDetail({
       </div>
 
       {status === "needs-fix" && lastAgent && !lastAgent.boardChanged && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-[13px] text-slate-700">
           AI ran this step in {lastAgent.durationSec}s, but the board did not change. It stays open until the check passes.
         </div>
       )}
@@ -1791,7 +1791,7 @@ function StepDetail({
               <div key={s.id} className="flex h-[38px] items-center gap-2.5 border-b border-slate-100 px-3 text-xs text-slate-700 last:border-b-0">
                 <span className="font-semibold">#{step.sessions.length - i} {s.type}</span>
                 <span className="font-mono text-slate-500">{s.time} · {s.durationSec}s · {s.model}</span>
-                {s.type === "Agent" && !s.boardChanged && <span className="text-amber-700">no board change</span>}
+                {s.type === "Agent" && !s.boardChanged && <span className="text-slate-500">no board change</span>}
                 <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onViewSession?.(s, step)}>View session</Button>
                 <Button size="sm" disabled={ctrl.busy} onClick={() => ctrl.runAgent(step.id)}>Re-run</Button>
               </div>
@@ -2106,6 +2106,7 @@ export interface SystemDesignStudioProps {
   showLayoutControls?: boolean;
   showMentorPanel?: boolean;
   showBottomPanel?: boolean;
+  aiCreditsSlot?: ReactNode;
   renderMentorMarkdown?: (markdown: string) => ReactNode;
   onFileMenu?: () => void;
   onExport?: () => void;
@@ -2166,6 +2167,7 @@ export default function SystemDesignStudio({
   showLayoutControls = true,
   showMentorPanel = true,
   showBottomPanel = true,
+  aiCreditsSlot,
   renderMentorMarkdown,
   onFileMenu,
   onExport,
@@ -2526,7 +2528,11 @@ export default function SystemDesignStudio({
         <span className="whitespace-nowrap">{status.activeTabLabel}</span>
         <span className="whitespace-nowrap">{status.components} components · {status.connections} connection{status.connections === 1 ? "" : "s"}</span>
         <span className="whitespace-nowrap">{status.apiEndpoints} API endpoints</span>
-        <span className="ml-auto whitespace-nowrap">AI Credits <b className="text-[#3B6FD4]">{status.aiCredits.toLocaleString("en-IN")}</b></span>
+        <div className="ml-auto whitespace-nowrap">
+          {aiCreditsSlot ?? (
+            <span>AI Credits <b className="text-[#3B6FD4]">{status.aiCredits.toLocaleString("en-IN")}</b></span>
+          )}
+        </div>
       </footer>
     </div>
   );

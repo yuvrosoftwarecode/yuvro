@@ -37,7 +37,7 @@ const getPackIcon = (packId: string) => {
     case "starter":
       return <Sparkles className="w-5 h-5 text-blue-500" />;
     case "pro":
-      return <Zap className="w-5 h-5 text-amber-500" />;
+      return <Zap className="w-5 h-5 text-[#5E7DD5]" />;
     case "power":
       return <Flame className="w-5 h-5 text-rose-500" />;
     default:
@@ -242,10 +242,10 @@ export const CreditPurchaseModal: React.FC = () => {
         }
       }}
     >
-      <DialogContent className="max-w-xl p-6 bg-background border-border shadow-2xl">
+      <DialogContent className="max-w-xl p-6 bg-white border-slate-200 shadow-lg">
         <DialogHeader className="space-y-1 text-left">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500">
+            <div className="w-8 h-8 rounded-lg bg-[#EEF3FC] border border-[#C8D8F8] flex items-center justify-center text-[#3B6FD4]">
               <Coins className="w-4 h-4" />
             </div>
             <DialogTitle className="text-xl font-bold tracking-tight">
@@ -260,12 +260,12 @@ export const CreditPurchaseModal: React.FC = () => {
 
         {/* Ambiguous Verification / Error State */}
         {verificationError && (
-          <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs space-y-2">
+          <div className="p-3.5 rounded-lg bg-[#EEF3FC] border border-[#C8D8F8] text-[#1F3F80] text-xs space-y-2">
             <div className="flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-[#3B6FD4] mt-0.5 shrink-0" />
               <div>
                 <p className="font-semibold">Verification Notice</p>
-                <p className="mt-0.5 text-muted-foreground dark:text-amber-300">
+                <p className="mt-0.5 text-slate-600">
                   {verificationError}
                 </p>
               </div>
@@ -276,7 +276,7 @@ export const CreditPurchaseModal: React.FC = () => {
                   type="button"
                   onClick={handleRetryVerification}
                   disabled={isVerifying}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-600 text-white font-medium text-xs hover:bg-amber-700 transition-colors disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#5E7DD5] text-white font-medium text-xs hover:bg-[#4F6CC4] transition-colors disabled:opacity-50"
                 >
                   {isVerifying ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
