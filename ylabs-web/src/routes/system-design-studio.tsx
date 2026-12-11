@@ -92,6 +92,7 @@ import { ApiDesigner, ApiDocs, type ApiEndpoint } from "@/components/sysdesign/A
 import { ErdBoard } from "@/components/sysdesign/ErdBoard";
 import { MarkdownPreview } from "@/components/sysdesign/MarkdownNotes";
 import { DiagramBoard, HldPalette, type SDNode, type SDEdge, type Sel } from "@/components/sysdesign/DesignCanvas";
+import { ExamplesButton } from "@/components/sysdesign/ExamplesButton";
 import { useCreditWallet } from "@/context/CreditWalletContext";
 import { type PlanTask } from "@/components/common/ai-buddy/AIMentor";
 import { AdminShell } from "@/components/admin/AdminShell";
@@ -257,12 +258,13 @@ function MermaidView({ code }: { code: string }) {
   );
 }
 
-function SplitEditor({ value, onChange, preview, hint, onOpenExamples }: {
+function SplitEditor({ value, onChange, preview, hint, onOpenExamples, triggerKey }: {
   value: string;
   onChange: (v: string) => void;
   preview: React.ReactNode;
   hint: string;
   onOpenExamples?: () => void;
+  triggerKey?: string;
 }) {
   const [splitPct, setSplitPct] = useState(40);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -290,16 +292,7 @@ function SplitEditor({ value, onChange, preview, hint, onOpenExamples }: {
       <div style={{ width: `${splitPct}%` }} className="flex min-h-0 min-w-[240px] flex-col border-b md:border-b-0 md:border-r border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-3 py-1.5 text-[11px] text-slate-500 bg-slate-50/70 flex items-center justify-between gap-1">
           <span className="truncate">{hint}</span>
-          {onOpenExamples && (
-            <button
-              type="button"
-              onClick={onOpenExamples}
-              className="p-1 rounded-md border border-slate-200 hover:bg-[#EEF3FC] text-slate-500 hover:text-[#3B6FD4] transition-colors shrink-0 cursor-pointer"
-              title="View Examples"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-            </button>
-          )}
+          {onOpenExamples && <ExamplesButton onClick={onOpenExamples} triggerKey={triggerKey} />}
         </div>
         <textarea value={value} onChange={e => onChange(e.target.value)} spellCheck={false}
           className="min-h-[300px] flex-1 resize-none bg-white p-3 font-mono text-[12.5px] leading-relaxed text-slate-800 outline-none" />
@@ -3450,6 +3443,8 @@ export function SystemDesignStudio({
     if (activeTab === "sequence") {
       return (
         <SplitEditor
+          key="sequence"
+          triggerKey="sequence"
           value={seq}
           onChange={setSeq}
           hint="Mermaid sequenceDiagram — live preview"
@@ -3461,6 +3456,8 @@ export function SystemDesignStudio({
     if (activeTab === "schema") {
       return (
         <SplitEditor
+          key="schema"
+          triggerKey="schema"
           value={schema}
           onChange={setSchema}
           hint="dbdiagram.io-style DBML: Table name { col type [pk, unique, ref: > other.id] }"

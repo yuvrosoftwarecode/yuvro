@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Trash2, ZoomIn, ZoomOut, Maximize, Search, FileCode2, Copy, Check, BookOpen } from "lucide-react";
+import { Trash2, ZoomIn, ZoomOut, Maximize, Search, FileCode2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ExamplesButton } from "@/components/sysdesign/ExamplesButton";
 import { SD_PALETTE, type SDItem } from "@/lib/sdComponents";
 import {
   Dialog,
@@ -416,16 +417,7 @@ export function HldPalette({ onAddItem, onOpenExamples, className }: {
               className="w-full bg-transparent text-xs outline-none"
             />
           </div>
-          {onOpenExamples && (
-            <button
-              type="button"
-              onClick={onOpenExamples}
-              className="p-1.5 rounded-md border border-slate-200 hover:bg-[#EEF3FC] text-slate-500 hover:text-[#3B6FD4] transition-colors shrink-0 cursor-pointer"
-              title="View Examples"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-            </button>
-          )}
+          {onOpenExamples && <ExamplesButton onClick={onOpenExamples} triggerKey="hld" />}
         </div>
         <p className="text-[10px] text-muted-foreground">Drag onto board or click to add.</p>
       </div>

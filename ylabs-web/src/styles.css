@@ -1299,11 +1299,11 @@
     opacity: 1;
   }
   82% {
-    --mentor-glow-angle: 720deg;
+    --mentor-glow-angle: 360deg;
     opacity: 1;
   }
   100% {
-    --mentor-glow-angle: 720deg;
+    --mentor-glow-angle: 360deg;
     opacity: 0;
   }
 }
@@ -1323,7 +1323,7 @@
 .mentor-glow-panel {
   border: none;
   box-shadow: -4px 0 18px -2px rgba(147, 197, 253, 0.36);
-  animation: mentor-glow-border-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: mentor-glow-border-pulse 3.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .mentor-glow-beam {
@@ -1353,14 +1353,43 @@
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
-  animation: mentor-glow-beam-run 2.4s linear forwards;
+  animation: mentor-glow-beam-run 3.2s linear forwards;
+}
+
+.examples-glow-beam {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--mentor-glow-angle),
+    transparent 0deg,
+    transparent 200deg,
+    #1e3a8a 255deg,
+    #3b6fd4 310deg,
+    #93b4f7 345deg,
+    transparent 360deg
+  );
+  filter: drop-shadow(0 0 5px rgba(29, 78, 216, 0.72));
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: mentor-glow-beam-run 2s linear forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .mentor-glow-panel {
     animation: none;
   }
-  .mentor-glow-beam {
+  .mentor-glow-beam,
+  .examples-glow-beam {
     display: none;
   }
 }

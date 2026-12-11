@@ -2189,7 +2189,7 @@ export default function SystemDesignStudio({
   const [panelCollapsed, setPanelCollapsed] = useState(true);
   const [bottomTab, setBottomTab] = useState<"plan" | "solution">("plan");
   const [leftWidth, setLeftWidth] = useState(276);
-  const [paletteWidth, setPaletteWidth] = useState(216);
+  const [paletteWidth, setPaletteWidth] = useState(264);
   const [bottomHeight, setBottomHeight] = useState(286);
   const [mentorWidth, setMentorWidth] = useState(372);
 
@@ -2383,7 +2383,7 @@ export default function SystemDesignStudio({
                     <div
                       role="separator"
                       aria-orientation="vertical"
-                      onPointerDown={startDragResize("x", paletteWidth, 160, 380, false, setPaletteWidth)}
+                      onPointerDown={startDragResize("x", paletteWidth, 160, 400, false, setPaletteWidth)}
                       className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
                       title="Drag to resize component palette"
                     />

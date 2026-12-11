@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Plus, Trash2, BookOpen } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ExamplesButton } from "@/components/sysdesign/ExamplesButton";
 
 export type ApiEndpoint = { id: string; method: string; path: string; summary?: string; request?: string; status?: string; response?: string };
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
@@ -40,28 +41,37 @@ export function ApiDesigner({ apis, setApis, onOpenExamples }: {
   onOpenExamples?: () => void;
 }) {
   const [selId, setSelId] = useState<string | null>(apis[0]?.id ?? null);
+  const [listWidth, setListWidth] = useState(296);
   const sel = apis.find(a => a.id === selId) ?? apis[0];
   const upd = (patch: Partial<ApiEndpoint>) => sel && setApis(as => as.map(a => a.id === sel.id ? { ...a, ...patch } : a));
   const add = () => { const id = `api${Date.now()}`; setApis(as => [...as, { id, method: "GET", path: "/api/v1/", summary: "", status: "200 OK" }]); setSelId(id); };
   const field = "w-full rounded-md border bg-transparent px-2 py-1.5 text-xs outline-none focus:border-primary";
   const code = "min-h-[120px] w-full flex-1 resize-none rounded-md border bg-background p-2 font-mono text-[12px] text-foreground outline-none focus:border-primary";
 
+  const onResizeList = (e: { preventDefault: () => void; clientX: number }) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const init = listWidth;
+    const onMove = (ev: PointerEvent) => {
+      setListWidth(Math.max(230, Math.min(460, Math.round(init + (ev.clientX - startX)))));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+    };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
   return (
-    <div className="grid h-full grid-cols-[220px_minmax(0,1fr)]">
-      <aside className="flex min-h-0 flex-col border-r">
-        <div className="flex items-center justify-between border-b px-3 py-2 text-[11px] text-muted-foreground gap-1">
-          <span>{apis.length} endpoints</span>
-          <div className="flex items-center gap-1">
-            {onOpenExamples && (
-              <button
-                type="button"
-                onClick={onOpenExamples}
-                className="p-1 rounded-md border border-slate-200 hover:bg-[#EEF3FC] text-slate-500 hover:text-[#3B6FD4] transition-colors cursor-pointer"
-                title="View Examples"
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-              </button>
-            )}
+    <div className="flex h-full min-h-0">
+      <aside style={{ width: listWidth }} className="flex min-h-0 shrink-0 flex-col border-r">
+        <div className="flex items-center justify-between border-b px-3 py-2 text-[11px] text-muted-foreground gap-1.5">
+          <span className="truncate">{apis.length} endpoints</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenExamples && <ExamplesButton onClick={onOpenExamples} triggerKey="api" />}
             <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={add}><Plus className="h-3 w-3" />Add</Button>
           </div>
         </div>
@@ -74,8 +84,16 @@ export function ApiDesigner({ apis, setApis, onOpenExamples }: {
           ))}
         </div>
       </aside>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        onPointerDown={onResizeList}
+        className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
+        title="Drag to resize endpoints list"
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
       {sel ? (
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <div className="flex gap-2">
             <select value={sel.method} onChange={e => upd({ method: e.target.value })} className={`${field} w-28 font-mono font-semibold`}>
               {METHODS.map(m => <option key={m} value={m} className="bg-background">{m}</option>)}
@@ -99,7 +117,8 @@ export function ApiDesigner({ apis, setApis, onOpenExamples }: {
             </div>
           </div>
         </div>
-      ) : <div className="grid place-items-center text-sm text-muted-foreground">Add an endpoint to start designing your REST API.</div>}
+      ) : <div className="grid flex-1 place-items-center text-sm text-muted-foreground">Add an endpoint to start designing your REST API.</div>}
+      </div>
     </div>
   );
 }
