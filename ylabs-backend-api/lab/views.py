@@ -1,6 +1,7 @@
 import json
 import re
 import shutil
+import tempfile
 from rest_framework import viewsets, status
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.views import APIView
@@ -11,7 +12,8 @@ from .models import (
     UserLabEnrollment, UserLabSprintTicketSubmission,
     TicketProgressStatus, UserLabActivity, SystemDesign, LabType,
     LearnRecurringTask, LearnRecurringTaskEnrollment,
-    WeeklyTask, WeeklyTaskEnrollment
+    WeeklyTask, WeeklyTaskEnrollment,
+    VitarkaProject,
 )
 from .serializers import (
     LabSerializer,
@@ -24,6 +26,7 @@ from .serializers import (
     LearnRecurringTaskEnrollmentSerializer,
     WeeklyTaskSerializer,
     WeeklyTaskEnrollmentSerializer,
+    VitarkaProjectSerializer,
 )
 from .system_design_utils import (
     normalize_system_design,
@@ -176,6 +179,475 @@ class LabSprintViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+def _sanitize_github_error(msg, token=None):
+    text = str(msg or "")
+    if token:
+        text = text.replace(token, "***")
+    return text
+
+
+def _extract_repo_full_name(raw_repo, default_username=None):
+    val = (raw_repo or "").strip()
+    if val.endswith(".git"):
+        val = val[:-4]
+    if "github.com/" in val:
+        val = val.split("github.com/", 1)[1].strip("/")
+    parts = [p for p in val.split("/") if p]
+    if len(parts) >= 2:
+        return f"{parts[0]}/{parts[1]}"
+    if len(parts) == 1 and default_username:
+        return f"{default_username}/{parts[0]}"
+    return ""
+
+
+def _create_github_repo_for_user(user, raw_name, private=True):
+    clean_name = re.sub(r'[^a-zA-Z0-9._-]', '-', (raw_name or "").strip()).strip('.-') or f"yuvro-project-{int(timezone.now().timestamp())}"
+    client = GithubClient(user.id)
+    if not client._fetch_token():
+        raise ValidationError("GitHub account not connected. Please connect your GitHub account first.")
+    try:
+        repo_data = client.create_repository(clean_name, private=private)
+    except Exception as e:
+        raise ValidationError(_sanitize_github_error(e, client.access_token))
+    return {
+        "client": client,
+        "github_repo_name": repo_data.get("name", clean_name),
+        "github_repo_url": repo_data.get("url", ""),
+        "default_branch": repo_data.get("default_branch") or "main",
+    }
+
+
+def _import_github_repo_files(user, raw_repo, branch=""):
+    clean_input = (raw_repo or "").strip()
+    if not clean_input:
+        raise ValidationError("Git repository URL or owner/repo is required.")
+
+    client = GithubClient(user.id)
+    has_token = client._fetch_token()
+    full_name = _extract_repo_full_name(clean_input, default_username=client.github_username if has_token else None)
+    if not full_name and not clean_input.startswith(("http://", "https://")):
+        raise ValidationError("Invalid repository format. Use owner/repo or a full GitHub URL.")
+
+    repo_url = clean_input.replace(".git", "") if clean_input.startswith(("http://", "https://")) else f"https://github.com/{full_name}"
+    repo_name = full_name or clean_input.split("/")[-1].replace(".git", "")
+    default_branch = (branch or "").strip() or "main"
+    token = client.access_token if has_token else None
+
+    if has_token and full_name and "github.com" in repo_url:
+        try:
+            repo_data = client.connect_existing_repository(full_name)
+            repo_name = repo_data.get("name", repo_name.split("/")[-1])
+            repo_url = repo_data.get("url", repo_url)
+            if not branch:
+                default_branch = repo_data.get("default_branch") or "main"
+        except Exception as e:
+            raise ValidationError(_sanitize_github_error(e, token))
+
+    clone_url = repo_url
+    if token and "github.com" in clone_url and "@" not in clone_url:
+        clone_url = clone_url.replace("https://github.com/", f"https://{token}@github.com/")
+
+    files_out = {}
+    skip_dirs = {".git", "node_modules", "__pycache__", ".venv", "venv", ".next", "dist", "build"}
+    total_bytes = 0
+    max_total_bytes = 4 * 1024 * 1024
+    max_file_bytes = 512 * 1024
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        try:
+            cmd = ["git", "clone", "--depth", "1"]
+            if default_branch:
+                cmd += ["--branch", default_branch]
+            cmd += [clone_url, tmp_dir]
+            run_git_with_token(cmd, token)
+        except Exception:
+            if default_branch:
+                for entry in os.listdir(tmp_dir):
+                    p = os.path.join(tmp_dir, entry)
+                    shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) else os.remove(p)
+                try:
+                    run_git_with_token(["git", "clone", "--depth", "1", clone_url, tmp_dir], token)
+                except Exception as e2:
+                    err_detail = e2.stderr.decode("utf-8", errors="replace") if getattr(e2, "stderr", None) else str(e2)
+                    raise ValidationError(_sanitize_github_error(err_detail, token))
+            else:
+                raise
+
+        branch_proc = subprocess.run(
+            ["git", "-c", "safe.directory=*", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=tmp_dir,
+            capture_output=True,
+            text=True,
+        )
+        if branch_proc.returncode == 0 and branch_proc.stdout.strip() and branch_proc.stdout.strip() != "HEAD":
+            default_branch = branch_proc.stdout.strip()
+
+        for root, dirs, filenames in os.walk(tmp_dir):
+            dirs[:] = [d for d in dirs if d not in skip_dirs]
+            for fname in sorted(filenames):
+                if len(files_out) >= 250 or total_bytes >= max_total_bytes:
+                    break
+                full_path = os.path.join(root, fname)
+                rel_path = os.path.relpath(full_path, tmp_dir).replace("\\", "/")
+                if any(x in rel_path.lower() for x in ["yuvro_scoring_rules", "scoring_rules"]):
+                    continue
+                try:
+                    size = os.path.getsize(full_path)
+                    if size > max_file_bytes or total_bytes + size > max_total_bytes:
+                        continue
+                    with open(full_path, "r", encoding="utf-8") as f:
+                        content = f.read()
+                    files_out[rel_path] = content
+                    total_bytes += len(content.encode("utf-8"))
+                except (UnicodeDecodeError, OSError):
+                    continue
+
+    return {
+        "files": files_out,
+        "github_repo_name": repo_name,
+        "github_repo_url": repo_url,
+        "default_branch": default_branch or "main",
+    }
+
+
+def _link_github_repo_for_user(user, raw_repo):
+    client = GithubClient(user.id)
+    if not client._fetch_token():
+        raise ValidationError("GitHub account not connected. Please connect your GitHub account first.")
+    full_name = _extract_repo_full_name(raw_repo, default_username=client.github_username)
+    if not full_name:
+        raise ValidationError("Invalid repository format. Use owner/repo or a GitHub URL.")
+    try:
+        repo_data = client.connect_existing_repository(full_name)
+    except Exception as e:
+        raise ValidationError(_sanitize_github_error(e, client.access_token))
+    return {
+        "client": client,
+        "github_repo_name": repo_data.get("name", full_name.split("/")[-1]),
+        "github_repo_url": repo_data.get("url", f"https://github.com/{full_name}"),
+        "default_branch": repo_data.get("default_branch") or "main",
+    }
+
+
+def _write_files_safely(root_dir, files, clean_existing=False):
+    os.makedirs(root_dir, exist_ok=True)
+    real_root = os.path.realpath(root_dir)
+    if clean_existing:
+        for entry in os.listdir(real_root):
+            if entry == ".git":
+                continue
+            entry_path = os.path.join(real_root, entry)
+            if os.path.isdir(entry_path):
+                shutil.rmtree(entry_path, ignore_errors=True)
+            else:
+                try:
+                    os.remove(entry_path)
+                except OSError:
+                    pass
+    for fname, content in (files or {}).items():
+        if not fname or not isinstance(content, str):
+            continue
+        rel_path = fname.lstrip("/")
+        lower_name = rel_path.lower()
+        if any(x in lower_name for x in ["yuvro_scoring_rules", "scoring_rules", ".git/", "__pycache__"]) or lower_name.startswith(".git"):
+            continue
+        target_path = os.path.realpath(os.path.join(real_root, rel_path))
+        if target_path == real_root or os.path.commonpath([real_root, target_path]) != real_root:
+            continue
+        os.makedirs(os.path.dirname(target_path), exist_ok=True)
+        with open(target_path, "w", encoding="utf-8") as f:
+            f.write(content)
+    return real_root
+
+
+def _sync_git_repo_head(workspace_dir, auth_repo_url, git_name, git_email, target_branch, access_token, checkout_remote=True):
+    os.makedirs(workspace_dir, exist_ok=True)
+    real_ws = os.path.realpath(workspace_dir)
+    git_dir = os.path.join(real_ws, ".git")
+
+    subprocess.run(["git", "-c", "safe.directory=*", "init"], cwd=real_ws, check=True, capture_output=True)
+    subprocess.run(["git", "-c", "safe.directory=*", "config", "user.name", git_name], cwd=real_ws, check=True, capture_output=True)
+    subprocess.run(["git", "-c", "safe.directory=*", "config", "user.email", git_email], cwd=real_ws, check=True, capture_output=True)
+
+    # Clear any interrupted rebase/merge state from earlier failed attempts
+    for leftover in ("rebase-merge", "rebase-apply"):
+        shutil.rmtree(os.path.join(git_dir, leftover), ignore_errors=True)
+    for leftover_file in ("MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "index.lock", "HEAD.lock"):
+        p = os.path.join(git_dir, leftover_file)
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+    proc = subprocess.run(["git", "-c", "safe.directory=*", "remote", "get-url", "origin"], cwd=real_ws, capture_output=True, text=True)
+    if proc.returncode == 0:
+        subprocess.run(["git", "-c", "safe.directory=*", "remote", "set-url", "origin", auth_repo_url], cwd=real_ws, check=True, capture_output=True)
+    else:
+        subprocess.run(["git", "-c", "safe.directory=*", "remote", "add", "origin", auth_repo_url], cwd=real_ws, check=True, capture_output=True)
+
+    remote_exists = False
+    try:
+        run_git_with_token(["git", "-c", "safe.directory=*", "fetch", "origin", target_branch], access_token, cwd=real_ws)
+        verify = subprocess.run(
+            ["git", "-c", "safe.directory=*", "rev-parse", "--verify", f"origin/{target_branch}"],
+            cwd=real_ws,
+            capture_output=True,
+            text=True,
+        )
+        remote_exists = verify.returncode == 0
+    except Exception:
+        remote_exists = False
+
+    if remote_exists:
+        if checkout_remote:
+            # Align HEAD and index with origin/<target_branch> before writing workspace files
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "checkout", "-f", "-B", target_branch, f"origin/{target_branch}"],
+                cwd=real_ws,
+                check=True,
+                capture_output=True,
+            )
+        else:
+            # Preserve existing working tree files while aligning HEAD parent with origin/<target_branch>
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "update-ref", f"refs/heads/{target_branch}", f"origin/{target_branch}"],
+                cwd=real_ws,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "symbolic-ref", "HEAD", f"refs/heads/{target_branch}"],
+                cwd=real_ws,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "read-tree", f"origin/{target_branch}"],
+                cwd=real_ws,
+                check=True,
+                capture_output=True,
+            )
+    else:
+        # Empty remote repo: point HEAD cleanly to refs/heads/<target_branch> (safe for unborn & detached HEAD across all Git versions)
+        head_exists = subprocess.run(
+            ["git", "-c", "safe.directory=*", "rev-parse", "--verify", "HEAD"],
+            cwd=real_ws,
+            capture_output=True,
+            text=True,
+        ).returncode == 0
+        if head_exists and checkout_remote:
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "checkout", "-f", "-B", target_branch],
+                cwd=real_ws,
+                check=True,
+                capture_output=True,
+            )
+        elif head_exists:
+            head_sha = subprocess.run(
+                ["git", "-c", "safe.directory=*", "rev-parse", "HEAD"],
+                cwd=real_ws,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "update-ref", f"refs/heads/{target_branch}", head_sha],
+                cwd=real_ws,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "symbolic-ref", "HEAD", f"refs/heads/{target_branch}"],
+                cwd=real_ws,
+                check=True,
+                capture_output=True,
+            )
+        else:
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "symbolic-ref", "HEAD", f"refs/heads/{target_branch}"],
+                cwd=real_ws,
+                check=True,
+                capture_output=True,
+            )
+    return real_ws
+
+
+def _git_commit_and_push(workspace_dir, git_name, git_email, commit_message, target_branch, access_token):
+    subprocess.run(["git", "-c", "safe.directory=*", "add", "-A"], cwd=workspace_dir, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "safe.directory=*", "commit", "--allow-empty", "-m", commit_message, f"--author={git_name} <{git_email}>"],
+        cwd=workspace_dir,
+        check=True,
+        capture_output=True,
+    )
+    try:
+        run_git_with_token(["git", "-c", "safe.directory=*", "push", "-u", "origin", target_branch], access_token, cwd=workspace_dir)
+    except subprocess.CalledProcessError as push_err:
+        stderr_txt = (
+            push_err.stderr.decode("utf-8", errors="replace")
+            if isinstance(push_err.stderr, bytes)
+            else str(push_err.stderr or "")
+        ).lower()
+        if "non-fast-forward" in stderr_txt or "fetch first" in stderr_txt or "rejected" in stderr_txt:
+            run_git_with_token(["git", "-c", "safe.directory=*", "fetch", "origin", target_branch], access_token, cwd=workspace_dir)
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "reset", "--soft", f"origin/{target_branch}"],
+                cwd=workspace_dir,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-c", "safe.directory=*", "commit", "--allow-empty", "-m", commit_message, f"--author={git_name} <{git_email}>"],
+                cwd=workspace_dir,
+                check=True,
+                capture_output=True,
+            )
+            run_git_with_token(["git", "-c", "safe.directory=*", "push", "-u", "origin", target_branch], access_token, cwd=workspace_dir)
+        else:
+            raise
+
+
+def _push_workspace_to_github(user, workspace_dir, files, commit_message, github_repo_url="", github_repo_name="", branch="main", auto_create_repo_name=None, private=True, clean_existing=True):
+    client = GithubClient(user.id)
+    if not client._fetch_token():
+        raise ValidationError("GitHub account not connected. Please connect your GitHub account first.")
+
+    repo_url = (github_repo_url or "").strip()
+    repo_name = (github_repo_name or "").strip()
+    target_branch = (branch or "main").strip() or "main"
+
+    if not repo_url:
+        created = _create_github_repo_for_user(
+            user,
+            auto_create_repo_name or f"yuvro-project-{int(timezone.now().timestamp())}",
+            private=private,
+        )
+        repo_url = created["github_repo_url"]
+        repo_name = created["github_repo_name"]
+        target_branch = created["default_branch"] or target_branch
+    elif not repo_name:
+        repo_name = get_repo_name_from_url(repo_url)
+
+    git_name = client.github_username or user.username or "Student"
+    git_email = (
+        f"{client.github_username}@users.noreply.github.com"
+        if client.github_username
+        else (user.email or "student@yuvro.ai")
+    )
+
+    auth_repo_url = repo_url
+    if client.access_token and "github.com" in auth_repo_url and "@" not in auth_repo_url:
+        auth_repo_url = auth_repo_url.replace("https://github.com/", f"https://{client.access_token}@github.com/")
+
+    try:
+        real_ws = _sync_git_repo_head(
+            workspace_dir,
+            auth_repo_url,
+            git_name,
+            git_email,
+            target_branch,
+            client.access_token,
+        )
+        _write_files_safely(real_ws, files, clean_existing=clean_existing)
+
+        gitignore_path = os.path.join(real_ws, ".gitignore")
+        if not os.path.exists(gitignore_path):
+            with open(gitignore_path, "w", encoding="utf-8") as f:
+                f.write(".DS_Store\n*.tmp\nnode_modules/\n__pycache__/\n*.pyc\n")
+
+        _git_commit_and_push(real_ws, git_name, git_email, commit_message, target_branch, client.access_token)
+    except Exception as e:
+        err_detail = ""
+        if hasattr(e, "stderr") and e.stderr:
+            err_detail = e.stderr.decode("utf-8", errors="replace") if isinstance(e.stderr, bytes) else str(e.stderr)
+        raise Exception(_sanitize_github_error(err_detail or e, client.access_token))
+
+    return {
+        "status": "success",
+        "message": "Changes committed and pushed to GitHub successfully",
+        "github_repo_url": repo_url,
+        "github_repo_name": repo_name,
+        "branch": target_branch,
+        "commit_message": commit_message,
+    }
+
+
+def _build_system_design_files(title, clean_design):
+    hld_notes = clean_design.get("notes", {}).get("hld", "")
+    seq_code = clean_design.get("seq", "")
+    seq_notes = clean_design.get("notes", {}).get("sequence", "")
+    schema_code = clean_design.get("schema", "")
+    schema_notes = clean_design.get("notes", {}).get("schema", "")
+    apis = clean_design.get("apis", [])
+    api_notes = clean_design.get("notes", {}).get("api", "")
+
+    api_table_lines = ["| Method | Path | Summary | Response Status |", "| --- | --- | --- | --- |"]
+    if apis:
+        for a in apis:
+            m = a.get("method", "GET")
+            p = a.get("path", "/")
+            s = (a.get("summary") or "-").replace("|", "\\|")
+            st = (a.get("status") or "200 OK").replace("|", "\\|")
+            api_table_lines.append(f"| `{m}` | `{p}` | {s} | `{st}` |")
+    else:
+        api_table_lines.append("| - | - | *No endpoints defined* | - |")
+    api_table_md = "\n".join(api_table_lines)
+
+    readme_content = f"""# {title}
+
+Welcome to the **{title}** specification document.
+
+## 🏛️ High-Level Architecture (HLD)
+- **Components:** {len(clean_design.get('nodes', []))} services / datastores
+- **Connections:** {len(clean_design.get('edges', []))} network flows
+
+{hld_notes}
+
+## 🔄 Interaction Flows (Mermaid Sequence)
+```mermaid
+{seq_code or '// No sequence diagram defined'}
+```
+{seq_notes}
+
+## 🗄️ Database Modeling (DBML)
+```dbml
+{schema_code or '// No database schema defined'}
+```
+{schema_notes}
+
+## 🌐 REST API Endpoints
+{api_table_md}
+
+{api_notes}
+
+---
+*Created and exported from Yuvro System Design Studio*
+"""
+
+    files_to_write = {
+        "high_level_design.json": json.dumps({"nodes": clean_design.get("nodes", []), "edges": clean_design.get("edges", [])}, indent=2),
+        "architecture.json": json.dumps({"title": title, "nodes": clean_design.get("nodes", []), "edges": clean_design.get("edges", []), "notes": hld_notes}, indent=2),
+        "sequence_diagram.mmd": seq_code or "// No sequence diagram defined",
+        "sequence.mmd": seq_code or "// No sequence diagram defined",
+        "db_schema.dbml": schema_code or "// No DBML schema defined",
+        "schema.dbml": schema_code or "// No DBML schema defined",
+        "rest_api.json": json.dumps(apis, indent=2),
+        "endpoints.json": json.dumps({"endpoints": apis, "notes": api_notes}, indent=2),
+        "system-design.json": json.dumps(clean_design, indent=2),
+        "README.md": readme_content,
+    }
+    if isinstance(clean_design.get("plans"), dict):
+        for p_path, p_content in clean_design["plans"].items():
+            if p_path and isinstance(p_content, str):
+                files_to_write[p_path] = p_content
+    if isinstance(clean_design.get("customFiles"), dict):
+        for c_path, c_content in clean_design["customFiles"].items():
+            if c_path and isinstance(c_content, str):
+                files_to_write[c_path] = c_content
+    return files_to_write
+
+
 def commit_ticket_to_github(user, lab=None, ticket=None, files=None, design=None, commit_message=None, sprint_no=None, ticket_no=None):
     # 1. Resolve Lab
     if not lab and ticket and ticket.sprint:
@@ -209,12 +681,30 @@ def commit_ticket_to_github(user, lab=None, ticket=None, files=None, design=None
         except Exception as e:
             raise ValidationError(f"Failed to create GitHub repository: {str(e)}")
 
-    # 4. Resolve workspace directory
+    # 4. Resolve workspace directory and align git branch before writing files
     workspace_dir = os.path.join(settings.WORKSPACES_ROOT, "labs", str(lab.id), "users", str(user.id))
     os.makedirs(workspace_dir, exist_ok=True)
 
-    # 5. File generation
+    git_name = client.github_username or user.username or "Student"
+    git_email = f"{client.github_username}@users.noreply.github.com" if client.github_username else (user.email or "student@yuvro.ai")
+    target_branch = getattr(enrollment, "default_branch", None) or "main"
+    auth_repo_url = enrollment.github_repo_url
+    if client.access_token and "github.com" in auth_repo_url and "@" not in auth_repo_url:
+        auth_repo_url = auth_repo_url.replace("https://github.com/", f"https://{client.access_token}@github.com/")
+
     is_system_design = (lab.type == LabType.SYSTEM_DESIGN) or (ticket and getattr(ticket, 'ticket_type', None) == 'system_design') or bool(design)
+
+    if is_system_design or (files and isinstance(files, dict)):
+        _sync_git_repo_head(
+            workspace_dir,
+            auth_repo_url,
+            git_name,
+            git_email,
+            target_branch,
+            client.access_token,
+        )
+
+    # 5. File generation
 
     if is_system_design:
         clean_design = normalize_system_design(design or {})
@@ -284,13 +774,21 @@ Welcome to the **{title}** specification document.
             with open(os.path.join(workspace_dir, filename), "w", encoding="utf-8") as f:
                 f.write(content)
 
-        # Write ticket-specific snapshot under designs/<ticket_slug>/
+        # Write ticket-specific snapshot under designs/<ticket_slug>/ (including any custom files & plans)
         ticket_slug = getattr(ticket, "ticket_slug", None) or (str(ticket.id) if ticket else "sd-overview")
         ticket_dir = os.path.join(workspace_dir, "designs", ticket_slug)
         os.makedirs(ticket_dir, exist_ok=True)
         for filename, content in files_to_write.items():
             with open(os.path.join(ticket_dir, filename), "w", encoding="utf-8") as f:
                 f.write(content)
+        extra_sd_files = {}
+        if isinstance(clean_design.get("plans"), dict):
+            extra_sd_files.update({k: v for k, v in clean_design["plans"].items() if k and isinstance(v, str)})
+        if isinstance(clean_design.get("customFiles"), dict):
+            extra_sd_files.update({k: v for k, v in clean_design["customFiles"].items() if k and isinstance(v, str)})
+        if extra_sd_files:
+            _write_files_safely(ticket_dir, extra_sd_files, clean_existing=False)
+            _write_files_safely(workspace_dir, extra_sd_files, clean_existing=False)
 
         # Sync SystemDesign model
         SystemDesign.objects.update_or_create(
@@ -406,32 +904,16 @@ Welcome to the **{title}** specification document.
             f.write(".DS_Store\n*.tmp\nnode_modules/\n__pycache__/\n*.pyc\n")
 
     # 6. Git commands
-    git_name = client.github_username or user.username or "Student"
-    git_email = f"{client.github_username}@users.noreply.github.com" if client.github_username else (user.email or "student@yuvro.ai")
-
-    subprocess.run(["git", "init"], cwd=workspace_dir, check=True, capture_output=True)
-    subprocess.run(["git", "-c", "safe.directory=*", "config", "user.name", git_name], cwd=workspace_dir, check=True)
-    subprocess.run(["git", "-c", "safe.directory=*", "config", "user.email", git_email], cwd=workspace_dir, check=True)
-
-    auth_repo_url = enrollment.github_repo_url
-    if client.access_token and "github.com" in auth_repo_url and "@" not in auth_repo_url:
-        auth_repo_url = auth_repo_url.replace("https://github.com/", f"https://{client.access_token}@github.com/")
-
-    proc = subprocess.run(["git", "remote", "get-url", "origin"], cwd=workspace_dir, capture_output=True, text=True)
-    if proc.returncode == 0:
-        subprocess.run(["git", "-c", "safe.directory=*", "remote", "set-url", "origin", auth_repo_url], cwd=workspace_dir, check=True)
-    else:
-        subprocess.run(["git", "-c", "safe.directory=*", "remote", "add", "origin", auth_repo_url], cwd=workspace_dir, check=True)
-
-    subprocess.run(["git", "-c", "safe.directory=*", "branch", "-M", "main"], cwd=workspace_dir, check=True)
-
-    # Try pull with rebase if remote branch exists to keep history clean
-    try:
-        run_git_with_token(["git", "-c", "safe.directory=*", "pull", "--rebase", "origin", "main"], client.access_token, cwd=workspace_dir)
-    except Exception:
-        pass
-
-    subprocess.run(["git", "-c", "safe.directory=*", "add", "-A"], cwd=workspace_dir, check=True)
+    if not (is_system_design or (files and isinstance(files, dict))):
+        _sync_git_repo_head(
+            workspace_dir,
+            auth_repo_url,
+            git_name,
+            git_email,
+            target_branch,
+            client.access_token,
+            checkout_remote=False,
+        )
 
     if not commit_message:
         if ticket:
@@ -441,14 +923,7 @@ Welcome to the **{title}** specification document.
         else:
             commit_message = f"feat(Lab) : Update code for {lab.title}"
 
-    subprocess.run(
-        ["git", "-c", "safe.directory=*", "commit", "--allow-empty", "-m", commit_message, f"--author={git_name} <{git_email}>"],
-        cwd=workspace_dir,
-        check=True,
-        capture_output=True
-    )
-
-    run_git_with_token(["git", "-c", "safe.directory=*", "push", "-u", "origin", "main"], client.access_token, cwd=workspace_dir)
+    _git_commit_and_push(workspace_dir, git_name, git_email, commit_message, target_branch, client.access_token)
 
     return {
         "status": "success",
@@ -520,20 +995,83 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
         if request.method == 'GET':
             template_design = ticket.system_design if ticket.system_design else normalize_system_design({})
             user_design = submission.system_design if (submission and submission.system_design) else None
+            stored_design = user_design if isinstance(user_design, dict) else {}
+            if "elapsed_seconds" in stored_design and stored_design.get("elapsed_seconds") is not None:
+                try:
+                    elapsed_seconds = max(0, int(stored_design.get("elapsed_seconds") or 0))
+                except (TypeError, ValueError):
+                    elapsed_seconds = 0
+            elif submission and submission.minutes_solved:
+                elapsed_seconds = int(submission.minutes_solved) * 60
+            else:
+                elapsed_seconds = 0
             return Response({
                 "ticket_id": str(ticket.id),
                 "ticket_title": ticket.title,
                 "template_design": template_design,
                 "user_design": user_design,
+                "elapsed_seconds": elapsed_seconds,
                 "status": submission.ticket_status if submission else TicketProgressStatus.BACKLOG,
                 "solution_revealed": submission.solution_revealed if submission else False,
                 "yuvro_points": submission.yuvro_points if submission else 0,
                 "solution_output": submission.solution_output if submission else "",
             })
 
+        # Lightweight timer sync so refreshing or leaving preserves elapsed time without full AI re-evaluation
+        if request.data.get("action") == "sync_timer":
+            try:
+                elapsed_val = max(0, int(request.data.get("elapsed_seconds") or 0))
+            except (TypeError, ValueError):
+                elapsed_val = 0
+            minutes_val = max(1, int(round(elapsed_val / 60))) if elapsed_val > 0 else 0
+            if not submission:
+                base_design = normalize_system_design(ticket.system_design or {})
+                base_design["elapsed_seconds"] = elapsed_val
+                submission = UserLabSprintTicketSubmission.objects.create(
+                    user=user,
+                    lab_sprint_ticket=ticket,
+                    ticket_status=TicketProgressStatus.IN_PROGRESS,
+                    system_design=base_design,
+                    minutes_solved=minutes_val,
+                    yuvro_points=0,
+                )
+            else:
+                existing_design = (
+                    dict(submission.system_design)
+                    if isinstance(submission.system_design, dict)
+                    else normalize_system_design({})
+                )
+                existing_design["elapsed_seconds"] = elapsed_val
+                submission.system_design = existing_design
+                if elapsed_val > 0:
+                    submission.minutes_solved = minutes_val
+                elif request.data.get("reset") is True:
+                    submission.minutes_solved = 0
+                if submission.ticket_status == TicketProgressStatus.BACKLOG:
+                    submission.ticket_status = TicketProgressStatus.IN_PROGRESS
+                    submission.save(update_fields=["system_design", "minutes_solved", "ticket_status"])
+                else:
+                    submission.save(update_fields=["system_design", "minutes_solved"])
+            return Response({
+                "status": "success",
+                "elapsed_seconds": elapsed_val,
+            })
+
         # POST: save, evaluate, or submit design
         raw_design = request.data.get("design") if "design" in request.data else request.data
         clean_design = normalize_system_design(raw_design)
+        if "elapsed_seconds" in request.data and request.data.get("elapsed_seconds") is not None:
+            try:
+                clean_design["elapsed_seconds"] = max(0, int(request.data.get("elapsed_seconds") or 0))
+            except (TypeError, ValueError):
+                pass
+        elif (
+            "elapsed_seconds" not in clean_design
+            and submission
+            and isinstance(submission.system_design, dict)
+            and submission.system_design.get("elapsed_seconds") is not None
+        ):
+            clean_design["elapsed_seconds"] = submission.system_design.get("elapsed_seconds")
 
         # Check for Run / Evaluate action
         is_evaluate = (
@@ -544,6 +1082,7 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
             eval_result = evaluate_system_design_with_ai(ticket, clean_design, user=user)
             eval_output_str = json.dumps(eval_result)
             if not submission:
+                elapsed_val = clean_design.get("elapsed_seconds") or 0
                 submission = UserLabSprintTicketSubmission.objects.create(
                     user=user,
                     lab_sprint_ticket=ticket,
@@ -551,12 +1090,16 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
                     system_design=clean_design,
                     solution=json.dumps(clean_design),
                     solution_output=eval_output_str,
+                    minutes_solved=(max(1, int(round(elapsed_val / 60))) if elapsed_val > 0 else 0),
                     yuvro_points=0,
                 )
             else:
                 submission.system_design = clean_design
                 submission.solution = json.dumps(clean_design)
                 submission.solution_output = eval_output_str
+                elapsed_val = clean_design.get("elapsed_seconds") or 0
+                if elapsed_val > 0:
+                    submission.minutes_solved = max(1, int(round(elapsed_val / 60)))
                 if submission.ticket_status == TicketProgressStatus.BACKLOG:
                     submission.ticket_status = TicketProgressStatus.IN_PROGRESS
                 submission.save()
@@ -564,6 +1107,7 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
             return Response({
                 "status": "success",
                 "evaluation": eval_result,
+                "elapsed_seconds": clean_design.get("elapsed_seconds", 0),
                 "ticket_status": submission.ticket_status,
                 "solution_output": submission.solution_output,
             })
@@ -593,7 +1137,14 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
             client_status == "done"
             or (float(eval_percentage) >= 70.0)
         ) if is_submit else False
-        new_status = TicketProgressStatus.DONE if is_passed else TicketProgressStatus.IN_PROGRESS
+        is_reset_backlog = (client_status == "backlog" and not is_submit)
+        new_status = (
+            TicketProgressStatus.BACKLOG
+            if is_reset_backlog
+            else (TicketProgressStatus.DONE if is_passed else TicketProgressStatus.IN_PROGRESS)
+        )
+        elapsed_val = clean_design.get("elapsed_seconds") or 0
+        minutes_val = 0 if is_reset_backlog else (max(1, int(round(elapsed_val / 60))) if elapsed_val > 0 else 0)
 
         if not submission:
             submission = UserLabSprintTicketSubmission.objects.create(
@@ -603,16 +1154,24 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
                 system_design=clean_design,
                 solution=json.dumps(clean_design),
                 solution_output=submission_output_str,
+                minutes_solved=minutes_val,
                 yuvro_points=0,
             )
         else:
             submission.system_design = clean_design
             submission.solution = json.dumps(clean_design)
             submission.solution_output = submission_output_str
-            if is_submit:
+            if is_reset_backlog:
+                submission.ticket_status = TicketProgressStatus.BACKLOG
+                submission.minutes_solved = 0
+            elif is_submit:
                 submission.ticket_status = new_status
+                if minutes_val > 0:
+                    submission.minutes_solved = minutes_val
             elif submission.ticket_status == TicketProgressStatus.BACKLOG:
                 submission.ticket_status = TicketProgressStatus.IN_PROGRESS
+            if not is_reset_backlog and minutes_val > 0:
+                submission.minutes_solved = minutes_val
             submission.save()
 
         if is_submit:
@@ -643,6 +1202,7 @@ class LabSprintTicketViewSet(viewsets.ModelViewSet):
             "message": "System design submitted successfully" if is_submit else "System design saved successfully",
             "ticket_status": submission.ticket_status,
             "yuvro_points": submission.yuvro_points,
+            "elapsed_seconds": clean_design.get("elapsed_seconds", 0),
             "design": clean_design,
             "solution_output": submission.solution_output,
         })
@@ -1240,6 +1800,9 @@ class SystemDesignViewSet(viewsets.ModelViewSet):
         is_template = self.request.query_params.get("is_template")
         if is_template is not None:
             qs = qs.filter(is_template=is_template.lower() in ["true", "1"])
+        standalone = self.request.query_params.get("standalone")
+        if standalone and standalone.lower() in ["true", "1"]:
+            qs = qs.filter(ticket__isnull=True).exclude(project_key="")
         return qs
 
     def perform_create(self, serializer):
@@ -1268,39 +1831,313 @@ class SystemDesignViewSet(viewsets.ModelViewSet):
                 }
             )
 
+    @action(detail=False, methods=['post'], url_path='upsert-project')
+    def upsert_project(self, request):
+        data = request.data or {}
+        project_key = str(data.get("project_key") or data.get("id") or "").strip()
+        if not project_key:
+            return Response({"error": "project_key is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        raw_design = data.get("design") if isinstance(data.get("design"), dict) else {}
+        clean_design = normalize_system_design(raw_design)
+        defaults = {
+            "title": str(data.get("title") or data.get("name") or project_key)[:255],
+            "description": str(data.get("description") or ""),
+            "design": clean_design,
+        }
+        if data.get("github_repo_name") is not None:
+            defaults["github_repo_name"] = str(data.get("github_repo_name") or "")[:255]
+        if data.get("github_repo_url") is not None:
+            defaults["github_repo_url"] = str(data.get("github_repo_url") or "")
+        if data.get("github_branch") is not None:
+            defaults["github_branch"] = str(data.get("github_branch") or "main")[:100]
+
+        obj, created = SystemDesign.objects.update_or_create(
+            user=request.user,
+            project_key=project_key,
+            ticket__isnull=True,
+            defaults=defaults,
+        )
+        serializer = self.get_serializer(obj)
+        return Response(serializer.data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='delete-project')
+    def delete_project(self, request):
+        project_key = str(request.data.get("project_key") or request.data.get("id") or "").strip()
+        if not project_key:
+            return Response({"error": "project_key is required"}, status=status.HTTP_400_BAD_REQUEST)
+        deleted, _ = SystemDesign.objects.filter(
+            user=request.user,
+            project_key=project_key,
+            ticket__isnull=True,
+        ).delete()
+        return Response({"status": "success", "deleted": deleted})
+
+    @action(detail=False, methods=['post'], url_path='create-github-repo')
+    def create_github_repo(self, request):
+        raw_name = str(request.data.get("repo_name") or request.data.get("name") or "").strip()
+        if not raw_name:
+            return Response({"error": "Repository name is required."}, status=status.HTTP_400_BAD_REQUEST)
+        is_private = bool(request.data.get("private", True))
+        project_key = str(request.data.get("project_key") or "").strip()
+        lab_id = request.data.get("lab_id") or request.data.get("lab")
+        ticket_id = request.data.get("ticket_id") or request.data.get("ticket")
+
+        try:
+            created = _create_github_repo_for_user(request.user, raw_name, private=is_private)
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if isinstance(e.detail, list) else e.detail)}, status=status.HTTP_400_BAD_REQUEST)
+
+        repo_name_res = created["github_repo_name"]
+        repo_url = created["github_repo_url"]
+        default_branch = created["default_branch"]
+
+        if project_key:
+            try:
+                SystemDesign.objects.filter(user=request.user, project_key=project_key).update(
+                    github_repo_name=repo_name_res,
+                    github_repo_url=repo_url,
+                    github_branch=default_branch,
+                )
+            except Exception as db_err:
+                logger.warning(f"Could not update SystemDesign repo metadata: {db_err}")
+
+        if lab_id or ticket_id:
+            lab_obj = Lab.objects.filter(id=lab_id).first() if lab_id else None
+            if not lab_obj and ticket_id:
+                tk = LabSprintTicket.objects.filter(id=ticket_id).select_related("sprint__lab").first()
+                lab_obj = tk.sprint.lab if (tk and tk.sprint) else None
+            if lab_obj:
+                UserLabEnrollment.objects.update_or_create(
+                    user=request.user,
+                    lab=lab_obj,
+                    defaults={
+                        "github_repo_name": repo_name_res,
+                        "github_repo_url": repo_url,
+                        "default_branch": default_branch,
+                    },
+                )
+
+        return Response({
+            "status": "success",
+            "github_repo_name": repo_name_res,
+            "github_repo_url": repo_url,
+            "default_branch": default_branch,
+        })
+
+    @action(detail=False, methods=['post'], url_path='link-github-repo')
+    def link_github_repo(self, request):
+        raw_repo = str(request.data.get("repo") or request.data.get("repo_url") or "").strip()
+        project_key = str(request.data.get("project_key") or "").strip()
+        lab_id = request.data.get("lab_id") or request.data.get("lab")
+        ticket_id = request.data.get("ticket_id") or request.data.get("ticket")
+        if not raw_repo:
+            return Response({"error": "Repository name or GitHub URL is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            linked = _link_github_repo_for_user(request.user, raw_repo)
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if isinstance(e.detail, list) else e.detail)}, status=status.HTTP_400_BAD_REQUEST)
+
+        repo_name_res = linked["github_repo_name"]
+        repo_url = linked["github_repo_url"]
+        default_branch = linked["default_branch"]
+
+        if project_key:
+            try:
+                SystemDesign.objects.filter(user=request.user, project_key=project_key).update(
+                    github_repo_name=repo_name_res,
+                    github_repo_url=repo_url,
+                    github_branch=default_branch,
+                )
+            except Exception as db_err:
+                logger.warning(f"Could not update SystemDesign linked repo metadata: {db_err}")
+
+        if lab_id or ticket_id:
+            lab_obj = Lab.objects.filter(id=lab_id).first() if lab_id else None
+            if not lab_obj and ticket_id:
+                tk = LabSprintTicket.objects.filter(id=ticket_id).select_related("sprint__lab").first()
+                lab_obj = tk.sprint.lab if (tk and tk.sprint) else None
+            if lab_obj:
+                UserLabEnrollment.objects.update_or_create(
+                    user=request.user,
+                    lab=lab_obj,
+                    defaults={
+                        "github_repo_name": repo_name_res,
+                        "github_repo_url": repo_url,
+                        "default_branch": default_branch,
+                    },
+                )
+
+        return Response({
+            "status": "success",
+            "github_repo_name": repo_name_res,
+            "github_repo_url": repo_url,
+            "default_branch": default_branch,
+        })
+
+    @action(detail=False, methods=['post'], url_path='import-github-repo')
+    def import_github_repo(self, request):
+        raw_repo = str(request.data.get("repo_url") or request.data.get("repo") or "").strip()
+        branch = str(request.data.get("branch") or "").strip()
+        try:
+            imported = _import_github_repo_files(request.user, raw_repo, branch=branch)
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if isinstance(e.detail, list) else e.detail)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({"error": f"Failed to clone GitHub repository: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        files = imported["files"]
+        design = normalize_system_design({})
+        if "system-design.json" in files:
+            try:
+                design = normalize_system_design(json.loads(files["system-design.json"]))
+            except Exception:
+                pass
+        else:
+            if "high_level_design.json" in files:
+                try:
+                    hld = json.loads(files["high_level_design.json"])
+                    if isinstance(hld.get("nodes"), list):
+                        design["nodes"] = hld["nodes"]
+                    if isinstance(hld.get("edges"), list):
+                        design["edges"] = hld["edges"]
+                except Exception:
+                    pass
+            if "sequence_diagram.mmd" in files or "sequence.mmd" in files:
+                design["seq"] = files.get("sequence_diagram.mmd") or files.get("sequence.mmd") or ""
+            if "db_schema.dbml" in files or "schema.dbml" in files:
+                design["schema"] = files.get("db_schema.dbml") or files.get("schema.dbml") or ""
+            if "rest_api.json" in files:
+                try:
+                    apis_parsed = json.loads(files["rest_api.json"])
+                    if isinstance(apis_parsed, list):
+                        design["apis"] = apis_parsed
+                except Exception:
+                    pass
+
+        plans = dict(design.get("plans") or {})
+        custom_files = dict(design.get("customFiles") or {})
+        known_sd_files = {
+            "high_level_design.json", "architecture.json", "sequence_diagram.mmd", "sequence.mmd",
+            "db_schema.dbml", "schema.dbml", "rest_api.json", "endpoints.json", "system-design.json",
+            "README.md", ".gitignore",
+        }
+        for path, content in files.items():
+            if path.startswith(".yuvro-developer/plan/") or (path.endswith(".md") and "plan" in path.lower()):
+                plans[path] = content
+            elif path not in known_sd_files and not path.startswith("designs/"):
+                custom_files[path] = content
+        design["plans"] = plans
+        design["customFiles"] = custom_files
+
+        return Response({
+            "status": "success",
+            "design": normalize_system_design(design),
+            "files": files,
+            "github_repo_name": imported["github_repo_name"],
+            "github_repo_url": imported["github_repo_url"],
+            "default_branch": imported["default_branch"],
+        })
+
     @action(detail=False, methods=['post'], url_path='github-commit')
     def github_commit(self, request):
         user = request.user
-        raw_design = request.data.get("design") if "design" in request.data else request.data
+        data = request.data or {}
+        raw_design = data.get("design") if "design" in data else data
         clean_design = normalize_system_design(raw_design)
-        commit_message = request.data.get("commit_message") or request.data.get("message")
-        ticket_id = request.data.get("ticket_id") or request.data.get("ticket")
-        lab_id = request.data.get("lab_id") or request.data.get("lab")
+        commit_message = str(data.get("commit_message") or data.get("message") or "").strip()
+        ticket_id = data.get("ticket_id") or data.get("ticket")
+        lab_id = data.get("lab_id") or data.get("lab")
+        project_key = str(data.get("project_key") or "").strip()
 
-        ticket = None
+        # If tied to a lab ticket, use ticket commit flow unless a standalone project_key without ticket is passed
         if ticket_id:
             ticket = LabSprintTicket.objects.filter(id=ticket_id).first()
+            lab = Lab.objects.filter(id=lab_id).first() if lab_id else (ticket.sprint.lab if ticket and ticket.sprint else None)
+            try:
+                result = commit_system_design_to_github(
+                    user=user,
+                    lab=lab,
+                    ticket=ticket,
+                    design=clean_design,
+                    commit_message=commit_message or None,
+                )
+                return Response(result)
+            except ValidationError as e:
+                return Response({"error": str(e.detail if hasattr(e, 'detail') else e)}, status=status.HTTP_400_BAD_REQUEST)
+            except Exception as e:
+                logger.error(f"Failed to commit system design to GitHub: {e}")
+                return Response({"error": f"Failed to commit to GitHub: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        lab = None
-        if lab_id:
-            lab = Lab.objects.filter(id=lab_id).first()
-        elif ticket and ticket.sprint:
-            lab = ticket.sprint.lab
+        # Standalone System Design Studio flow (supports creating/linking custom repos without requiring Lab enrollment)
+        effective_key = project_key or "standalone_studio"
+        title = str(data.get("title") or data.get("name") or effective_key).strip()
+        existing_sd = None
+        if project_key:
+            try:
+                existing_sd = SystemDesign.objects.filter(user=user, project_key=project_key, ticket__isnull=True).first()
+            except Exception:
+                existing_sd = None
+
+        github_repo_url = str(
+            data.get("github_repo_url")
+            or (existing_sd.github_repo_url if existing_sd else "")
+            or ""
+        ).strip()
+        github_repo_name = str(
+            data.get("github_repo_name")
+            or (existing_sd.github_repo_name if existing_sd else "")
+            or ""
+        ).strip()
+        branch = str(
+            data.get("branch")
+            or data.get("github_branch")
+            or (existing_sd.github_branch if existing_sd else "")
+            or "main"
+        ).strip() or "main"
+
+        files_to_write = _build_system_design_files(title, clean_design)
+        safe_key = re.sub(r'[^a-zA-Z0-9_-]', '_', effective_key).strip('_') or "studio"
+        workspace_dir = os.path.join(settings.WORKSPACES_ROOT, "system_designs", str(user.id), safe_key)
 
         try:
-            result = commit_system_design_to_github(
+            result = _push_workspace_to_github(
                 user=user,
-                lab=lab,
-                ticket=ticket,
-                design=clean_design,
-                commit_message=commit_message,
+                workspace_dir=workspace_dir,
+                files=files_to_write,
+                commit_message=commit_message or f"feat(System Design) : Update {title}",
+                github_repo_url=github_repo_url,
+                github_repo_name=github_repo_name,
+                branch=branch,
+                auto_create_repo_name=str(data.get("repo_name") or title or effective_key),
+                private=bool(data.get("private", True)),
+                clean_existing=True,
             )
-            return Response(result)
         except ValidationError as e:
-            return Response({"error": str(e.detail if hasattr(e, 'detail') else e)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"error": str(e.detail[0] if isinstance(e.detail, list) else e.detail)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Failed to commit system design to GitHub: {e}")
-            return Response({"error": f"Failed to commit to GitHub: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            logger.error(f"Failed to push standalone system design to GitHub: {e}")
+            return Response({"error": f"Failed to push to GitHub: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        if project_key:
+            try:
+                SystemDesign.objects.update_or_create(
+                    user=user,
+                    project_key=project_key,
+                    ticket__isnull=True,
+                    defaults={
+                        "title": title[:255],
+                        "design": clean_design,
+                        "github_repo_name": result["github_repo_name"],
+                        "github_repo_url": result["github_repo_url"],
+                        "github_branch": result["branch"],
+                    },
+                )
+            except Exception as db_err:
+                logger.warning(f"Could not save SystemDesign to DB after GitHub commit: {db_err}")
+
+        return Response(result)
 
 
 class LearnRecurringTaskViewSet(viewsets.ModelViewSet):
@@ -1718,6 +2555,208 @@ class LearnRecurringTaskEnrollmentViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+
+class VitarkaProjectViewSet(viewsets.ModelViewSet):
+    serializer_class = VitarkaProjectSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return VitarkaProject.objects.filter(user=self.request.user)
+
+    def create(self, request, *args, **kwargs):
+        data = request.data or {}
+        project_key = str(data.get("project_key") or data.get("id") or "").strip()
+        if not project_key:
+            return Response({"error": "project_key is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        defaults = {
+            "name": str(data.get("name") or project_key)[:255],
+            "app_name": str(data.get("app_name") or data.get("appName") or "")[:255],
+            "framework": str(data.get("framework") or "")[:100],
+            "tag": str(data.get("tag") or "")[:100],
+            "category": str(data.get("category") or "project")[:50],
+            "template_id": str(data.get("template_id") or data.get("templateId") or "")[:100],
+            "primary_file": str(data.get("primary_file") or data.get("primaryFile") or "")[:500],
+            "startup_command": str(data.get("startup_command") or data.get("startupCommand") or "")[:500],
+            "test_command": str(data.get("test_command") or data.get("testCommand") or "")[:500],
+            "files": data.get("files") if isinstance(data.get("files"), dict) else {},
+        }
+        if data.get("github_repo_name") is not None:
+            defaults["github_repo_name"] = str(data.get("github_repo_name") or "")[:255]
+        if data.get("github_repo_url") is not None:
+            defaults["github_repo_url"] = str(data.get("github_repo_url") or "")
+        if data.get("github_branch") is not None:
+            defaults["github_branch"] = str(data.get("github_branch") or "main")[:100]
+
+        project, created = VitarkaProject.objects.update_or_create(
+            user=request.user,
+            project_key=project_key,
+            defaults=defaults,
+        )
+        serializer = self.get_serializer(project)
+        return Response(serializer.data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='delete-by-key')
+    def delete_by_key(self, request):
+        project_key = str(request.data.get("project_key") or request.data.get("id") or "").strip()
+        if not project_key:
+            return Response({"error": "project_key is required"}, status=status.HTTP_400_BAD_REQUEST)
+        deleted, _ = VitarkaProject.objects.filter(user=request.user, project_key=project_key).delete()
+        return Response({"status": "success", "deleted": deleted})
+
+    @action(detail=False, methods=['post'], url_path='create-github-repo')
+    def create_github_repo(self, request):
+        raw_name = str(request.data.get("repo_name") or request.data.get("name") or "").strip()
+        if not raw_name:
+            return Response({"error": "Repository name is required."}, status=status.HTTP_400_BAD_REQUEST)
+        is_private = bool(request.data.get("private", True))
+        project_key = str(request.data.get("project_key") or "").strip()
+
+        try:
+            created = _create_github_repo_for_user(request.user, raw_name, private=is_private)
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if isinstance(e.detail, list) else e.detail)}, status=status.HTTP_400_BAD_REQUEST)
+
+        repo_name_res = created["github_repo_name"]
+        repo_url = created["github_repo_url"]
+        default_branch = created["default_branch"]
+
+        if project_key:
+            try:
+                VitarkaProject.objects.filter(user=request.user, project_key=project_key).update(
+                    github_repo_name=repo_name_res,
+                    github_repo_url=repo_url,
+                    github_branch=default_branch,
+                )
+            except Exception as db_err:
+                logger.warning(f"Could not update VitarkaProject repo metadata: {db_err}")
+
+        return Response({
+            "status": "success",
+            "github_repo_name": repo_name_res,
+            "github_repo_url": repo_url,
+            "default_branch": default_branch,
+        })
+
+    @action(detail=False, methods=['post'], url_path='link-github-repo')
+    def link_github_repo(self, request):
+        raw_repo = str(request.data.get("repo") or request.data.get("repo_url") or "").strip()
+        project_key = str(request.data.get("project_key") or "").strip()
+        if not raw_repo:
+            return Response({"error": "Repository name or GitHub URL is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            linked = _link_github_repo_for_user(request.user, raw_repo)
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if isinstance(e.detail, list) else e.detail)}, status=status.HTTP_400_BAD_REQUEST)
+
+        repo_name_res = linked["github_repo_name"]
+        repo_url = linked["github_repo_url"]
+        default_branch = linked["default_branch"]
+
+        if project_key:
+            try:
+                VitarkaProject.objects.filter(user=request.user, project_key=project_key).update(
+                    github_repo_name=repo_name_res,
+                    github_repo_url=repo_url,
+                    github_branch=default_branch,
+                )
+            except Exception as db_err:
+                logger.warning(f"Could not update VitarkaProject linked repo metadata: {db_err}")
+
+        return Response({
+            "status": "success",
+            "github_repo_name": repo_name_res,
+            "github_repo_url": repo_url,
+            "default_branch": default_branch,
+        })
+
+    @action(detail=False, methods=['post'], url_path='import-github-repo')
+    def import_github_repo(self, request):
+        raw_repo = str(request.data.get("repo_url") or request.data.get("repo") or "").strip()
+        branch = str(request.data.get("branch") or "").strip()
+        try:
+            imported = _import_github_repo_files(request.user, raw_repo, branch=branch)
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if isinstance(e.detail, list) else e.detail)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({"error": f"Failed to clone GitHub repository: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({
+            "status": "success",
+            **imported,
+        })
+
+    @action(detail=False, methods=['post'], url_path='github-commit')
+    def github_commit(self, request):
+        user = request.user
+        data = request.data or {}
+        project_key = str(data.get("project_key") or data.get("id") or "vitarka_project").strip()
+        files = data.get("files") if isinstance(data.get("files"), dict) else {}
+        commit_message = str(data.get("commit_message") or data.get("message") or "").strip() or "chore: update Vitarka IDE project"
+        branch = str(data.get("branch") or data.get("github_branch") or "main").strip() or "main"
+
+        existing_proj = None
+        try:
+            existing_proj = VitarkaProject.objects.filter(user=user, project_key=project_key).first()
+        except Exception:
+            existing_proj = None
+
+        github_repo_url = str(
+            data.get("github_repo_url")
+            or (existing_proj.github_repo_url if existing_proj else "")
+            or ""
+        ).strip()
+        github_repo_name = str(
+            data.get("github_repo_name")
+            or (existing_proj.github_repo_name if existing_proj else "")
+            or ""
+        ).strip()
+
+        safe_key = re.sub(r'[^a-zA-Z0-9_-]', '_', project_key).strip('_') or "project"
+        workspace_dir = os.path.join(settings.WORKSPACES_ROOT, "vitarka", str(user.id), safe_key)
+
+        try:
+            result = _push_workspace_to_github(
+                user=user,
+                workspace_dir=workspace_dir,
+                files=files,
+                commit_message=commit_message,
+                github_repo_url=github_repo_url,
+                github_repo_name=github_repo_name,
+                branch=branch,
+                auto_create_repo_name=str(data.get("repo_name") or data.get("app_name") or data.get("name") or project_key),
+                private=bool(data.get("private", True)),
+                clean_existing=True,
+            )
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if isinstance(e.detail, list) else e.detail)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Failed to push Vitarka project to GitHub: {e}")
+            return Response({"error": f"Failed to push to GitHub: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        try:
+            VitarkaProject.objects.update_or_create(
+                user=user,
+                project_key=project_key,
+                defaults={
+                    "name": str(data.get("name") or (existing_proj.name if existing_proj else project_key))[:255],
+                    "app_name": str(data.get("app_name") or (existing_proj.app_name if existing_proj else ""))[:255],
+                    "framework": str(data.get("framework") or (existing_proj.framework if existing_proj else ""))[:100],
+                    "tag": str(data.get("tag") or (existing_proj.tag if existing_proj else ""))[:100],
+                    "category": str(data.get("category") or (existing_proj.category if existing_proj else "project"))[:50],
+                    "template_id": str(data.get("template_id") or (existing_proj.template_id if existing_proj else ""))[:100],
+                    "primary_file": str(data.get("primary_file") or (existing_proj.primary_file if existing_proj else ""))[:500],
+                    "files": files,
+                    "github_repo_name": result["github_repo_name"],
+                    "github_repo_url": result["github_repo_url"],
+                    "github_branch": result["branch"],
+                },
+            )
+        except Exception as db_err:
+            logger.warning(f"Could not save VitarkaProject to DB after GitHub commit: {db_err}")
+
+        return Response(result)
 
 
 # Backward compatibility aliases

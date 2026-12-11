@@ -8,12 +8,15 @@ interface WalletBalanceBadgeProps {
   className?: string;
   showBreakdownOnHover?: boolean;
   variant?: "badge" | "minimal";
+  accent?: "default" | "blue";
 }
 
 export const WalletBalanceBadge: React.FC<WalletBalanceBadgeProps> = ({
   className = "",
   variant = "badge",
+  accent = "default",
 }) => {
+  const isBlue = accent === "blue";
   const { wallet, isLoading, error, refreshWallet, openPurchaseModal } = useCreditWallet();
 
   const [isOpen, setIsOpen] = React.useState(false);
@@ -109,11 +112,9 @@ export const WalletBalanceBadge: React.FC<WalletBalanceBadgeProps> = ({
             </span>
             <span
               className={`font-semibold tabular-nums ${
-                hasDeficit
-                  ? "text-amber-600 dark:text-amber-400"
-                  : isFlagged
-                  ? "text-amber-600 dark:text-amber-400"
-                  : "text-[#f7931e]"
+                hasDeficit || isFlagged
+                  ? isBlue ? "text-[#3B6FD4]" : "text-amber-600 dark:text-amber-400"
+                  : isBlue ? "text-[#3B6FD4]" : "text-[#f7931e]"
               }`}
             >
               {hasDeficit ? "Deficit" : isFlagged ? "Alert" : formatNumber(availableCredits)}
@@ -150,11 +151,15 @@ export const WalletBalanceBadge: React.FC<WalletBalanceBadgeProps> = ({
 
       <PopoverContent
         align="end"
-        className="w-72 p-3 text-xs shadow-lg bg-popover text-popover-foreground border-border"
+        className={`w-72 p-3 text-xs ${
+          isBlue
+            ? "studio-theme border-slate-200 bg-white text-slate-900 shadow-sm"
+            : "shadow-lg bg-popover text-popover-foreground border-border"
+        }`}
       >
         <div className="flex items-center justify-between pb-2 mb-2 border-b border-border/60">
           <div className="flex items-center gap-1.5 font-semibold text-sm">
-            <Coins className="w-4 h-4 text-amber-500" />
+            <Coins className={`w-4 h-4 ${isBlue ? "text-[#5E7DD5]" : "text-amber-500"}`} />
             <span>AI Credits</span>
           </div>
           <button
@@ -170,9 +175,15 @@ export const WalletBalanceBadge: React.FC<WalletBalanceBadgeProps> = ({
         </div>
 
         {hasDeficit && (
-          <div className="mb-2.5 p-2 rounded bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px] leading-relaxed">
+          <div
+            className={`mb-2.5 p-2 rounded border text-[11px] leading-relaxed ${
+              isBlue
+                ? "bg-[#EEF3FC] border-[#C8D8F8] text-[#1F3F80]"
+                : "bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300"
+            }`}
+          >
             <div className="flex items-center gap-1 font-semibold mb-0.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+              <AlertTriangle className={`w-3.5 h-3.5 ${isBlue ? "text-[#3B6FD4]" : "text-amber-600"}`} />
               <span>Uncollected Deficit</span>
             </div>
             Your account has an uncollected deficit of{" "}
@@ -183,9 +194,15 @@ export const WalletBalanceBadge: React.FC<WalletBalanceBadgeProps> = ({
         )}
 
         {isFlagged && !hasDeficit && (
-          <div className="mb-2.5 p-2 rounded bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px] leading-relaxed">
+          <div
+            className={`mb-2.5 p-2 rounded border text-[11px] leading-relaxed ${
+              isBlue
+                ? "bg-[#EEF3FC] border-[#C8D8F8] text-[#1F3F80]"
+                : "bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300"
+            }`}
+          >
             <div className="flex items-center gap-1 font-semibold mb-0.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+              <AlertTriangle className={`w-3.5 h-3.5 ${isBlue ? "text-[#3B6FD4]" : "text-amber-600"}`} />
               <span>Reconciliation Alert</span>
             </div>
             Account status:{" "}
@@ -199,7 +216,9 @@ export const WalletBalanceBadge: React.FC<WalletBalanceBadgeProps> = ({
             <span>Available Balance</span>
             <span
               className={`tabular-nums ${
-                availableCredits <= 0 ? "text-amber-600 dark:text-amber-400" : "text-primary"
+                availableCredits <= 0
+                  ? isBlue ? "text-[#3B6FD4]" : "text-amber-600 dark:text-amber-400"
+                  : isBlue ? "text-[#3B6FD4]" : "text-primary"
               }`}
             >
               {formatNumber(availableCredits)}
@@ -220,7 +239,7 @@ export const WalletBalanceBadge: React.FC<WalletBalanceBadgeProps> = ({
               </span>
             </div>
             {(wallet?.total_reserved ?? 0) > 0 && (
-              <div className="flex justify-between items-center text-amber-600 dark:text-amber-400">
+              <div className={`flex justify-between items-center ${isBlue ? "text-slate-600" : "text-amber-600 dark:text-amber-400"}`}>
                 <span>Reserved (In-Flight)</span>
                 <span className="font-medium tabular-nums">
                   {formatNumber(wallet?.total_reserved ?? 0)}
@@ -234,7 +253,9 @@ export const WalletBalanceBadge: React.FC<WalletBalanceBadgeProps> = ({
           {hasDeficit ? (
             <a
               href="mailto:support@yuvro.com?subject=Credit%20Deficit%20Reconciliation%20Request"
-              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md bg-amber-600 text-white font-medium text-xs hover:bg-amber-700 transition-colors shadow-xs"
+              className={`w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md text-white font-medium text-xs transition-colors shadow-xs ${
+                isBlue ? "bg-[#5E7DD5] hover:bg-[#4F6CC4]" : "bg-amber-600 hover:bg-amber-700"
+              }`}
             >
               <span>Contact Support to Review</span>
             </a>
@@ -245,7 +266,11 @@ export const WalletBalanceBadge: React.FC<WalletBalanceBadgeProps> = ({
                 setIsOpen(false);
                 openPurchaseModal();
               }}
-              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md bg-primary text-primary-foreground font-medium text-xs hover:bg-primary/90 transition-colors shadow-xs"
+              className={`w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md font-medium text-xs transition-colors shadow-xs cursor-pointer ${
+                isBlue
+                  ? "bg-[#5E7DD5] text-white hover:bg-[#4F6CC4]"
+                  : "bg-primary text-primary-foreground hover:bg-primary/90"
+              }`}
             >
               <PlusCircle className="w-3.5 h-3.5" />
               <span>Top Up Credits</span>

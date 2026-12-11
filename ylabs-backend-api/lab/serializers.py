@@ -13,6 +13,13 @@ from .models import (
     LearnRecurringTaskEnrollment,
     WeeklyTask,
     WeeklyTaskEnrollment,
+    VitarkaProject,
+    VibeChallenge,
+    VibeCodingSession,
+    VibeBehaviouralEvent,
+    VibeAIInteraction,
+    VibeExplainBackSubmission,
+    VibeEvaluationReport,
 )
 from .system_design_utils import normalize_system_design
 
@@ -470,6 +477,145 @@ class LearnRecurringTaskEnrollmentSerializer(serializers.ModelSerializer):
                 'email': u.email,
             }
         return None
+
+
+class VitarkaProjectSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VitarkaProject
+        fields = '__all__'
+        read_only_fields = ('user', 'created_at', 'updated_at')
+
+
+class VibeBehaviouralEventSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VibeBehaviouralEvent
+        fields = ('id', 'event_type', 'phase', 'metadata', 'client_timestamp', 'created_at')
+        read_only_fields = ('id', 'created_at')
+
+
+class VibeAIInteractionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VibeAIInteraction
+        fields = (
+            'id',
+            'turn_index',
+            'mode',
+            'prompt',
+            'response',
+            'provider',
+            'model_name',
+            'is_byok',
+            'prompt_tokens',
+            'completion_tokens',
+            'total_tokens',
+            'response_time_ms',
+            'planted_challenge_key',
+            'candidate_action',
+            'created_at',
+        )
+        read_only_fields = ('id', 'created_at')
+
+
+class VibeExplainBackSubmissionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VibeExplainBackSubmission
+        fields = (
+            'id',
+            'questions',
+            'answers',
+            'modification_task',
+            'modification_diff',
+            'ai_was_disabled',
+            'duration_seconds',
+            'submitted_at',
+        )
+        read_only_fields = ('id', 'submitted_at')
+
+
+class VibeEvaluationReportSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VibeEvaluationReport
+        fields = (
+            'id',
+            'overall_score',
+            'criteria_scores',
+            'strengths',
+            'areas_for_improvement',
+            'evidence',
+            'blind_ai_use_risk',
+            'blind_ai_use_reason',
+            'cost_efficiency',
+            'cost_efficiency_details',
+            'judge_model',
+            'judge_provider',
+            'summary',
+            'blinded_packet_hash',
+            'created_at',
+        )
+        read_only_fields = ('id', 'created_at')
+
+
+class VibeCodingSessionSerializer(serializers.ModelSerializer):
+    challenge_key = serializers.SerializerMethodField()
+    challenge_title = serializers.SerializerMethodField()
+    events_count = serializers.SerializerMethodField()
+    interactions_count = serializers.SerializerMethodField()
+    tokens_remaining = serializers.SerializerMethodField()
+    explain_back = VibeExplainBackSubmissionSerializer(read_only=True)
+    report = VibeEvaluationReportSerializer(read_only=True)
+
+    class Meta:
+        model = VibeCodingSession
+        fields = (
+            'id',
+            'project_key',
+            'challenge_key',
+            'challenge_title',
+            'phase',
+            'status',
+            'token_budget',
+            'tokens_used',
+            'tokens_remaining',
+            'prompt_tokens_used',
+            'completion_tokens_used',
+            'model_used',
+            'provider_used',
+            'byok_used',
+            'plan_status',
+            'original_plan',
+            'modified_plan',
+            'plan_versions',
+            'plan_modification_reason',
+            'planted_state',
+            'test_runs',
+            'engineering_decisions',
+            'self_review_notes',
+            'explain_back_started_at',
+            'explain_back_deadline_at',
+            'completed_at',
+            'events_count',
+            'interactions_count',
+            'explain_back',
+            'report',
+            'created_at',
+            'updated_at',
+        )
+        read_only_fields = ('id', 'created_at', 'updated_at')
+
+    def get_challenge_key(self, obj):
+        return obj.challenge.challenge_key if obj.challenge else None
+
+    def get_challenge_title(self, obj):
+        return obj.challenge.title if obj.challenge else None
+
+    def get_events_count(self, obj):
+        return obj.events.count()
+
+    def get_interactions_count(self, obj):
+        return obj.ai_interactions.count()
+
+    def get_tokens_remaining(self, obj):
+        return max(0, int(obj.token_budget or 0) - int(obj.tokens_used or 0))
 
 
 # Backward compatibility aliases

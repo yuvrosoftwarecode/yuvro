@@ -229,6 +229,8 @@ class ChatResponseSerializer(serializers.Serializer):
     tokens_used = serializers.IntegerField(required=False, allow_null=True)
     credits_used = serializers.IntegerField(required=False, allow_null=True)
     is_byok = serializers.BooleanField(required=False, default=False)
+    provider = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    model_name = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     response_time_ms = serializers.IntegerField(required=False)
     metadata = serializers.JSONField(required=False, default=dict)
 

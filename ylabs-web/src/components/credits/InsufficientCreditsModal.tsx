@@ -46,12 +46,12 @@ export const InsufficientCreditsModal: React.FC = () => {
         }
       }}
     >
-      <DialogContent className="max-w-md p-6 bg-background border-border shadow-2xl">
+      <DialogContent className="max-w-md p-6 bg-white border-slate-200 shadow-lg">
         <DialogHeader className="space-y-1.5 text-left">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400">
+            <div className="w-9 h-9 rounded-xl bg-[#EEF3FC] border border-[#C8D8F8] flex items-center justify-center text-[#3B6FD4]">
               {isDeficit ? (
-                <AlertCircle className="w-5 h-5 text-amber-600" />
+                <AlertCircle className="w-5 h-5 text-[#3B6FD4]" />
               ) : (
                 <Coins className="w-5 h-5" />
               )}
@@ -65,7 +65,7 @@ export const InsufficientCreditsModal: React.FC = () => {
               "You do not have enough credits to generate or continue this AI Mentor session. Top up your wallet to resume."}
           </DialogDescription>
           {isDeficit && (
-            <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-md p-2 mt-2">
+            <p className="text-[11px] text-[#1F3F80] bg-[#EEF3FC] border border-[#C8D8F8] rounded-md p-2 mt-2">
               Note: Purchasing new credit packs will not automatically unblock AI generation while
               an outstanding deficit requires administrative review. Please contact support.
             </p>
@@ -76,7 +76,7 @@ export const InsufficientCreditsModal: React.FC = () => {
         {(hasAvailable || hasRequired) && (
           <div className="p-3.5 rounded-xl bg-muted/60 border border-border/60 text-xs space-y-2">
             <div className="flex items-center gap-1.5 font-semibold text-foreground">
-              <AlertCircle className="w-4 h-4 text-amber-500" />
+              <AlertCircle className="w-4 h-4 text-[#5E7DD5]" />
               <span>Credit Breakdown</span>
             </div>
             <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
@@ -91,7 +91,7 @@ export const InsufficientCreditsModal: React.FC = () => {
               {hasRequired && (
                 <div className="p-2 rounded-lg bg-background/80 border border-border/40">
                   <p className="text-muted-foreground">Estimated Required</p>
-                  <p className="text-sm font-bold text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
+                  <p className="text-sm font-bold text-[#3B6FD4] tabular-nums mt-0.5">
                     {formatNumber(insufficientInfo?.required || 0)}
                   </p>
                 </div>
@@ -121,7 +121,7 @@ export const InsufficientCreditsModal: React.FC = () => {
           {isDeficit ? (
             <a
               href="mailto:support@yuvro.com?subject=AI%20Credits%20Deficit%20Reconciliation"
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 transition-colors shadow-xs"
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#5E7DD5] text-white text-xs font-semibold hover:bg-[#4F6CC4] transition-colors shadow-xs"
             >
               <span>Contact Support</span>
             </a>
