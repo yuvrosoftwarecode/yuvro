@@ -421,10 +421,12 @@ function startDragResize(
   min: number,
   max: number,
   invert: boolean,
-  onChange: (next: number) => void
+  onChange: (next: number) => void,
+  onDraggingChange?: (dragging: boolean) => void
 ) {
   return (e: { preventDefault: () => void; clientX: number; clientY: number }) => {
     e.preventDefault();
+    onDraggingChange?.(true);
     const startPos = axis === "x" ? e.clientX : e.clientY;
     const onMove = (ev: PointerEvent) => {
       const curPos = axis === "x" ? ev.clientX : ev.clientY;
@@ -435,6 +437,7 @@ function startDragResize(
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       document.body.style.cursor = "";
+      onDraggingChange?.(false);
     };
     document.body.style.cursor = axis === "x" ? "col-resize" : "row-resize";
     window.addEventListener("pointermove", onMove);
@@ -815,6 +818,8 @@ interface AIMentorProps {
   tagFiles?: string[];
   busy?: boolean;
   width?: number;
+  isOpen?: boolean;
+  beamKey?: number;
   renderMarkdown?: (markdown: string) => ReactNode;
 }
 
@@ -945,8 +950,8 @@ function AIMentor(p: AIMentorProps) {
   const stepCount = version ? allSteps(version.sections).length : 0;
 
   return (
-    <aside aria-label="AI Mentor" style={{ width: p.width ?? 372 }} className="mentor-glow-panel relative flex shrink-0 flex-col overflow-hidden border-0 bg-[#F4F8FF]">
-      <span aria-hidden="true" className="mentor-glow-beam" />
+    <aside aria-label="AI Mentor" style={{ width: p.width ?? 372 }} className={cx("relative flex h-full shrink-0 flex-col overflow-hidden border-0 bg-[#F4F8FF]", p.isOpen !== false && "mentor-glow-panel")}>
+      {p.isOpen !== false && <span key={p.beamKey ?? 0} aria-hidden="true" className="mentor-glow-beam" />}
       {/* Header */}
       <div className="flex flex-col gap-3 border-b border-[#E2EBFC] px-3.5 pb-3 pt-3.5">
         <div className="flex items-start gap-1.5">
@@ -2110,6 +2115,8 @@ export default function SystemDesignStudio({
 
   // mentor (hidden by default; per-mode conversation state so mode tab and content always match)
   const [mentorOpen, setMentorOpen] = useState(false);
+  const [mentorOpenSeq, setMentorOpenSeq] = useState(0);
+  const [resizingMentor, setResizingMentor] = useState(false);
   const [mode, setMode] = useState<MentorMode>("plan");
   const [messagesByMode, setMessagesByMode] = useState<Record<MentorMode, ChatMessage[]>>({
     ask: [],
@@ -2349,7 +2356,10 @@ export default function SystemDesignStudio({
               {showMentorPanel && !mentorOpen && (
                 <button
                   type="button"
-                  onClick={() => setMentorOpen(true)}
+                  onClick={() => {
+                    setMentorOpenSeq((s) => s + 1);
+                    setMentorOpen(true);
+                  }}
                   aria-label="Open AI Mentor"
                   className="flex flex-col items-center gap-1.5 rounded-l-xl border border-r-0 border-[#4F6CC4] bg-[#5E7DD5] px-2 py-3 text-white shadow-sm transition-colors hover:bg-[#4F6CC4] cursor-pointer"
                 >
@@ -2381,46 +2391,69 @@ export default function SystemDesignStudio({
           )}
         </div>
 
-        {showMentor && (
-          <>
+        {showMentorPanel && (
+          <div
+            aria-hidden={!showMentor}
+            style={{ width: showMentor ? mentorWidth + 4 : 0 }}
+            className={cx(
+              "flex h-full shrink-0 overflow-hidden",
+              resizingMentor
+                ? "transition-none"
+                : "transition-[width,visibility] duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+              showMentor ? "visible" : "invisible pointer-events-none"
+            )}
+          >
             <div
               role="separator"
               aria-orientation="vertical"
-              onPointerDown={startDragResize("x", mentorWidth, 280, 560, true, setMentorWidth)}
+              onPointerDown={startDragResize("x", mentorWidth, 280, 560, true, setMentorWidth, setResizingMentor)}
               className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
               title="Drag to resize AI Mentor"
             />
-            <AIMentor
-              activeTabLabel={tabLabels[tab]}
-              mode={mode}
-              onModeChange={setMode}
-              messages={messagesByMode[mode]}
-              onSend={onSend}
-              onNewChat={() => {
-                setMessagesByMode((prev) => ({ ...prev, [mode]: [] }));
-                onNewChat?.(mode);
-              }}
-              onHistory={() => onLoadHistory?.(mode)}
-              historyItems={historyItems}
-              onSelectHistory={async (sessionId) => {
-                if (!onSelectHistory) return;
-                const loaded = await onSelectHistory(sessionId, mode);
-                setMessagesByMode((prev) => ({ ...prev, [mode]: loaded }));
-              }}
-              onClose={() => setMentorOpen(false)}
-              plan={ctrl.plan}
-              onOpenPlan={() => openPlan()}
-              models={models}
-              model={model}
-              onModelChange={setModel}
-              byokOn={byok}
-              onByokToggle={onByokToggle ?? (() => setInternalByok((b) => !b))}
-              tagFiles={tagFiles}
-              busy={ctrl.busy || chatBusy}
-              width={mentorWidth}
-              renderMarkdown={renderMentorMarkdown}
-            />
-          </>
+            <div
+              style={{ width: mentorWidth }}
+              className={cx(
+                "flex h-full shrink-0",
+                resizingMentor
+                  ? "transition-none"
+                  : "transition-transform duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+                showMentor ? "translate-x-0" : "translate-x-full"
+              )}
+            >
+              <AIMentor
+                activeTabLabel={tabLabels[tab]}
+                mode={mode}
+                onModeChange={setMode}
+                messages={messagesByMode[mode]}
+                onSend={onSend}
+                onNewChat={() => {
+                  setMessagesByMode((prev) => ({ ...prev, [mode]: [] }));
+                  onNewChat?.(mode);
+                }}
+                onHistory={() => onLoadHistory?.(mode)}
+                historyItems={historyItems}
+                onSelectHistory={async (sessionId) => {
+                  if (!onSelectHistory) return;
+                  const loaded = await onSelectHistory(sessionId, mode);
+                  setMessagesByMode((prev) => ({ ...prev, [mode]: loaded }));
+                }}
+                onClose={() => setMentorOpen(false)}
+                plan={ctrl.plan}
+                onOpenPlan={() => openPlan()}
+                models={models}
+                model={model}
+                onModelChange={setModel}
+                byokOn={byok}
+                onByokToggle={onByokToggle ?? (() => setInternalByok((b) => !b))}
+                tagFiles={tagFiles}
+                busy={ctrl.busy || chatBusy}
+                width={mentorWidth}
+                isOpen={showMentor}
+                beamKey={mentorOpenSeq}
+                renderMarkdown={renderMentorMarkdown}
+              />
+            </div>
+          </div>
         )}
       </div>
 
