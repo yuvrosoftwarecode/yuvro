@@ -2812,32 +2812,32 @@ export function SystemDesignStudio({
 
   const problemPanelNode = (
     <div className="flex flex-col h-full">
-      <div className="flex items-center border-b text-xs px-1 bg-slate-50/70 shrink-0">
+      <div className="grid w-full grid-cols-3 items-stretch border-b bg-slate-50/70 px-1 text-[11.5px] shrink-0">
         <button
           type="button"
           onClick={() => setSidebarTab("problem")}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${
+          className={`inline-flex min-w-0 items-center justify-center gap-1 px-1.5 py-2 border-b-2 font-medium whitespace-nowrap transition-colors cursor-pointer ${
             sidebarTab === "problem"
               ? "border-[#5E7DD5] text-slate-900 bg-white"
               : "border-transparent text-slate-500 hover:text-[#4F6CC4]"
           }`}
         >
-          <BookOpen className="h-3.5 w-3.5" />
-          Problem
+          <BookOpen className="h-3 w-3 shrink-0" />
+          <span>Problem</span>
         </button>
         <button
           type="button"
           onClick={() => setSidebarTab("hints")}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${
+          className={`inline-flex min-w-0 items-center justify-center gap-1 px-1.5 py-2 border-b-2 font-medium whitespace-nowrap transition-colors cursor-pointer ${
             sidebarTab === "hints"
               ? "border-[#5E7DD5] text-slate-900 bg-white"
               : "border-transparent text-slate-500 hover:text-[#4F6CC4]"
           }`}
         >
-          <Lightbulb className="h-3.5 w-3.5" />
-          Hints
+          <Lightbulb className="h-3 w-3 shrink-0" />
+          <span>Hints</span>
           {hints.length > 0 && (
-            <span className="rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] text-slate-600 font-mono">
+            <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] text-slate-600 font-mono">
               {hints.length}
             </span>
           )}
@@ -2845,14 +2845,14 @@ export function SystemDesignStudio({
         <button
           type="button"
           onClick={() => setSidebarTab("solution")}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer ${
+          className={`inline-flex min-w-0 items-center justify-center gap-1 px-1.5 py-2 border-b-2 font-medium whitespace-nowrap transition-colors cursor-pointer ${
             sidebarTab === "solution"
               ? "border-[#5E7DD5] text-slate-900 bg-white"
               : "border-transparent text-slate-500 hover:text-[#4F6CC4]"
           }`}
         >
-          <Key className="h-3.5 w-3.5" />
-          Solution
+          <Key className="h-3 w-3 shrink-0" />
+          <span>Solution</span>
         </button>
       </div>
 

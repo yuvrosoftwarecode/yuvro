@@ -2188,7 +2188,7 @@ export default function SystemDesignStudio({
   const [layout] = useState<LayoutMode>("three");
   const [panelCollapsed, setPanelCollapsed] = useState(true);
   const [bottomTab, setBottomTab] = useState<"plan" | "solution">("plan");
-  const [leftWidth, setLeftWidth] = useState(260);
+  const [leftWidth, setLeftWidth] = useState(276);
   const [paletteWidth, setPaletteWidth] = useState(216);
   const [bottomHeight, setBottomHeight] = useState(286);
   const [mentorWidth, setMentorWidth] = useState(372);
