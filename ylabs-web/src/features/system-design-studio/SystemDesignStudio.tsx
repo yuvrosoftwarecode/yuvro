@@ -309,6 +309,30 @@ function usePlan(
     });
   }, []);
 
+  const deleteVersion = useCallback(
+    (version: number) => {
+      if (!plan) return;
+      if (plan.versions.length <= 1) {
+        deletePlan();
+        return;
+      }
+      hasUserMutatedRef.current = true;
+      setPlan((p) => {
+        if (!p) return p;
+        if (p.versions.length <= 1) return null;
+        const remaining = p.versions.filter((v) => v.version !== version);
+        if (remaining.length === p.versions.length) return p;
+        const nextCurrent =
+          p.currentVersion === version
+            ? Math.max(...remaining.map((v) => v.version))
+            : p.currentVersion;
+        return { ...p, versions: remaining, currentVersion: nextCurrent };
+      });
+      onStatusNotice?.(`Deleted v${version}.`, "info");
+    },
+    [plan, deletePlan, onStatusNotice]
+  );
+
   const setNotes = useCallback((stepId: string, notes: string) => {
     updateSteps((s) => (s.id === stepId ? { ...s, notes } : s));
   }, [updateSteps]);
@@ -403,6 +427,7 @@ function usePlan(
     rename,
     resetProgress,
     deletePlan,
+    deleteVersion,
     undoDelete,
     setNotes,
     setMarkdown,
@@ -1864,6 +1889,7 @@ function PlanMenu({ plan, ctrl, onClose, onOpenDocument }: { plan: Plan; ctrl: P
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(plan.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmVersion, setConfirmVersion] = useState<number | null>(null);
   const latest = Math.max(...plan.versions.map((v) => v.version));
 
   useEffect(() => {
@@ -1878,8 +1904,8 @@ function PlanMenu({ plan, ctrl, onClose, onOpenDocument }: { plan: Plan; ctrl: P
 
   return (
     <>
-      <button type="button" aria-label="Close menu" className="absolute inset-0 top-[52px] cursor-default bg-slate-900/[0.04]" onClick={onClose} />
-      <div ref={ref} role="menu" aria-label="Plan options" className="absolute right-4 top-14 z-30 flex w-80 flex-col rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
+      <button type="button" aria-label="Close menu" className="absolute inset-0 top-[52px] z-30 cursor-default bg-slate-900/[0.04]" onClick={onClose} />
+      <div ref={ref} role="menu" aria-label="Plan options" className="absolute right-4 top-14 z-40 flex w-80 flex-col rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
         <div className="px-3 pb-2 pt-2.5 text-xs text-slate-500">Plan v{plan.currentVersion} · {plan.name}</div>
 
         <button role="menuitem" type="button" className={item} onClick={run(() => void ctrl.regenerate())}>
@@ -1900,13 +1926,54 @@ function PlanMenu({ plan, ctrl, onClose, onOpenDocument }: { plan: Plan; ctrl: P
         <div className="flex flex-col gap-1.5 px-3 py-2">
           <span className="text-[13px] font-medium text-slate-900">Version history</span>
           {[...plan.versions].reverse().map((v) => (
-            <div key={v.version} className="flex h-6 items-center gap-2 text-xs text-slate-600">
-              <b className="text-slate-900">v{v.version}</b> {v.createdAt}{v.label ? ` · ${v.label}` : ""}
-              {v.version === latest ? (
-                <span className="ml-auto text-slate-500">current</span>
-              ) : (
-                <button type="button" className="ml-auto font-medium text-[#4F6CC4] hover:underline" onClick={run(() => ctrl.restoreVersion(v.version))}>Restore</button>
-              )}
+            <div key={v.version} className="flex min-h-6 items-center gap-2 text-xs text-slate-600">
+              <span className="min-w-0 flex-1 truncate">
+                <b className="text-slate-900">v{v.version}</b> {v.createdAt}{v.label ? ` · ${v.label}` : ""}
+              </span>
+              <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                {confirmVersion === v.version ? (
+                  <>
+                    <button
+                      type="button"
+                      className="rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
+                      onClick={() => setConfirmVersion(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700"
+                      onClick={() => {
+                        const isLast = plan.versions.length <= 1;
+                        setConfirmVersion(null);
+                        ctrl.deleteVersion(v.version);
+                        if (isLast) onClose();
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {v.version === latest ? (
+                      <span className="text-slate-500">current</span>
+                    ) : (
+                      <button type="button" className="font-medium text-[#4F6CC4] hover:underline" onClick={run(() => ctrl.restoreVersion(v.version))}>Restore</button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Delete v${v.version}`}
+                      title={plan.versions.length <= 1 ? `Delete v${v.version} (deletes plan)` : `Delete v${v.version}`}
+                      onClick={() => setConfirmVersion(v.version)}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 transition-colors hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+                      </svg>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           ))}
         </div>

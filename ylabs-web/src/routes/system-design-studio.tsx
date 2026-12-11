@@ -820,6 +820,21 @@ export function SystemDesignStudio({
 
   const subject = design?.subject ?? "System Design";
   const taskTitle = taskOverride?.title ?? ticketData?.title ?? task?.title ?? `Design ${subject}`;
+  const sanitizeTicketPlan = (parsed: Plan | null, preferredName?: string): Plan | null => {
+    if (!parsed || isPureStudio) return parsed;
+    if (parsed.name !== "cvt" && !parsed.versions.some((v) => v.markdownOverride?.startsWith("# cvt"))) {
+      return parsed;
+    }
+    const candidate = preferredName || (taskTitle !== "Design System Design" ? taskTitle : "Implementation Plan");
+    return {
+      ...parsed,
+      name: parsed.name === "cvt" ? candidate : parsed.name,
+      versions: parsed.versions.map((v) => ({
+        ...v,
+        markdownOverride: v.markdownOverride?.replace(/^#\s+cvt\b/m, `# ${candidate}`),
+      })),
+    };
+  };
   const taskDescription = taskOverride?.description ?? ticketData?.description ?? task?.description;
   const labDisplayName = lab?.name ?? realLabTitle ?? "System Design Lab";
   const [tab, setTab] = useState<Tab>("hld");
@@ -987,8 +1002,8 @@ export function SystemDesignStudio({
   });
 
   const activeSavedProject = useMemo(
-    () => (currentProjectId ? savedProjects.find((p) => p.id === currentProjectId) || null : null),
-    [savedProjects, currentProjectId]
+    () => (isPureStudio && currentProjectId ? savedProjects.find((p) => p.id === currentProjectId) || null : null),
+    [isPureStudio, savedProjects, currentProjectId]
   );
 
   const activeRepoUrl = !isPureStudio
@@ -1216,7 +1231,7 @@ export function SystemDesignStudio({
               migratedPlans[newKey] = v;
             }
             setSessionPlanFiles(migratedPlans);
-            const remotePlan = loadPlanFromFiles(migratedPlans);
+            const remotePlan = sanitizeTicketPlan(loadPlanFromFiles(migratedPlans));
             if (remotePlan && !planRef.current) setLoadedPlan(remotePlan);
           }
           if (d.customFiles && typeof d.customFiles === "object") {
@@ -1527,7 +1542,7 @@ export function SystemDesignStudio({
     }
     return {};
   });
-  const [loadedPlan, setLoadedPlan] = useState<Plan | null>(() => loadPlanFromFiles(saved?.plans));
+  const [loadedPlan, setLoadedPlan] = useState<Plan | null>(() => sanitizeTicketPlan(loadPlanFromFiles(saved?.plans)));
   const planRef = useRef<Plan | null>(loadedPlan);
 
   // State for file viewer/editor in System Design Studio
@@ -2309,7 +2324,7 @@ export function SystemDesignStudio({
               migratedPlans[newKey] = v;
             }
             setSessionPlanFiles(migratedPlans);
-            const remotePlan = loadPlanFromFiles(migratedPlans);
+            const remotePlan = sanitizeTicketPlan(loadPlanFromFiles(migratedPlans), res.title || undefined);
             if (remotePlan && !planRef.current) setLoadedPlan(remotePlan);
           }
           if (res.user_design.customFiles && typeof res.user_design.customFiles === "object") {
