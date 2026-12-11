@@ -243,6 +243,309 @@
   --syntax-type: oklch(0.8 0.14 190);
 }
 
+.studio-theme {
+  color-scheme: light;
+  --primary: #5e7dd5;
+  --primary-foreground: #ffffff;
+  --ring: #5e7dd5;
+  --editor-bg: #ffffff;
+  --editor-panel: #ffffff;
+  --editor-line: #f1f5f9;
+  --editor-gutter: #64748b;
+  --color-primary: #5e7dd5;
+  --color-primary-hover: #4f6cc4;
+  --color-primary-subtle: #eef3fc;
+}
+
+.dark .studio-theme {
+  color-scheme: dark;
+  --background: #0f141e;
+  --foreground: #e6edf7;
+  --card: #141b27;
+  --card-foreground: #e6edf7;
+  --popover: #161f2e;
+  --popover-foreground: #e6edf7;
+  --primary: #5e7dd5;
+  --primary-foreground: #ffffff;
+  --secondary: #1c2434;
+  --secondary-foreground: #e2e8f0;
+  --muted: #182030;
+  --muted-foreground: #94a3b8;
+  --accent: rgba(94, 125, 213, 0.18);
+  --accent-foreground: #9cb6ff;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: #263144;
+  --input: #263144;
+  --ring: #5e7dd5;
+  --editor-bg: #121824;
+  --editor-panel: #141b27;
+  --editor-line: #1c2434;
+  --editor-gutter: #64748b;
+  --color-bg: #0f141e;
+  --color-card: #141b27;
+  --color-ink: #f1f5f9;
+  --color-sub: #cbd5e1;
+  --color-line: #263144;
+  --color-line-soft: #1c2434;
+  --color-primary: #5e7dd5;
+  --color-primary-hover: #708de0;
+  --color-primary-subtle: rgba(94, 125, 213, 0.16);
+}
+
+@layer utilities {
+  /* Dark-mode surface, border, and typography mapping for Studio & Vitarka IDE (matches both .studio-theme itself and all descendants) */
+  .bg-white:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: #141b27;
+  }
+  .bg-white\/95:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-white\/90:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-white\/80:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(20, 27, 39, 0.92);
+  }
+  .bg-slate-50:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-\[\#FCFCFD\]:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: #0f141e;
+  }
+  .bg-slate-50\/70:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-slate-50\/60:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-slate-50\/50:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(18, 24, 36, 0.85);
+  }
+  .bg-slate-100:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-gray-50:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-gray-100:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-neutral-100:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: #1c2434;
+  }
+  .bg-slate-100\/80:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-slate-100\/70:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-slate-100\/60:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-slate-100\/50:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(28, 36, 52, 0.85);
+  }
+  .bg-slate-200:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-gray-200:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: #263144;
+  }
+  .bg-slate-200\/80:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(38, 49, 68, 0.85);
+  }
+  .bg-\[\#F4F8FF\]:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: #121a2a;
+  }
+  .bg-\[\#EEF3FC\]:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-\[\#E6EEFC\]:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-\[\#E3EBFA\]:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(94, 125, 213, 0.18);
+  }
+  .bg-\[\#EEF3FC\]\/60:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-\[\#EEF3FC\]\/70:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-\[\#EEF3FC\]\/75:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(94, 125, 213, 0.14);
+  }
+  .bg-emerald-50:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(16, 185, 129, 0.14);
+  }
+  .bg-red-50:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-rose-50:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(239, 68, 68, 0.14);
+  }
+  .bg-blue-50:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-sky-50:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(59, 130, 246, 0.15);
+  }
+  .bg-amber-50:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(245, 158, 11, 0.14);
+  }
+  .bg-violet-50:where(.dark .studio-theme, .dark .studio-theme *),
+  .bg-purple-50:where(.dark .studio-theme, .dark .studio-theme *) {
+    background-color: rgba(139, 92, 246, 0.15);
+  }
+
+  /* Typography */
+  .text-black:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-slate-950:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-slate-900:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-gray-900:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-zinc-900:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #f1f5f9;
+  }
+  .text-slate-800:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-gray-800:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-zinc-800:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-neutral-800:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #e2e8f0;
+  }
+  .text-slate-700:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-gray-700:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-zinc-700:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-neutral-700:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #cbd5e1;
+  }
+  .text-slate-600:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-gray-600:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-zinc-600:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-neutral-600:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #94a3b8;
+  }
+  .text-slate-500:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-gray-500:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-zinc-500:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-neutral-500:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #8896ab;
+  }
+  .text-slate-400:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-gray-400:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-neutral-400:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #64748b;
+  }
+  .fill-slate-800:where(.dark .studio-theme, .dark .studio-theme *) {
+    fill: #e2e8f0;
+  }
+  .hover\:fill-\[\#3B6FD4\]:where(.dark .studio-theme, .dark .studio-theme *):hover {
+    fill: #8cb0ff;
+  }
+  .text-\[\#1F3F80\]:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-\[\#2A4F9A\]:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-\[\#2E5BC0\]:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-\[\#3B6FD4\]:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-\[\#4F6CC4\]:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-\[\#5E7DD5\]:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #8cb0ff;
+  }
+  .text-emerald-600:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-emerald-700:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-emerald-800:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #34d399;
+  }
+  .text-red-600:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-red-700:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-rose-600:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-rose-700:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #f87171;
+  }
+  .text-blue-600:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-blue-700:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-sky-600:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-sky-700:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #60a5fa;
+  }
+  .text-amber-600:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-amber-700:where(.dark .studio-theme, .dark .studio-theme *),
+  .text-amber-800:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #fbbf24;
+  }
+
+  /* Borders & Dividers */
+  .border-slate-100:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-slate-200:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-gray-200:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-zinc-200:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-neutral-200:where(.dark .studio-theme, .dark .studio-theme *) {
+    border-color: #263144;
+  }
+  .border-slate-200\/70:where(.dark .studio-theme, .dark .studio-theme *) {
+    border-color: rgba(38, 49, 68, 0.7);
+  }
+  .border-white:where(.dark .studio-theme, .dark .studio-theme *) {
+    border-color: #141b27;
+  }
+  .border-slate-300:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-gray-300:where(.dark .studio-theme, .dark .studio-theme *) {
+    border-color: #334155;
+  }
+  .border-\[\#BFD0F2\]:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-\[\#C8D8F8\]:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-\[\#DCE7FA\]:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-\[\#E2EBFC\]:where(.dark .studio-theme, .dark .studio-theme *) {
+    border-color: rgba(94, 125, 213, 0.36);
+  }
+  .border-emerald-200:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-emerald-300:where(.dark .studio-theme, .dark .studio-theme *) {
+    border-color: rgba(16, 185, 129, 0.35);
+  }
+  .border-red-200:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-red-300:where(.dark .studio-theme, .dark .studio-theme *),
+  .border-rose-200:where(.dark .studio-theme, .dark .studio-theme *) {
+    border-color: rgba(239, 68, 68, 0.35);
+  }
+  .divide-slate-200:where(.dark .studio-theme, .dark .studio-theme *) > :not(:last-child),
+  .divide-gray-200:where(.dark .studio-theme, .dark .studio-theme *) > :not(:last-child) {
+    border-color: #263144;
+  }
+
+  /* Interactive Hover States */
+  .hover\:bg-white:where(.dark .studio-theme, .dark .studio-theme *):hover {
+    background-color: #1c2434;
+  }
+  .hover\:bg-slate-50:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:bg-slate-100:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:bg-gray-50:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:bg-gray-100:where(.dark .studio-theme, .dark .studio-theme *):hover {
+    background-color: #1c2434;
+  }
+  .hover\:bg-\[\#EEF3FC\]:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:bg-\[\#EEF3FC\]\/60:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:bg-\[\#EEF3FC\]\/50:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:bg-\[\#E0EAFC\]:where(.dark .studio-theme, .dark .studio-theme *):hover {
+    background-color: rgba(94, 125, 213, 0.22);
+  }
+  .hover\:bg-red-50:where(.dark .studio-theme, .dark .studio-theme *):hover {
+    background-color: rgba(239, 68, 68, 0.16);
+  }
+  .hover\:text-slate-900:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:text-slate-800:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:text-slate-700:where(.dark .studio-theme, .dark .studio-theme *):hover {
+    color: #f8fafc;
+  }
+  .hover\:text-\[\#3B6FD4\]:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:text-\[\#4F6CC4\]:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:text-\[\#2E5BC0\]:where(.dark .studio-theme, .dark .studio-theme *):hover {
+    color: #a4c0ff;
+  }
+  .hover\:border-slate-300:where(.dark .studio-theme, .dark .studio-theme *):hover {
+    border-color: #3b4b63;
+  }
+  .hover\:border-\[\#BFD0F2\]:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:border-\[\#3B6FD4\]\/50:where(.dark .studio-theme, .dark .studio-theme *):hover,
+  .hover\:border-\[\#3B6FD4\]\/60:where(.dark .studio-theme, .dark .studio-theme *):hover {
+    border-color: rgba(94, 125, 213, 0.55);
+  }
+
+  /* Native form & markdown accents inside dark studio theme */
+  .placeholder\:text-slate-400:where(.dark .studio-theme, .dark .studio-theme *)::placeholder,
+  .placeholder\:text-slate-500:where(.dark .studio-theme, .dark .studio-theme *)::placeholder {
+    color: #64748b;
+  }
+  select:where(.dark .studio-theme, .dark .studio-theme *) option {
+    background-color: #141b27;
+    color: #f1f5f9;
+  }
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) {
+    color: #e2e8f0;
+  }
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) h1,
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) h2,
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) h3,
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) h4,
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) strong,
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) b {
+    color: #f8fafc;
+  }
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) a {
+    color: #8cb0ff;
+  }
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) code {
+    color: #e2e8f0;
+  }
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) th,
+  .prose:where(.dark .studio-theme, .dark .studio-theme *) td {
+    border-color: #263144;
+    color: #cbd5e1;
+  }
+}
+
 @layer base {
   * {
     border-color: var(--color-border);

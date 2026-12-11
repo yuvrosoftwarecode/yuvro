@@ -1030,16 +1030,14 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="px-2.5 py-1 rounded-md text-xs font-semibold bg-accent/60 hover:bg-accent text-foreground flex items-center gap-1.5 border border-border/80 transition-all cursor-pointer shadow-2xs mr-1"
+            className="inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-transparent px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
             title="File Menu"
           >
-            <FolderPlus className="w-3.5 h-3.5 text-[#f7931e]" />
-            <span>File</span>
-            <ChevronDown className="w-3 h-3 text-muted-foreground" />
+            <span>File ▾</span>
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-56">
-          <DropdownMenuLabel className="text-[10px] font-semibold uppercase text-muted-foreground tracking-wider">
+        <DropdownMenuContent align="start" className="studio-theme w-56 border-slate-200 bg-white text-slate-900 shadow-sm">
+          <DropdownMenuLabel className="text-[10px] font-semibold uppercase text-slate-500 tracking-wider">
             Project Operations
           </DropdownMenuLabel>
           <DropdownMenuItem
@@ -1050,10 +1048,10 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
             }}
             className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
           >
-            <FolderPlus className="w-3.5 h-3.5 text-[#f7931e]" />
+            <FolderPlus className="w-3.5 h-3.5 text-slate-600" />
             <div className="flex flex-col">
-              <span className="font-medium">New Project</span>
-              <span className="text-[10px] text-muted-foreground">Framework or category project</span>
+              <span className="font-medium text-slate-900">New Project</span>
+              <span className="text-[10px] text-slate-500">Framework or category project</span>
             </div>
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -1064,10 +1062,10 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
             }}
             className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
           >
-            <Github className="w-3.5 h-3.5 text-primary" />
+            <Github className="w-3.5 h-3.5 text-slate-600" />
             <div className="flex flex-col">
-              <span className="font-medium">New Git Project</span>
-              <span className="text-[10px] text-muted-foreground">Clone or link GitHub repository</span>
+              <span className="font-medium text-slate-900">New Git Project</span>
+              <span className="text-[10px] text-slate-500">Clone or link GitHub repository</span>
             </div>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
@@ -1078,11 +1076,11 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
             }}
             className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
           >
-            <FolderKanban className="w-3.5 h-3.5 text-muted-foreground" />
+            <FolderKanban className="w-3.5 h-3.5 text-slate-600" />
             <div className="flex items-center justify-between flex-1">
-              <span>Existing Projects</span>
+              <span className="text-slate-900">Existing Projects</span>
               {existingProjects.length > 0 && (
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground">
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-slate-100 text-slate-600">
                   {existingProjects.length}
                 </span>
               )}
@@ -1098,40 +1096,38 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="h-7 px-2.5 rounded-md text-xs border border-border bg-background hover:bg-accent text-foreground inline-flex items-center gap-1 font-medium hover:border-[#f7931e]/60 transition-colors cursor-pointer"
+          className="inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
           title="Export project files"
         >
-          <Download className="h-3.5 w-3.5" />
-          <span>Export</span>
-          <ChevronDown className="h-3 w-3 opacity-60" />
+          <span>Export ▾</span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuLabel className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+      <DropdownMenuContent align="end" className="studio-theme w-64 border-slate-200 bg-white text-slate-900 shadow-sm">
+        <DropdownMenuLabel className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
           Export Options
         </DropdownMenuLabel>
         <DropdownMenuItem
           onClick={exportAllProjectFiles}
-          className="cursor-pointer flex flex-col items-start py-2 focus:bg-[#f7931e]/15 focus:text-foreground"
+          className="cursor-pointer flex flex-col items-start py-2"
         >
-          <span className="font-semibold text-xs flex items-center gap-1.5 text-foreground">
-            <Boxes className="h-3.5 w-3.5 text-[#f7931e]" />
+          <span className="font-semibold text-xs flex items-center gap-1.5 text-slate-900">
+            <Boxes className="h-3.5 w-3.5 text-slate-600" />
             Export All Project Files
           </span>
-          <span className="text-[11px] text-muted-foreground mt-0.5">
+          <span className="text-[11px] text-slate-500 mt-0.5">
             Downloads complete JSON bundle of workspace files
           </span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={exportActiveFile}
-          className="cursor-pointer flex flex-col items-start py-2 focus:bg-[#f7931e]/15 focus:text-foreground"
+          className="cursor-pointer flex flex-col items-start py-2"
         >
-          <span className="font-medium text-xs flex items-center gap-1.5 text-foreground">
-            <FileCode2 className="h-3.5 w-3.5 text-[#f7931e]" />
+          <span className="font-medium text-xs flex items-center gap-1.5 text-slate-900">
+            <FileCode2 className="h-3.5 w-3.5 text-slate-600" />
             Export Active File Only
           </span>
-          <span className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-full">
+          <span className="text-[11px] text-slate-500 mt-0.5 truncate max-w-full">
             {activeFilePath ? activeFilePath.split("/").pop() : "Current active file"}
           </span>
         </DropdownMenuItem>
@@ -1239,22 +1235,23 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
             setIsVibeLauncherOpen(true);
           }
         }}
-        className="h-7 px-2.5 rounded-md text-xs border border-[#f7931e]/40 bg-[#f7931e]/10 hover:bg-[#f7931e]/20 text-[#f7931e] inline-flex items-center gap-1.5 font-semibold transition-colors cursor-pointer"
+        className="h-7 px-2.5 rounded-md text-xs border border-[#C8D8F8] bg-[#EEF3FC] hover:bg-[#E0EAFC] text-[#3B6FD4] inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer"
         title="Start or inspect YLabs Vibe Coding Evaluation (Phase 1)"
       >
         <ShieldCheck className="h-3.5 w-3.5" />
         <span>{vibeSession ? (vibeSession.phase === "submitted" ? "Eval Report" : "Vibe Eval Active") : "Vibe Eval"}</span>
       </button>
+      {exportDropdown}
       {activeSavedProject?.githubRepoUrl && (
         <a
           href={activeSavedProject.githubRepoUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="hidden md:inline-flex items-center gap-1 rounded-md border border-border bg-accent/40 px-2 py-1 text-[11px] font-mono text-muted-foreground hover:text-foreground hover:bg-accent transition"
+          className="hidden md:inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-mono text-slate-600 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] transition"
           title={`Open ${activeSavedProject.githubRepoUrl} on GitHub`}
         >
           <Github className="h-3 w-3" />
-          <span className="truncate max-w-[120px]">{activeSavedProject.githubRepoName || "GitHub Repo"}</span>
+          <span className="truncate max-w-[110px]">{activeSavedProject.githubRepoName || "GitHub"}</span>
           <ExternalLink className="h-2.5 w-2.5" />
         </a>
       )}
@@ -1262,23 +1259,21 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
         type="button"
         onClick={() => setIsGithubModalOpen(true)}
         disabled={!activeTemplate}
-        className="h-7 px-2.5 rounded-md text-xs border border-border bg-background hover:bg-accent text-foreground inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer disabled:opacity-50"
+        className="h-7 px-2.5 rounded-md text-xs border border-slate-200 bg-white hover:bg-[#EEF3FC] hover:text-[#3B6FD4] text-slate-700 inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer disabled:opacity-50"
         title={
           activeSavedProject?.githubRepoUrl
             ? "Commit & push progress to GitHub"
             : "Create GitHub repo and push progress"
         }
       >
-        <Github className="h-3.5 w-3.5" />
-        <span>{activeSavedProject?.githubRepoUrl ? "Commit & Push" : "Save to GitHub"}</span>
+        <span>{activeSavedProject?.githubRepoUrl ? "Commit & Push" : "Commit"}</span>
       </button>
-      {exportDropdown}
       {headerActions}
     </>
   );
 
   return (
-    <div className="w-full h-full flex flex-col overflow-hidden relative">
+    <div className="studio-theme w-full h-full flex flex-col overflow-hidden relative">
       <TicketIDE
         key={`${activeTemplate?.id || "empty"}-${workspaceSyncVersion}`}
         slug={activeTemplate?.tag || activeTemplate?.id || "empty"}
@@ -1292,6 +1287,10 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
         onOpenGithubDialog={() => setIsGithubModalOpen(true)}
         newProjectButton={templateSelectorButton}
         headerActions={mergedHeaderActions}
+        scorePercent={vibeReport ? Math.round(vibeReport.overall_score) : null}
+        onScoreClick={() => {
+          if (vibeReport) setIsReportModalOpen(true);
+        }}
         subHeaderBanner={
           vibeSession ? (
             <VibeSubHeaderBanner
@@ -1330,29 +1329,29 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
 
       {/* Question Type & Template Switcher Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="relative w-full max-w-2xl bg-background border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="studio-theme relative w-full max-w-2xl bg-white text-slate-900 border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/20">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/60">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#f7931e]/15 text-[#f7931e] flex items-center justify-center font-bold">
+                <div className="w-8 h-8 rounded-lg bg-[#EEF3FC] border border-[#C8D8F8] text-[#3B6FD4] flex items-center justify-center font-bold">
                   {activeModalTab === "existing" ? (
-                    <FolderKanban className="w-4 h-4 text-primary" />
+                    <FolderKanban className="w-4 h-4" />
                   ) : activeModalTab === "git" ? (
-                    <Github className="w-4 h-4 text-primary" />
+                    <Github className="w-4 h-4" />
                   ) : (
-                    <Sparkles className="w-4 h-4" />
+                    <FolderPlus className="w-4 h-4" />
                   )}
                 </div>
                 <div>
-                  <h2 className="text-base font-semibold text-foreground">
+                  <h2 className="text-base font-semibold text-slate-900">
                     {activeModalTab === "existing"
                       ? "Existing Projects"
                       : activeModalTab === "git"
                       ? "New Git Project"
                       : "Create New Project"}
                   </h2>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-slate-500">
                     {activeModalTab === "existing"
                       ? "Select or manage your saved projects"
                       : activeModalTab === "git"
@@ -1364,7 +1363,7 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#EEF3FC] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1399,8 +1398,8 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                     placeholder="https://github.com/organization/my-project.git"
                     className={`w-full px-3 py-2 text-xs bg-muted/50 border rounded-lg focus:outline-none focus:ring-1 text-foreground placeholder:text-muted-foreground/60 transition-all font-mono ${
                       gitError
-                        ? "border-red-500 focus:ring-red-500 bg-red-500/5"
-                        : "border-border focus:ring-[#f7931e] focus:border-[#f7931e]"
+                        ? "border-red-500 focus:ring-red-500 bg-red-50"
+                        : "border-slate-200 focus:ring-[#5E7DD5]/20 focus:border-[#5E7DD5]"
                     }`}
                     autoFocus
                   />
@@ -1412,9 +1411,9 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-900 flex items-center justify-between">
                     <span>Default Branch</span>
-                    <span className="text-[10px] text-muted-foreground font-normal">
+                    <span className="text-[10px] text-slate-500 font-normal">
                       Default branch to checkout
                     </span>
                   </label>
@@ -1423,13 +1422,13 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                     value={gitBranch}
                     onChange={(e) => setGitBranch(e.target.value)}
                     placeholder="main"
-                    className="w-full px-3 py-1.5 text-xs bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#f7931e] focus:border-[#f7931e] text-foreground font-mono"
+                    className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#5E7DD5]/20 focus:border-[#5E7DD5] text-slate-900 font-mono"
                   />
                 </div>
 
-                <div className="rounded-lg bg-muted/30 border border-border/60 p-3 text-xs space-y-1 text-muted-foreground">
-                  <div className="flex items-center gap-1.5 font-medium text-foreground">
-                    <Github className="w-3.5 h-3.5 text-primary" />
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs space-y-1 text-slate-600">
+                  <div className="flex items-center gap-1.5 font-medium text-slate-900">
+                    <Github className="w-3.5 h-3.5 text-[#5E7DD5]" />
                     <span>Cloning into Vitarka IDE</span>
                   </div>
                   <p className="text-[11px]">
@@ -1437,18 +1436,18 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                   </p>
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-[#EEF3FC] text-slate-700 hover:text-[#3B6FD4] cursor-pointer transition-colors"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={handleCreateNewGitProject}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
                   >
                     <Github className="w-3.5 h-3.5" />
                     <span>Clone & Open Project</span>
@@ -1472,7 +1471,7 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                     <button
                       type="button"
                       onClick={() => setActiveModalTab("new")}
-                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white flex items-center gap-1.5 cursor-pointer shadow-2xs"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Create New Project</span>
@@ -1488,8 +1487,8 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                           onClick={() => handleOpenExistingProject(p)}
                           className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between group ${
                             isCurrent
-                              ? "border-[#f7931e] bg-[#f7931e]/10 shadow-xs ring-1 ring-[#f7931e]/40"
-                              : "border-border/70 bg-card/60 hover:bg-muted/40 hover:border-border"
+                              ? "border-[#5E7DD5] bg-[#EEF3FC] shadow-xs ring-1 ring-[#5E7DD5]/40"
+                              : "border-slate-200 bg-white hover:bg-slate-50 hover:border-[#BFD0F2]"
                           }`}
                         >
                           <div>
@@ -1531,7 +1530,7 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                               {isCurrent ? "Active Workspace" : "Click to load"}
                             </span>
                             <span className={`font-semibold text-xs flex items-center gap-1 ${
-                              isCurrent ? "text-emerald-500" : "text-[#f7931e]"
+                              isCurrent ? "text-emerald-600" : "text-[#3B6FD4]"
                             }`}>
                               {isCurrent ? (
                                 <>
@@ -1582,8 +1581,8 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                 placeholder="e.g. my_ecommerce_app, order_management..."
                 className={`w-full px-3 py-1.5 text-xs bg-muted/50 border rounded-lg focus:outline-none focus:ring-1 text-foreground placeholder:text-muted-foreground/60 transition-all ${
                   nameError
-                    ? "border-red-500 focus:ring-red-500 focus:border-red-500 bg-red-500/5"
-                    : "border-border focus:ring-[#f7931e] focus:border-[#f7931e]"
+                    ? "border-red-500 focus:ring-red-500 focus:border-red-500 bg-red-50"
+                    : "border-slate-200 bg-white focus:ring-[#5E7DD5]/20 focus:border-[#5E7DD5]"
                 }`}
                 autoFocus
               />
@@ -1595,7 +1594,7 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
             </div>
 
             {/* Category Switcher Tabs */}
-            <div className="px-6 pt-3 pb-2 border-b border-border bg-muted/10 flex items-center gap-2">
+            <div className="px-6 pt-3 pb-2 border-b border-slate-200 bg-slate-50/50 flex items-center gap-2">
               {CATEGORIES.map((cat) => {
                 const Icon = cat.icon;
                 const isCatActive = activeCategory === cat.id;
@@ -1610,8 +1609,8 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                     }}
                     className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                       isCatActive
-                        ? "bg-[#f7931e] text-white border-[#f7931e] shadow-xs"
-                        : "bg-card/70 text-muted-foreground hover:text-foreground border-border hover:bg-accent/60"
+                        ? "bg-[#5E7DD5] text-white border-[#5E7DD5] shadow-xs"
+                        : "bg-white text-slate-600 hover:text-[#3B6FD4] border-slate-200 hover:bg-[#EEF3FC]"
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -1620,7 +1619,7 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                       className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
                         isCatActive
                           ? "bg-white/20 text-white"
-                          : "bg-muted text-muted-foreground"
+                          : "bg-slate-100 text-slate-500"
                       }`}
                     >
                       {count}
@@ -1643,33 +1642,33 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                     }}
                     className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between ${
                       isSelected
-                        ? "border-[#f7931e] bg-[#f7931e]/10 shadow-xs ring-1 ring-[#f7931e]/50"
-                        : "border-border/70 bg-card/60 hover:bg-muted/40 hover:border-border"
+                        ? "border-[#5E7DD5] bg-[#EEF3FC] shadow-xs ring-1 ring-[#5E7DD5]/40"
+                        : "border-slate-200 bg-white hover:bg-slate-50 hover:border-[#BFD0F2]"
                     }`}
                   >
                     <div>
                       <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs font-semibold text-foreground">
+                        <span className="text-xs font-semibold text-slate-900">
                           {tpl.name}
                         </span>
-                        <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                        <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
                           {tpl.tag}
                         </span>
                       </div>
-                      <p className="text-[11px] text-muted-foreground line-clamp-2">
+                      <p className="text-[11px] text-slate-500 line-clamp-2">
                         {tpl.description}
                       </p>
                     </div>
 
-                    <div className="pt-3 border-t border-border/40 mt-3 flex items-center justify-between text-[10.5px]">
-                      <span className="text-muted-foreground font-mono">
+                    <div className="pt-3 border-t border-slate-100 mt-3 flex items-center justify-between text-[10.5px]">
+                      <span className="text-slate-500 font-mono">
                         {tpl.category === "dsa"
                           ? `${tpl.tasks?.length || 0} Test Cases`
                           : tpl.category === "database"
                           ? "SQL · SQLite"
                           : tpl.startupCommand || "python app.py"}
                       </span>
-                      <div className="flex items-center text-[#f7931e] font-semibold">
+                      <div className="flex items-center text-[#3B6FD4] font-semibold">
                         <span>{isSelected ? "Selected ✓" : "Select"}</span>
                       </div>
                     </div>
@@ -1679,11 +1678,11 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
             </div>
 
             {/* Modal Footer with Create Project button */}
-            <div className="px-6 py-3 border-t border-border bg-muted/10 flex items-center justify-between text-xs text-muted-foreground">
+            <div className="px-6 py-3 border-t border-slate-200 bg-slate-50/50 flex items-center justify-between text-xs text-slate-500">
               <span className="truncate max-w-[280px]">
                 {selectedTemplateForCreation ? (
-                  <span className="font-medium text-foreground">
-                    Selected: <span className="text-[#f7931e]">{selectedTemplateForCreation.name}</span>
+                  <span className="font-medium text-slate-900">
+                    Selected: <span className="text-[#3B6FD4]">{selectedTemplateForCreation.name}</span>
                   </span>
                 ) : (
                   "Select a framework / template"
@@ -1693,16 +1692,16 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-[#EEF3FC] text-slate-700 hover:text-[#3B6FD4] cursor-pointer transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={() => handleCreateNewProject()}
-                  className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all disabled:opacity-50"
+                  className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all disabled:opacity-50"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <FolderPlus className="w-3.5 h-3.5" />
                   <span>Create Project</span>
                 </button>
               </div>

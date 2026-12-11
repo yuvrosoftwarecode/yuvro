@@ -56,7 +56,7 @@ export function EvaluationDrawer({
         overlayClassName="z-[65] bg-slate-900/15"
         className="z-[70] flex h-dvh w-full flex-col gap-0 overflow-visible !border-0 bg-transparent p-0 shadow-none sm:w-[45vw] sm:max-w-none ease-[cubic-bezier(0.22,1,0.36,1)] data-[state=open]:duration-[450ms] data-[state=closed]:duration-300 motion-reduce:animate-none motion-reduce:transition-none"
       >
-        <div className="mentor-glow-panel relative flex h-full w-full flex-col overflow-hidden bg-[#F4F8FF] text-slate-900">
+        <div className="studio-theme mentor-glow-panel relative flex h-full w-full flex-col overflow-hidden bg-[#F4F8FF] text-slate-900">
           <span aria-hidden="true" className="mentor-glow-beam" />
           {/* Header */}
           <header className="shrink-0 border-b border-[#E2EBFC] px-5 py-5 pr-12 bg-transparent">

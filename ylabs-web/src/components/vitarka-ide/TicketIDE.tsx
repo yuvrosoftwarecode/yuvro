@@ -69,7 +69,8 @@ import { javascript } from "@codemirror/lang-javascript";
 import { css } from "@codemirror/lang-css";
 import { json as jsonLang } from "@codemirror/lang-json";
 import { cpp } from "@codemirror/lang-cpp";
-import { vscodeDark, vscodeLight } from "@uiw/codemirror-theme-vscode";
+import { vscodeDark } from "@uiw/codemirror-theme-vscode";
+import { vscodeLightPlus, getLightPlusExtensions } from "./editorThemes";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -137,6 +138,8 @@ export function TicketIDE({
   onBeforeAiSend,
   onAfterAiResponse,
   onPlantedAction,
+  scorePercent,
+  onScoreClick,
 }: {
   slug: string;
   ticket: any;
@@ -161,6 +164,8 @@ export function TicketIDE({
     payload: AIGatewayAfterResponsePayload,
   ) => Promise<{ injected_note?: string; planted_challenge_key?: string } | void>;
   onPlantedAction?: (plantedChallengeKey: string, action: "accepted" | "rejected" | "questioned" | "fixed") => void;
+  scorePercent?: number | null;
+  onScoreClick?: () => void;
 }) {
   const navigate = useNavigate();
   const isFromWeeklyTask =
@@ -223,8 +228,8 @@ export function TicketIDE({
 
   if (!isEvaluationMode && !isRecruiterPreview && !isDsa) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <div className="max-w-md rounded-xl border bg-card p-6 text-center shadow-lg space-y-4">
+      <div className="studio-theme min-h-screen flex items-center justify-center bg-slate-50 p-4 text-slate-900">
+        <div className="max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center shadow-lg space-y-4">
           <span className="inline-flex items-center rounded-full border border-purple-500/30 bg-purple-500/10 px-3 py-1 text-xs font-semibold text-purple-600 dark:text-purple-400">
             Upcoming Lab
           </span>
@@ -733,6 +738,25 @@ export function TicketIDE({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticket.id, isReal, effectiveUserId, isLoading, evaluationId, labId]);
 
+  // Seed Vitarka IDE workspace files into executor once per project/user so interactive terminal has files ready
+  const vitarkaSyncedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isVitarka || isLoading || !effectiveUserId || !ticket?.id || ticket.id === "vitarka-empty") return;
+    const syncKey = `${effectiveUserId}:${labId}:${ticket.id}`;
+    if (vitarkaSyncedKeyRef.current === syncKey) return;
+    const filesToSave = getFilesToSave();
+    const keys = Object.keys(filesToSave);
+    if (keys.length === 0) return;
+    vitarkaSyncedKeyRef.current = syncKey;
+    Promise.all(
+      keys.map((p) => wsWriteFile(effectiveUserId, labId, sprintId, p, filesToSave[p] ?? "", evaluationId))
+    ).catch((err) => {
+      vitarkaSyncedKeyRef.current = null;
+      console.error("Failed to sync Vitarka workspace files:", err);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isVitarka, isLoading, effectiveUserId, labId, sprintId, ticket?.id, evaluationId]);
+
   // Lazy-load file content when the active file changes (real tickets only)
   const loadedFiles = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -780,16 +804,30 @@ export function TicketIDE({
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const toggleFolder = (k: string) => setOpenFolders((o) => ({ ...o, [k]: !(o[k] ?? true) }));
   const isFolderOpen = (k: string) => openFolders[k] ?? true;
-  const [sidePanel, setSidePanel] = useState<null | "preview" | "mentor">("mentor");
+  const [sidePanel, setSidePanel] = useState<null | "preview" | "mentor">(null);
+  const [mentorOpenSeq, setMentorOpenSeq] = useState(0);
+  const [resizingSide, setResizingSide] = useState(false);
   const [previewDevice, setPreviewDevice] = useState<"Mobile" | "Tablet" | "Desktop">("Desktop");
-  const [sideWidth, setSideWidth] = useState<number | null>(340);
-  const [bottomHeight, setBottomHeight] = useState<number>(240);
+  const [sideWidth, setSideWidth] = useState<number | null>(372);
+  const [bottomHeight, setBottomHeight] = useState<number>(260);
+  const [bottomCollapsed, setBottomCollapsed] = useState<boolean>(true);
+  const openSidePanel = useCallback((next: null | "preview" | "mentor") => {
+    if (next === "mentor") {
+      setMentorOpenSeq((s) => s + 1);
+    }
+    setSidePanel(next);
+  }, []);
+  const openBottomTab = useCallback((nextTab: BottomTab) => {
+    setBottomTab(nextTab);
+    setBottomCollapsed(false);
+  }, []);
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
   const [quickSearchQuery, setQuickSearchQuery] = useState("");
   const [quickSearchSelectedIndex, setQuickSearchSelectedIndex] = useState(0);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [planViewMode, setPlanViewMode] = useState<"markdown" | "ui">("markdown");
   const [markdownViewMode, setMarkdownViewMode] = useState<"preview" | "raw">("preview");
+  const [bottomPlanViewMode, setBottomPlanViewMode] = useState<"ui" | "markdown">("ui");
   const [activePlanFile, setActivePlanFile] = useState<string>(".yuvro-developer/plan/code/1_plan_initial.md");
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -964,11 +1002,11 @@ export function TicketIDE({
       setPlanViewMode("markdown");
       showToast(`Viewing plan: ${planFile.split("/").pop()}`);
     } else {
-      setSidePanel("mentor");
+      openSidePanel("mentor");
       setRequestedMentorMode("plan");
       showToast("Opened Plan mode in AI Mentor");
     }
-  }, [files, openTabs, showToast]);
+  }, [files, openTabs, showToast, openSidePanel]);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const mainIdeRef = useRef<HTMLDivElement>(null);
 
@@ -1016,14 +1054,16 @@ export function TicketIDE({
     e.preventDefault();
     const container = splitContainerRef.current;
     if (!container) return;
+    setResizingSide(true);
     const onMove = (ev: MouseEvent) => {
       const rect = container.getBoundingClientRect();
       const next = rect.right - ev.clientX;
-      const min = 260;
+      const min = 280;
       const max = Math.max(min + 100, rect.width - 320);
       setSideWidth(Math.min(max, Math.max(min, next)));
     };
     const onUp = () => {
+      setResizingSide(false);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       document.body.style.cursor = "";
@@ -1036,7 +1076,11 @@ export function TicketIDE({
   }
 
   useEffect(() => {
-    setSideWidth(null);
+    if (sidePanel === "preview") {
+      setSideWidth((w) => (w && w >= 420 ? w : 460));
+    } else if (sidePanel === "mentor") {
+      setSideWidth((w) => (w && w >= 280 && w <= 560 ? w : 372));
+    }
   }, [sidePanel]);
 
   // Reset file state when switching tickets (esp. between Java and Django sets)
@@ -1858,14 +1902,14 @@ export function TicketIDE({
           onIdeEvent?.("test_failed", { command: effectiveTestCommand, exit_code: res.exit_code, output_preview: outText.slice(0, 400) });
           onIdeEvent?.("error_encountered", { source: "test_run", exit_code: res.exit_code, output_preview: outText.slice(0, 400) });
         }
-        setBottomTab("preview");
+        openBottomTab("preview");
       } catch (err: any) {
         onIdeEvent?.("test_failed", { command: effectiveTestCommand, error: err?.message });
         onIdeEvent?.("error_encountered", { source: "test_run_exception", error: err?.message });
         setOutput(err.message || "Error executing tests");
         setExecutionOutput(err.message || "Error executing tests");
         showToast("Test execution failed");
-        setBottomTab("preview");
+        openBottomTab("preview");
       } finally {
         setRunning(false);
       }
@@ -1959,7 +2003,7 @@ export function TicketIDE({
         showToast('Code execution failed');
       } finally {
         setRunning(false);
-        setBottomTab("preview");
+        openBottomTab("preview");
       }
       return;
     }
@@ -2087,12 +2131,12 @@ export function TicketIDE({
 
           setOutput(outText);
           setExecutionOutput(outText);
-          setBottomTab("preview");
+          openBottomTab("preview");
         })
         .catch((err) => {
           setOutput(`Error running script: ${err.message}`);
           setExecutionOutput(`Error running script: ${err.message}`);
-          setBottomTab("preview");
+          openBottomTab("preview");
         })
         .finally(() => setRunning(false));
       return;
@@ -2125,7 +2169,7 @@ export function TicketIDE({
           }
 
           setOutput(JSON.stringify(resultJson, null, 2));
-          setBottomTab("preview");
+          openBottomTab("preview");
 
           if (isReal && submissionId) {
             const uiScore = res.ui_score ?? 0;
@@ -2141,7 +2185,7 @@ export function TicketIDE({
         }).catch((err: any) => {
           console.error(err);
           setOutput(`Error running validation: ${err.message}`);
-          setBottomTab("preview");
+          openBottomTab("preview");
           setRunning(false);
         });
       });
@@ -2189,7 +2233,7 @@ export function TicketIDE({
       }
 
       setTicketScore({ passed: passedCount, total: tasks.length });
-      setBottomTab("preview");
+      openBottomTab("preview");
       setOutput(
         JSON.stringify(
           {
@@ -2254,7 +2298,7 @@ export function TicketIDE({
         setOutput(
           "$ javac Main.java\n❌ Main.java:1: error: class or main method missing\n1 error",
         );
-        setBottomTab("output");
+        openBottomTab("output");
       } else {
         const out: string[] = [];
         const re = /System\.out\.println\("([^"]*)"\s*\+\s*([^)]+)\)/g;
@@ -2282,7 +2326,7 @@ export function TicketIDE({
   }
 
   function handleRunTests() {
-    setBottomTab("tests");
+    openBottomTab("tests");
     setTests((ts) => ts.map((t) => ({ ...t, time: "…", pass: false })));
     setTimeout(() => {
       const m = files["Main.java"];
@@ -2878,13 +2922,14 @@ export function TicketIDE({
       const now = new Date();
       setSavedAt(`${now.getHours()}:${String(now.getMinutes()).padStart(2, "0")}`);
     }
-    if (isReal) {
+    if ((isReal || isVitarka) && effectiveUserId) {
       const filesToSave = getFilesToSave();
       // Persist loaded files to the workspace so disk is always in sync
       Promise.all(
         Object.keys(filesToSave).map(p => wsWriteFile(effectiveUserId, labId, sprintId, p, filesToSave[p] ?? "", evaluationId))
       ).catch(() => showToast("⚠ Some files could not be saved to workspace"));
-
+    }
+    if (isReal) {
       // Also save to database so the IDE loads it perfectly on refresh
       if (slug !== "knowledge") {
         if (submissionId) {
@@ -3026,25 +3071,25 @@ export function TicketIDE({
 
   if (!wsLoaded) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-background text-muted-foreground">
-        <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-primary" />
+      <div className="studio-theme min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-50 text-slate-600">
+        <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-[#5E7DD5]" />
         <span className="text-sm">Lab loading...</span>
       </div>
     );
   }
 
   return (
-    <div className="h-screen flex-1 min-h-0 flex flex-col bg-background overflow-hidden">
-      {/* Top sub-bar (no global nav — full-page editor) */}
-      <div className="h-11 shrink-0 flex items-center gap-2.5 border-b bg-card/60 px-3 text-xs whitespace-nowrap min-w-0 select-none overflow-x-auto">
+    <div className="studio-theme h-screen flex-1 min-h-0 flex flex-col bg-slate-50 font-sans text-slate-900 overflow-hidden">
+      {/* Top Studio Header matching System Design Studio */}
+      <header className="flex h-[45px] min-w-0 shrink-0 items-center gap-2 overflow-hidden border-b border-slate-200 bg-white px-3 text-xs whitespace-nowrap select-none">
         {!previewOverride && !isEvaluationMode && (
           isVitarka ? (
             <Link
               to="/student/dashboard"
-              className="inline-flex items-center justify-center h-7 w-7 rounded-md border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
               title="Back to Simulation Labs"
             >
-              <ArrowLeft className="h-4 w-4" />
+              ‹ Exit
             </Link>
           ) : !isAdminRoute && (
             isFromWeeklyTask ? (
@@ -3068,11 +3113,10 @@ export function TicketIDE({
                     search: weeklyTaskId ? { id: weeklyTaskId } : undefined,
                   });
                 }}
-                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
                 title="Back to Weekly Task"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Exit</span>
+                ‹ Exit
               </button>
             ) : ((ticket as any)?.sprint_id || (ticket as any)?.sprint || (typeof window !== "undefined" ? sessionStorage.getItem(`last_sprint_${slug}`) : null)) ? (
               <Link
@@ -3081,206 +3125,179 @@ export function TicketIDE({
                   slug,
                   sprintId: String((ticket as any)?.sprint_id || (ticket as any)?.sprint || (typeof window !== "undefined" ? sessionStorage.getItem(`last_sprint_${slug}`) : "")),
                 }}
-                className="inline-flex items-center justify-center h-7 w-7 rounded-md border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
                 title="Back"
               >
-                <ArrowLeft className="h-4 w-4" />
+                ‹ Exit
               </Link>
             ) : (
               <Link
                 to="/student/lab/$slug"
                 params={{ slug }}
-                className="inline-flex items-center justify-center h-7 w-7 rounded-md border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
                 title="Back"
               >
-                <ArrowLeft className="h-4 w-4" />
+                ‹ Exit
               </Link>
             )
           )
         )}
 
-        {/* System Design Studio / Vitarka IDE branding */}
-        <div className="flex items-center gap-2 mr-1">
-          <div className="w-5 h-5 rounded-md bg-[#f7931e]/15 text-[#f7931e] flex items-center justify-center font-bold">
-            <Sparkles className="w-3.5 h-3.5" />
-          </div>
-          <span className="font-bold text-[13px] text-foreground tracking-tight whitespace-nowrap">
-            Vitarka IDE
-          </span>
-        </div>
-
-        {/* Next option: New Project */}
         {newProjectButton}
 
-        {/* Find files - left aligned (increased width) */}
+        {!isVitarka && (
+          <div className="hidden xl:flex items-center gap-1.5 text-xs">
+            <span className="inline-flex items-center gap-1 text-slate-500">
+              <Clock className="h-3 w-3" />
+              <span className="font-mono text-slate-700">{timeStr}</span>
+            </span>
+          </div>
+        )}
+
+        <span className="mx-0.5 h-4 w-px bg-slate-200" />
+
+        {/* Quick Find Files */}
         <button
+          type="button"
           onClick={() => {
             setQuickSwitcherOpen(true);
             setQuickSearchSelectedIndex(0);
           }}
-          className="hidden md:inline-flex items-center justify-between w-64 rounded-md border border-border/70 bg-muted/40 px-3 py-1 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer text-xs"
+          className="hidden md:inline-flex h-7 items-center justify-between w-56 rounded-md border border-slate-200 bg-white px-2.5 text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] transition-colors cursor-pointer text-xs"
           title="Quick open file (⌘P)"
         >
           <div className="flex items-center gap-2">
             <Search className="h-3.5 w-3.5" />
             <span>Find files...</span>
           </div>
-          <kbd className="rounded bg-muted px-1.5 py-0.5 text-[9px] font-mono text-muted-foreground border">
+          <kbd className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-mono text-slate-500 border border-slate-200">
             ⌘P
           </kbd>
         </button>
 
-        {savedAt && (
-          <span className="text-success inline-flex items-center gap-1 text-xs">
-            <Check className="h-3 w-3" />
-            Saved {savedAt}
-          </span>
-        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {(scorePercent !== undefined && scorePercent !== null) ? (
+            <button
+              type="button"
+              onClick={onScoreClick}
+              className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#4F6CC4] bg-[#5E7DD5] px-2.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-[#4F6CC4] cursor-pointer"
+            >
+              Score <b>{scorePercent}%</b>
+            </button>
+          ) : ticketScore !== null && ticketScore.total > 0 ? (
+            <button
+              type="button"
+              onClick={() => (onScoreClick ? onScoreClick() : openBottomTab("preview"))}
+              className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#4F6CC4] bg-[#5E7DD5] px-2.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-[#4F6CC4] cursor-pointer"
+            >
+              Score <b>{isMultiLang ? `${Math.round((ticketScore.passed / ticketScore.total) * 100)}%` : `${ticketScore.passed}/${ticketScore.total}`}</b>
+            </button>
+          ) : null}
 
-        <div className="ml-auto flex items-center gap-1.5">
-          {/* Elapsed Time - placed right before the Run button */}
-          <span className="text-muted-foreground inline-flex items-center gap-1 mr-1 text-xs">
-            <Clock className="h-3 w-3" />
-            Elapsed{" "}
-            <span className="font-mono text-foreground">{timeStr}</span>
-          </span>
+          {headerActions}
 
-          <button onClick={handleRun} disabled={running} className="inline-flex items-center gap-1 rounded-md bg-success/20 text-success border border-success/40 px-3 py-1 hover:bg-success/30 font-medium disabled:opacity-60 cursor-pointer">
-            <Play className="h-3 w-3" />{running ? "Running…" : "Run"} <kbd className="hidden md:inline rounded bg-success/20 px-1 text-[10px]">⌘↵</kbd>
-          </button>
+          <span className="mx-0.5 h-4 w-px bg-slate-200" />
+
           <button
+            type="button"
             onClick={() => {
               if (sidePanel !== "preview") {
-                setSidePanel("preview");
+                openSidePanel("preview");
                 setActiveSidebarView(null);
               } else {
-                setSidePanel(null);
+                openSidePanel(null);
               }
             }}
-            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 hover:bg-accent cursor-pointer ${sidePanel === "preview" ? "bg-accent text-foreground border-primary/40" : ""}`}
+            className={`inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer ${
+              sidePanel === "preview"
+                ? "border-[#C8D8F8] bg-[#EEF3FC] text-[#3B6FD4]"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+            }`}
           >
             <Globe className="h-3 w-3" />
             Preview
           </button>
+
+          <button
+            type="button"
+            onClick={handleRun}
+            disabled={running}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-[#C8D8F8] bg-[#EEF3FC] px-2.5 text-xs font-medium text-[#3B6FD4] hover:bg-[#E0EAFC] disabled:opacity-60 transition-colors cursor-pointer"
+          >
+            <Play className="h-3 w-3" />
+            {running ? "Running…" : "Run"}
+          </button>
+
           {!isVitarka && (!isEvaluationMode || slug !== "knowledge") && (
-            <button onClick={handleSubmit}
+            <button
+              type="button"
+              onClick={handleSubmit}
               disabled={submitting}
-              className="inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-[#5E7DD5] bg-[#5E7DD5] px-3.5 text-xs font-medium text-white hover:bg-[#4F6CC4] disabled:opacity-50 transition-colors cursor-pointer"
               title="Submit lab solution permanently"
             >
-              <Send className="h-3 w-3" />
-              {submitting ? "Submitting..." : "Submit"}
+              {submitting ? "Submitting…" : "Submit"}
             </button>
           )}
           {isEvaluationMode && slug !== "knowledge" && (
             <button
+              type="button"
               onClick={() => {
                 handleSave(false);
                 window.parent.postMessage({ type: "LAB_SAVED", labId: ticket.id }, "*");
               }}
               disabled={submitting}
-              className="inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-medium border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50 transition cursor-pointer"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] disabled:opacity-50 transition-colors cursor-pointer"
               title="Save progress and return to lab selection"
             >
               <Save className="h-3 w-3" />
               Save
             </button>
           )}
-          {headerActions}
 
-          {/* View presets and Fullscreen icons */}
-          <div className="h-4 w-px bg-border mx-1" />
-          <div className="flex items-center gap-0.5 bg-muted/40 p-0.5 rounded-md border border-border/60">
-            <button
-              onClick={() => {
-                setActiveSidebarView("explorer");
-                setSidePanel("mentor");
-              }}
-              title="All panels (File Browser, Editor, AI Mentor)"
-              className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView !== null && sidePanel === "mentor"
-                  ? "bg-background text-foreground shadow-2xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                }`}
-            >
-              <Columns3 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={() => {
-                setActiveSidebarView(null);
-                setSidePanel("mentor");
-              }}
-              title="Code Editor & AI Mentor"
-              className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView === null && sidePanel === "mentor"
-                  ? "bg-background text-foreground shadow-2xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                }`}
-            >
-              <PanelRight className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={() => {
-                setActiveSidebarView("explorer");
-                setSidePanel(null);
-              }}
-              title="File Browser & Code Editor"
-              className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView !== null && sidePanel === null
-                  ? "bg-background text-foreground shadow-2xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                }`}
-            >
-              <PanelLeft className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={() => {
-                setActiveSidebarView(null);
-                setSidePanel(null);
-              }}
-              title="Only Code Editor"
-              className={`grid h-7 w-7 place-items-center rounded transition-colors cursor-pointer ${activeSidebarView === null && sidePanel === null
-                  ? "bg-background text-foreground shadow-2xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                }`}
-            >
-              <Square className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          <span className="mx-0.5 h-4 w-px bg-slate-200" />
 
           <button
+            type="button"
             onClick={toggleFullscreen}
             title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
-            className="grid h-7 w-7 place-items-center rounded-md border border-border/70 hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] transition-colors cursor-pointer"
           >
             {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
         </div>
-      </div>
+      </header>
 
       {subHeaderBanner}
 
       {/* MAIN IDE */}
-      <div className="flex flex-1 min-h-0">
+      <div className="relative flex flex-1 min-h-0 overflow-hidden">
         {/* Activity bar */}
-        <div className="flex w-12 flex-col items-center gap-1 border-r border-border bg-editor-panel py-2 text-muted-foreground shrink-0 z-20">
+        <div className="flex w-11 flex-col items-center gap-1 border-r border-slate-200 bg-white py-2 text-slate-500 shrink-0 z-20">
           {/* Problem button (top of Explorer) */}
           <button
+            type="button"
             onClick={() => setActiveSidebarView((v) => (v === "problem" ? null : "problem"))}
             title={activeSidebarView === "problem" ? "Hide Problem (⌘B)" : "Show Problem (⌘B)"}
-            className={`grid h-9 w-9 place-items-center rounded transition-colors ${activeSidebarView === "problem"
-                ? "text-foreground bg-accent"
-                : "hover:text-foreground hover:bg-accent/40"
-              }`}
+            className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
+              activeSidebarView === "problem"
+                ? "bg-[#EEF3FC] text-[#3B6FD4]"
+                : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+            }`}
           >
             <BookOpen className="h-4 w-4" />
           </button>
 
           {/* Explorer button */}
           <button
+            type="button"
             onClick={() => setActiveSidebarView((v) => (v === "explorer" ? null : "explorer"))}
             title={activeSidebarView === "explorer" ? "Hide Explorer (⌘⇧E)" : "Show Explorer (⌘⇧E)"}
-            className={`grid h-9 w-9 place-items-center rounded transition-colors ${activeSidebarView === "explorer"
-                ? "text-foreground bg-accent"
-                : "hover:text-foreground hover:bg-accent/40"
-              }`}
+            className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
+              activeSidebarView === "explorer"
+                ? "bg-[#EEF3FC] text-[#3B6FD4]"
+                : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+            }`}
           >
             <FileCode2 className="h-4 w-4" />
           </button>
@@ -3289,13 +3306,15 @@ export function TicketIDE({
             { id: "git", icon: GitBranch, label: "Source Control / Diff (⌘⇧G)" },
           ].map((act) => (
             <button
+              type="button"
               key={act.id}
               onClick={() => setActiveSidebarView((v) => (v === act.id ? null : (act.id as any)))}
               title={act.label}
-              className={`grid h-9 w-9 place-items-center rounded transition-colors ${activeSidebarView === act.id
-                  ? "text-foreground bg-accent"
-                  : "hover:text-foreground hover:bg-accent/40"
-                }`}
+              className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
+                activeSidebarView === act.id
+                  ? "bg-[#EEF3FC] text-[#3B6FD4]"
+                  : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+              }`}
             >
               <act.icon className="h-4 w-4" />
             </button>
@@ -3304,7 +3323,7 @@ export function TicketIDE({
             type="button"
             onClick={() => setShortcutsModalOpen(true)}
             title="Keyboard Shortcuts (F1)"
-            className="mt-auto grid h-9 w-9 place-items-center rounded text-muted-foreground hover:text-foreground hover:bg-accent/40"
+            className="mt-auto grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] transition-colors cursor-pointer"
           >
             <Settings className="h-4 w-4" />
           </button>
@@ -3315,34 +3334,31 @@ export function TicketIDE({
           <>
             <aside
               style={{ width: `${sidebarWidth}px`, flexShrink: 0 }}
-              className={`hidden md:flex flex-col border-r bg-editor-panel max-w-[55vw] min-w-[240px] text-xs ${activeSidebarView === "explorer" && (isAnySql || isMongo) ? "font-mono text-[13px]" : ""}`}
+              className={`hidden md:flex flex-col border-r border-slate-200 bg-white max-w-[55vw] min-w-[240px] text-xs ${activeSidebarView === "explorer" && (isAnySql || isMongo) ? "font-mono text-[13px]" : ""}`}
             >
               {activeSidebarView === "problem" && (
                 <>
-                  <div className="flex items-center border-b text-xs">
+                  <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50 text-xs">
                     {[
                       { k: "problem", label: "Problem" },
                       ...(!isEvaluationMode || isRecruiterPreview ? [
                         { k: "hints", label: "Hints" },
-                        // { k: "discuss", label: "Discuss" },
                         { k: "solution", label: "Solution" },
                       ] : []),
                     ].map((t) => (
                       <button
+                        type="button"
                         key={t.k}
                         onClick={() => setTab(t.k as typeof tab)}
-                        className={`px-3 py-2 ${tab === t.k ? "bg-editor-bg text-foreground border-b-2 border-primary" : "text-muted-foreground hover:text-foreground"}`}
+                        className={`inline-flex min-w-0 items-center justify-center px-1.5 py-2 border-b-2 font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                          tab === t.k
+                            ? "border-[#5E7DD5] text-slate-900 bg-white"
+                            : "border-transparent text-slate-500 hover:text-[#4F6CC4]"
+                        }`}
                       >
                         {t.label}
                       </button>
                     ))}
-                    <button
-                      onClick={() => setActiveSidebarView(null)}
-                      title="Collapse Sidebar"
-                      className="ml-auto mr-2 p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                    >
-                      <PanelLeftClose className="h-3.5 w-3.5" />
-                    </button>
                   </div>
                   <div className="flex-1 overflow-auto scrollbar-thin p-4 text-sm space-y-3">
                     {tab === "problem" && (
@@ -3420,8 +3436,8 @@ export function TicketIDE({
 
               {activeSidebarView === "explorer" && (
                 <>
-                  <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground">
-                    <span className="font-semibold">{isVitarka ? "Explorer · Vitarka IDE" : "Explorer"}</span>
+                  <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+                    <span>{isVitarka ? "Explorer · Files" : "Explorer"}</span>
                     <div className="flex items-center gap-1 normal-case">
                       <button
                         title="New File"
@@ -3429,7 +3445,7 @@ export function TicketIDE({
                           setInlineAction({ type: "new-file", folderPath: "" });
                           setOpenFolders(o => ({ ...o, [""]: true, ["__root__"]: true }));
                         }}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                        className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
                       >
                         <FilePlus className="h-3.5 w-3.5" />
                       </button>
@@ -3439,7 +3455,7 @@ export function TicketIDE({
                           setInlineAction({ type: "new-folder", folderPath: "" });
                           setOpenFolders(o => ({ ...o, [""]: true, ["__root__"]: true }));
                         }}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                        className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
                       >
                         <FolderPlus className="h-3.5 w-3.5" />
                       </button>
@@ -3455,14 +3471,14 @@ export function TicketIDE({
                             loadWorkspaceFiles(true);
                           }
                         }}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-0.5 cursor-pointer"
+                        className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] ml-0.5 cursor-pointer"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                       </button>
                       <button
                         title="Collapse Sidebar"
                         onClick={() => setActiveSidebarView(null)}
-                        className="grid h-5 w-5 place-items-center rounded hover:bg-accent text-muted-foreground hover:text-foreground ml-0.5 cursor-pointer"
+                        className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] ml-0.5 cursor-pointer"
                       >
                         <PanelLeftClose className="h-3.5 w-3.5" />
                       </button>
@@ -3485,6 +3501,7 @@ export function TicketIDE({
                       onCopyFilePath={handleCopyFilePath}
                       isFolderOpen={isFolderOpen}
                       toggleFolder={toggleFolder}
+                      accent="blue"
                     />
                   </div>
                   {isDbEditor && (
@@ -3698,19 +3715,19 @@ export function TicketIDE({
                       <PanelLeftClose className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <div className="p-3 border-b border-border/40 space-y-2">
+                  <div className="p-3 border-b border-slate-200 space-y-2">
                     <input
                       type="text"
                       value={searchInFilesQuery}
                       onChange={(e) => setSearchInFilesQuery(e.target.value)}
                       placeholder="Search keywords..."
-                      className="w-full rounded bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-1 focus:ring-primary"
+                      className="w-full rounded-lg bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 border border-slate-200 focus:outline-none focus:border-[#5E7DD5]"
                     />
                     <div className="flex items-center gap-1 text-[11px]">
                       <button
                         type="button"
                         onClick={() => setSearchMatchCase((v) => !v)}
-                        className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${searchMatchCase ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:text-foreground"}`}
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-pointer ${searchMatchCase ? "bg-[#5E7DD5] text-white border-[#5E7DD5]" : "border-slate-200 text-slate-500 hover:text-slate-900"}`}
                         title="Match Case"
                       >
                         Aa
@@ -3718,7 +3735,7 @@ export function TicketIDE({
                       <button
                         type="button"
                         onClick={() => setSearchMatchWord((v) => !v)}
-                        className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${searchMatchWord ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:text-foreground"}`}
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-pointer ${searchMatchWord ? "bg-[#5E7DD5] text-white border-[#5E7DD5]" : "border-slate-200 text-slate-500 hover:text-slate-900"}`}
                         title="Match Whole Word"
                       >
                         \b
@@ -3804,44 +3821,44 @@ export function TicketIDE({
               {/* Source Control view */}
               {activeSidebarView === "git" && (
                 <div className="flex flex-col h-full min-h-0">
-                  <div className="flex items-center justify-between px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border/40">
+                  <div className="flex items-center justify-between px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 border-b border-slate-200">
                     <div className="flex items-center gap-1.5">
                       <span>Source Control</span>
-                      <span className="rounded bg-primary/10 text-primary px-1.5 py-0.2 text-[10px] font-semibold">
+                      <span className="rounded bg-[#E3EBFA] text-[#2A4F9A] px-1.5 py-0.5 text-[10px] font-semibold normal-case">
                         git
                       </span>
                     </div>
                     <button
                       title="Collapse Sidebar"
                       onClick={() => setActiveSidebarView(null)}
-                      className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                      className="grid h-5 w-5 place-items-center rounded text-slate-500 hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
                     >
                       <PanelLeftClose className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <div className="p-3 border-b border-border/40 space-y-2">
+                  <div className="p-3 border-b border-slate-200 space-y-2">
                     <button
                       onClick={() => (onOpenGithubDialog ? onOpenGithubDialog() : setIsCommitDialogOpen(true))}
-                      className="w-full flex items-center justify-center gap-1.5 rounded-md bg-primary py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
+                      className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-[#3B6FD4] hover:bg-[#2E5BC0] py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer"
                     >
                       <GitBranch className="h-3.5 w-3.5" />
                       <span>{isVitarka ? "Push to GitHub" : "Commit Changes"}</span>
                     </button>
-                    <div className="flex items-center justify-between text-[10px] text-muted-foreground px-1">
-                      <span className="inline-flex items-center gap-1 text-emerald-500 font-medium">
+                    <div className="flex items-center justify-between text-[10px] text-slate-500 px-1">
+                      <span className="inline-flex items-center gap-1 text-emerald-600 font-medium">
                         <Check className="h-3 w-3" />
-                        {isVitarka ? "Local + Cloud Sync" : "Saved in Local Storage"}
+                        {isVitarka ? "Local + Cloud Sync" : "Saved in Workspace"}
                       </span>
-                      <span>{isVitarka ? "GitHub" : "Unpushed"}</span>
+                      <span>{isVitarka ? "GitHub" : "Ready"}</span>
                     </div>
                   </div>
                   <div className="flex-1 overflow-auto p-2 space-y-1 min-h-0">
-                    <div className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider px-2 py-1 flex items-center justify-between">
+                    <div className="text-[10px] uppercase font-semibold text-slate-500 tracking-wider px-2 py-1 flex items-center justify-between">
                       <span>Changes</span>
                       <span>{Object.keys(dirty).filter((k) => dirty[k]).length}</span>
                     </div>
                     {Object.keys(dirty).filter((k) => dirty[k]).length === 0 ? (
-                      <div className="p-4 text-center text-xs text-muted-foreground">
+                      <div className="p-4 text-center text-xs text-slate-400">
                         No uncommitted changes in workspace.
                       </div>
                     ) : (
@@ -3851,18 +3868,18 @@ export function TicketIDE({
                           <button
                             key={f}
                             onClick={() => openFile(f)}
-                            className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-xs font-mono text-left hover:bg-accent/60 transition-colors"
+                            className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-mono text-left text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] transition-colors cursor-pointer"
                           >
                             <div className="flex items-center gap-2 truncate">
-                              <FileCode2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                              <span className="truncate text-foreground">{f}</span>
+                              <FileCode2 className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                              <span className="truncate">{f}</span>
                             </div>
-                            <span className="text-[10px] font-bold text-warning ml-2 shrink-0">M</span>
+                            <span className="text-[10px] font-bold text-[#3B6FD4] ml-2 shrink-0">M</span>
                           </button>
                         ))
                     )}
                   </div>
-                  <div className="mt-auto border-t px-3 py-2 text-[11px] text-muted-foreground flex items-center justify-between">
+                  <div className="mt-auto border-t border-slate-200 px-3 py-2 text-[11px] text-slate-500 flex items-center justify-between">
                     <div className="flex items-center gap-1 font-mono">
                       <GitBranch className="h-3 w-3" /> main
                     </div>
@@ -3996,10 +4013,10 @@ export function TicketIDE({
                     </button>
                     <button
                       onClick={() => {
-                        setBottomTab("terminal");
+                        openBottomTab("terminal");
                         setBottomHeight(280);
                       }}
-                      className="w-full flex items-center justify-center gap-1.5 rounded-md border border-border bg-muted/30 py-1.5 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors"
+                      className="w-full flex items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white py-1.5 text-xs font-medium text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] transition-colors cursor-pointer"
                     >
                       <TerminalIcon className="h-3.5 w-3.5" />
                       <span>Open Terminal</span>
@@ -4011,41 +4028,46 @@ export function TicketIDE({
             <div
               role="separator"
               onMouseDown={startSidebarResize}
-              className="hidden md:block w-1 cursor-col-resize bg-border hover:bg-primary transition-colors shrink-0 z-10"
+              className="hidden md:block w-1 cursor-col-resize bg-transparent hover:bg-[#3B6FD4]/50 transition-colors shrink-0 z-10"
               title="Drag to resize sidebar"
             />
           </>
         )}
 
         {/* Center editor */}
-        <section className="flex flex-1 min-w-0 flex-col relative">
-          <div ref={splitContainerRef} className="flex flex-1 min-h-0">
-            <div className="flex flex-1 min-w-0 flex-col">
-              {/* Tabs row */}
+        <section className="flex flex-1 min-w-0 flex-col relative overflow-hidden">
+          <div ref={splitContainerRef} className="flex flex-1 min-h-0 overflow-hidden">
+            <div className="flex flex-1 min-w-0 flex-col bg-white">
+              {/* Tabs row matching System Design Studio */}
               <div
-                className="flex items-center border-b bg-editor-panel text-xs overflow-x-auto no-scrollbar hide-scrollbar relative"
+                className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-200 bg-slate-50 px-2 py-1 no-scrollbar hide-scrollbar relative"
                 style={{ scrollbarWidth: "none" }}
               >
                 {openTabs.map((f) => (
                   <ContextMenu key={f}>
                     <ContextMenuTrigger asChild>
-                      <button
+                      <div
                         onClick={() => setActiveFile(f)}
-                        className={`flex items-center gap-2 border-r pl-3 pr-2 py-2 whitespace-nowrap group cursor-pointer ${activeFile === f ? "bg-editor-bg text-foreground font-medium" : "text-muted-foreground hover:bg-editor-bg/50 hover:text-foreground"}`}
+                        className={`group flex cursor-pointer select-none items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors whitespace-nowrap ${
+                          activeFile === f
+                            ? "border-slate-200 bg-white font-medium text-[#3B6FD4]"
+                            : "border-transparent text-slate-600 hover:bg-white/70 hover:text-slate-900"
+                        }`}
                       >
-                        <FileCode2 className="h-3 w-3" />
-                        {f.split("/").pop()}
-                        {dirty[f] && <CircleDot className="h-2.5 w-2.5 text-warning" />}
-                        <div
+                        <FileCode2 className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                        <span className="max-w-[160px] truncate font-mono text-[11px]">{f.split("/").pop()}</span>
+                        {dirty[f] && <CircleDot className="h-2.5 w-2.5 text-[#3B6FD4]" />}
+                        <button
+                          type="button"
                           onClick={(e) => closeTab(f, e)}
-                          className="ml-1 opacity-0 group-hover:opacity-100 hover:text-destructive p-0.5 rounded-sm hover:bg-muted/50 cursor-pointer"
+                          className="ml-0.5 rounded p-0.5 text-slate-400 opacity-0 hover:bg-slate-100 hover:text-slate-700 group-hover:opacity-100 cursor-pointer"
                           title="Close file"
                         >
                           <X className="h-3 w-3" />
-                        </div>
-                      </button>
+                        </button>
+                      </div>
                     </ContextMenuTrigger>
-                    <ContextMenuContent className="w-48">
+                    <ContextMenuContent className="studio-theme w-48">
                       <ContextMenuItem onSelect={() => handleFormatCode(f)}>
                         <Wand2 className="mr-2 h-3.5 w-3.5 text-primary" />
                         Format
@@ -4106,21 +4128,21 @@ export function TicketIDE({
                     </ContextMenuContent>
                   </ContextMenu>
                 ))}
-                <div className="ml-auto flex items-center gap-2 pr-3 text-[11px] text-muted-foreground whitespace-nowrap">
+                <div className="ml-auto flex items-center gap-2 pr-2 text-[11px] text-slate-500 whitespace-nowrap">
                   {isGeneralMarkdownFile(activeFile) && (
                     <button
                       onClick={() => setMarkdownViewMode((m) => (m === "raw" ? "preview" : "raw"))}
                       title={markdownViewMode === "raw" ? "Switch to Preview" : "Switch to Raw Editor"}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-border/60 hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer transition-colors"
                     >
                       {markdownViewMode === "raw" ? (
                         <>
-                          <Eye className="h-3 w-3 text-[#f7931e]" />
+                          <Eye className="h-3 w-3 text-slate-600" />
                           <span>Preview</span>
                         </>
                       ) : (
                         <>
-                          <Code2 className="h-3 w-3 text-[#f7931e]" />
+                          <Code2 className="h-3 w-3 text-slate-600" />
                           <span>Raw</span>
                         </>
                       )}
@@ -4129,38 +4151,19 @@ export function TicketIDE({
                   {isMultiLang && (
                     <button
                       onClick={() => setIsExamplesPanelOpen(true)}
-                      className="flex items-center gap-1.5 rounded border border-border bg-background px-2 py-0.5 font-medium hover:bg-accent text-foreground transition-colors cursor-pointer"
+                      className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] transition-colors cursor-pointer"
                     >
-                      <BookOpen className="h-3 w-3 text-primary" />
+                      <BookOpen className="h-3 w-3 text-slate-500" />
                       Examples
-                    </button>
-                  )}
-                  {isGeneralMarkdownFile(activeFile) && (
-                    <button
-                      onClick={() => setMarkdownViewMode((m) => (m === "raw" ? "preview" : "raw"))}
-                      title={markdownViewMode === "raw" ? "Switch to Preview" : "Switch to Raw Editor"}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border border-border/60 hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-                    >
-                      {markdownViewMode === "raw" ? (
-                        <>
-                          <Eye className="h-3 w-3 text-[#f7931e]" />
-                          <span>Preview</span>
-                        </>
-                      ) : (
-                        <>
-                          <Code2 className="h-3 w-3 text-[#f7931e]" />
-                          <span>Raw</span>
-                        </>
-                      )}
                     </button>
                   )}
                   {isMultiLang && (
                     <label className="flex items-center gap-1">
-                      <span className="opacity-70">Lang</span>
+                      <span className="text-slate-500">Lang</span>
                       <select
                         value={progLang}
                         onChange={(e) => switchProgLang(e.target.value as ProgLang)}
-                        className="rounded border bg-background px-1.5 py-0.5 text-[11px] text-foreground cursor-pointer"
+                        className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-700 cursor-pointer"
                       >
                         <option value="python">Python</option>
                         <option value="c">C</option>
@@ -4188,7 +4191,7 @@ export function TicketIDE({
                     taskStatuses={taskStatuses}
                     onStartTask={(t, s) => {
                       setPendingTaskExecution({ task: t, subtask: s, ts: Date.now() });
-                      setSidePanel("mentor");
+                      openSidePanel("mentor");
                     }}
                     onViewSession={handleViewSession}
                     planViewMode={planViewMode}
@@ -4218,7 +4221,7 @@ export function TicketIDE({
                     }}
                   />
                 ) : isGeneralMarkdownFile(activeFile) && markdownViewMode === "preview" ? (
-                  <div className="flex-1 min-h-0 overflow-auto p-6 prose prose-sm dark:prose-invert max-w-none leading-relaxed bg-card">
+                  <div className="flex-1 min-h-0 overflow-auto p-6 prose prose-sm dark:prose-invert max-w-none leading-relaxed bg-white text-slate-900">
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>
                       {code || "(Empty markdown file)"}
                     </ReactMarkdown>
@@ -4250,95 +4253,153 @@ export function TicketIDE({
                           ts: Date.now(),
                         });
                       }
-                      setSidePanel("mentor");
+                      openSidePanel("mentor");
                     }}
                     onViewSession={handleViewSession}
                   />
                 )}
               </div>
 
-              {/* Bottom panel (resizable to any height) */}
+              {/* Bottom panel (matching System Design Studio PlanPanel — collapsed by default, resizable) */}
               <div
-                role="separator"
-                onMouseDown={startBottomResize}
-                className="h-1 cursor-row-resize bg-border hover:bg-primary transition-colors shrink-0 z-10"
-                title="Drag to resize console / terminal height"
-              />
-              <div
-                style={{ height: `${bottomHeight}px`, flexShrink: 0 }}
-                className="border-t bg-editor-panel flex flex-col min-h-0"
+                style={bottomCollapsed ? undefined : { height: `${bottomHeight}px`, flexShrink: 0 }}
+                className={`relative border-t border-slate-200 bg-white flex flex-col min-h-0 ${bottomCollapsed ? "h-11 shrink-0" : ""}`}
               >
-                <div className="flex items-center border-b text-xs overflow-x-auto">
+                {!bottomCollapsed && (
+                  <div
+                    role="separator"
+                    onMouseDown={startBottomResize}
+                    className="absolute inset-x-0 top-0 z-20 h-1.5 -translate-y-1/2 cursor-row-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
+                    title="Drag to resize bottom panel"
+                  />
+                )}
+                <div className="flex h-11 shrink-0 items-center gap-1 border-b border-slate-200 px-3 overflow-x-auto [scrollbar-width:none]">
+                  <button
+                    type="button"
+                    aria-label={bottomCollapsed ? "Expand panel" : "Collapse panel"}
+                    onClick={() => setBottomCollapsed((c) => !c)}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] transition-colors cursor-pointer"
+                  >
+                    <span className={`transition-transform ${bottomCollapsed ? "rotate-180" : ""}`}>⌄</span>
+                  </button>
                   {[
+                    { k: "plan", label: "AI Mentor Plan", icon: ListTodo },
                     { k: "terminal", label: "Terminal", icon: TerminalIcon },
                     ...(isAlgo ? [{ k: "testcases", label: "Test Cases", icon: FlaskConical }] : []),
                     { k: "preview", label: "Results", icon: CheckCircle2 },
                     { k: "output", label: "Console", icon: TerminalIcon },
-                    { k: "plan", label: "AI Mentor Plan", icon: ListTodo },
-                  ].map((t) => (
-                    <button
-                      key={t.k}
-                      onClick={() => setBottomTab(t.k as BottomTab)}
-                      className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 uppercase tracking-wide ${bottomTab === t.k ? "text-foreground border-b-2 border-primary" : "text-muted-foreground hover:text-foreground"}`}
-                    >
-                      <t.icon className="h-3 w-3" />
-                      {t.label}
-                    </button>
-                  ))}
-                  {ticketScore !== null && ticketScore.total > 0 && (
-                    <div className="ml-auto flex items-center px-4 text-[11px] font-semibold tracking-wider text-success">
-                      SCORE: {isMultiLang ? `${Math.round((ticketScore.passed / ticketScore.total) * 100)}%` : `${ticketScore.passed} / ${ticketScore.total}`}
-                    </div>
-                  )}
+                  ].map((t) => {
+                    const active = bottomTab === t.k && !bottomCollapsed;
+                    return (
+                      <button
+                        type="button"
+                        key={t.k}
+                        onClick={() => {
+                          if (bottomTab === t.k && !bottomCollapsed) {
+                            setBottomCollapsed(true);
+                          } else {
+                            openBottomTab(t.k as BottomTab);
+                          }
+                        }}
+                        className={`flex h-11 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-[13px] transition-colors cursor-pointer ${
+                          active
+                            ? "border-[#3B6FD4] font-semibold text-slate-900"
+                            : "border-transparent text-slate-500 hover:text-[#3B6FD4]"
+                        }`}
+                      >
+                        <t.icon className="h-3.5 w-3.5" />
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                  <div className="ml-auto flex items-center gap-2 shrink-0">
+                    {bottomTab === "plan" && !bottomCollapsed && (
+                      <div className="inline-flex gap-0.5 rounded-[9px] bg-slate-100 p-[3px]">
+                        <button
+                          type="button"
+                          onClick={() => setBottomPlanViewMode("markdown")}
+                          className={`inline-flex items-center gap-1 rounded-[7px] h-6 px-2.5 text-xs cursor-pointer transition-colors ${
+                            bottomPlanViewMode === "markdown"
+                              ? "bg-white font-semibold text-[#3B6FD4] shadow-sm"
+                              : "text-slate-600 hover:text-[#3B6FD4]"
+                          }`}
+                          title="Markdown Source"
+                        >
+                          <Code2 className="h-3 w-3" />
+                          Markdown
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBottomPlanViewMode("ui")}
+                          className={`inline-flex items-center gap-1 rounded-[7px] h-6 px-2.5 text-xs cursor-pointer transition-colors ${
+                            bottomPlanViewMode === "ui"
+                              ? "bg-white font-semibold text-[#3B6FD4] shadow-sm"
+                              : "text-slate-600 hover:text-[#3B6FD4]"
+                          }`}
+                          title="Tasks Checklist UI"
+                        >
+                          <ListTodo className="h-3 w-3" />
+                          Tasks
+                        </button>
+                      </div>
+                    )}
+                    {ticketScore !== null && ticketScore.total > 0 && (
+                      <div className="flex items-center px-2 text-[11px] font-semibold text-[#3B6FD4] whitespace-nowrap">
+                        Score: {isMultiLang ? `${Math.round((ticketScore.passed / ticketScore.total) * 100)}%` : `${ticketScore.passed} / ${ticketScore.total}`}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className={`flex-1 min-h-0 ${bottomTab === "terminal" ? "p-0 overflow-hidden flex flex-col" : "overflow-auto scrollbar-thin p-3 text-xs"}`}>
+                {!bottomCollapsed && (
+                <div className={`flex-1 min-h-0 ${bottomTab === "terminal" || bottomTab === "plan" ? "p-0 overflow-hidden flex flex-col" : "overflow-auto scrollbar-thin p-3 text-xs bg-white"}`}>
                   {bottomTab === "plan" && (() => {
                     const codePlanPath = resolvedPlanFile;
                     const codePlanContent = files[codePlanPath] ?? "";
 
                     return (
-                      <div className="flex-1 min-h-0 h-full flex flex-col overflow-hidden bg-card -m-3">
-                        <SystemDesignBottomPanel
-                          isOpen={true}
-                          onToggle={() => {}}
-                          activeTab="code"
-                          notes={{}}
-                          onNotesChange={() => {}}
-                          planContent={codePlanContent}
-                          planFiles={planFilesMap}
-                          activePlanFile={codePlanPath}
-                          onSelectPlanFile={(path) => setActivePlanFile(path)}
-                          showTabsInPlanOrder={true}
-                          defaultSubTab="plan"
-                          onPlanContentChange={(newContent) => {
-                            setFiles((prev) => ({ ...prev, [codePlanPath]: newContent }));
-                            if (isReal && effectiveUserId) {
-                              wsWriteFile(effectiveUserId, labId, sprintId, codePlanPath, newContent, evaluationId).catch(console.error);
-                            }
-                          }}
-                          onStartPlanTask={(task, subtask) => {
-                            setPendingTaskExecution({ task, subtask, ts: Date.now() });
-                            setSidePanel("mentor");
-                          }}
-                          taskStatuses={taskStatuses}
-                          onTogglePlanCheckbox={(taskNum, subNum) => {
-                            const esc = (subNum || taskNum).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                            const regex = new RegExp("(-\\s*\\[)([ xX])(\\]\\s*" + esc + ")");
-                            const updated = codePlanContent.replace(
-                              regex,
-                              (_, p1, mark, p3) => p1 + (mark.toLowerCase() === "x" ? " " : "x") + p3
-                            );
-                            setFiles((prev) => ({ ...prev, [codePlanPath]: updated }));
-                            if (isReal && effectiveUserId) {
-                              wsWriteFile(effectiveUserId, labId, sprintId, codePlanPath, updated, evaluationId).catch(console.error);
-                            }
-                          }}
-                          onRequestGeneratePlan={() => {
-                            setRequestedMentorMode("plan");
-                            setSidePanel("mentor");
-                          }}
-                        />
-                      </div>
+                      <SystemDesignBottomPanel
+                        embedded
+                        planViewMode={bottomPlanViewMode}
+                        onPlanViewModeChange={setBottomPlanViewMode}
+                        isOpen={true}
+                        onToggle={() => setBottomCollapsed((c) => !c)}
+                        activeTab="code"
+                        notes={{}}
+                        onNotesChange={() => {}}
+                        planContent={codePlanContent}
+                        planFiles={planFilesMap}
+                        activePlanFile={codePlanPath}
+                        onSelectPlanFile={(path) => setActivePlanFile(path)}
+                        showTabsInPlanOrder={true}
+                        defaultSubTab="plan"
+                        onPlanContentChange={(newContent) => {
+                          setFiles((prev) => ({ ...prev, [codePlanPath]: newContent }));
+                          if (isReal && effectiveUserId) {
+                            wsWriteFile(effectiveUserId, labId, sprintId, codePlanPath, newContent, evaluationId).catch(console.error);
+                          }
+                        }}
+                        onStartPlanTask={(task, subtask) => {
+                          setPendingTaskExecution({ task, subtask, ts: Date.now() });
+                          openSidePanel("mentor");
+                        }}
+                        taskStatuses={taskStatuses}
+                        onTogglePlanCheckbox={(taskNum, subNum) => {
+                          const esc = (subNum || taskNum).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                          const regex = new RegExp("(-\\s*\\[)([ xX])(\\]\\s*" + esc + ")");
+                          const updated = codePlanContent.replace(
+                            regex,
+                            (_, p1, mark, p3) => p1 + (mark.toLowerCase() === "x" ? " " : "x") + p3
+                          );
+                          setFiles((prev) => ({ ...prev, [codePlanPath]: updated }));
+                          if (isReal && effectiveUserId) {
+                            wsWriteFile(effectiveUserId, labId, sprintId, codePlanPath, updated, evaluationId).catch(console.error);
+                          }
+                        }}
+                        onRequestGeneratePlan={() => {
+                          setRequestedMentorMode("plan");
+                          openSidePanel("mentor");
+                        }}
+                      />
                     );
                   })()}
                   {bottomTab === "output" && (
@@ -4395,79 +4456,119 @@ export function TicketIDE({
                   <div style={{ display: bottomTab === "terminal" ? "flex" : "none" }} className="min-h-0 flex-1 flex-col h-full w-full">
                     <TerminalView
                       theme={theme}
-                      isVisible={bottomTab === "terminal"}
-                      wsUrl={isReal && !isLoading && effectiveUserId ? getTerminalWsUrl(effectiveUserId, labId, sprintId, labTitle === "SQLite Lab" ? "sqlite" : "other", evaluationId) : null}
-                      onCommandRun={() => loadWorkspaceFiles(true)}
-                      startupCommand={(isExternalDb || ticket.connection_url) ? undefined : computedStartupCommand}
+                      isVisible={bottomTab === "terminal" && !bottomCollapsed}
+                      wsUrl={(isReal || isVitarka) && !isLoading && effectiveUserId ? getTerminalWsUrl(effectiveUserId, labId, sprintId, (labTitle === "SQLite Lab" || (isVitarka && isSql)) ? "sqlite" : "other", evaluationId) : null}
+                      onCommandRun={() => {
+                        if (isReal) loadWorkspaceFiles(true);
+                      }}
+                      startupCommand={(isVitarka || isExternalDb || ticket.connection_url) ? undefined : computedStartupCommand}
                       onStartupCommandRun={() => {
-                        setTimeout(() => setBottomTab("preview"), 2000);
+                        setTimeout(() => openBottomTab("preview"), 2000);
                       }}
                     />
                   </div>
                 </div>
+                )}
               </div>
             </div>
+          </div>
 
-            {sidePanel && (
-              <div
-                role="separator"
-                onMouseDown={startResize}
-                className="w-1 cursor-col-resize bg-border hover:bg-primary/50 transition-colors"
-                title="Drag to resize"
-              />
+          {!sidePanel && (
+            <button
+              type="button"
+              onClick={() => openSidePanel("mentor")}
+              aria-label="Open AI Mentor"
+              className="absolute right-0 top-[20%] z-30 -translate-y-1/2 flex flex-col items-center gap-1.5 rounded-l-xl border border-r-0 border-[#4F6CC4] bg-[#5E7DD5] px-2 py-3 text-white shadow-sm transition-colors hover:bg-[#4F6CC4] cursor-pointer"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-white" aria-hidden="true">
+                <rect x="4" y="6" width="16" height="12" rx="3" />
+                <path d="M9 11h.01M15 11h.01M9 15h6M12 6V3" strokeLinecap="round" />
+              </svg>
+              <span className="text-[12px] font-medium tracking-wide [writing-mode:vertical-rl]">
+                AI Mentor
+              </span>
+            </button>
+          )}
+        </section>
+
+        {/* Smooth Slide-Out Right Side Panel (AI Mentor or Live Preview) */}
+        <div
+          aria-hidden={!sidePanel}
+          style={{ width: sidePanel ? (sideWidth ?? (sidePanel === "preview" ? 460 : 372)) + 4 : 0 }}
+          className={`flex h-full shrink-0 overflow-hidden ${
+            resizingSide
+              ? "transition-none"
+              : "transition-[width,visibility] duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+          } ${sidePanel ? "visible" : "invisible pointer-events-none"}`}
+        >
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            onMouseDown={startResize}
+            className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[#3B6FD4]/50"
+            title="Drag to resize"
+          />
+          <aside
+            style={{ width: sideWidth ?? (sidePanel === "preview" ? 460 : 372) }}
+            className={`flex h-full shrink-0 flex-col min-w-0 min-h-0 overflow-hidden ${
+              sidePanel === "preview" ? "border-l border-slate-200 bg-white" : "border-0 bg-[#F4F8FF]"
+            } ${
+              resizingSide
+                ? "transition-none"
+                : "transition-transform duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+            } ${sidePanel ? "translate-x-0" : "translate-x-full"}`}
+          >
+            {sidePanel === "preview" && (
+              <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 text-xs shrink-0">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 whitespace-nowrap">
+                  <Globe className="h-3.5 w-3.5 text-[#5E7DD5]" />
+                  Live Preview
+                </span>
+                <div className="flex items-center gap-1">
+                  {(["Mobile", "Tablet", "Desktop"] as const).map((d) => (
+                    <button
+                      type="button"
+                      key={d}
+                      onClick={() => setPreviewDevice(d)}
+                      className={`rounded-md border px-2 py-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                        previewDevice === d
+                          ? "border-[#C8D8F8] bg-[#EEF3FC] text-[#3B6FD4]"
+                          : "border-slate-200 text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+                      }`}
+                    >
+                      {d}
+                    </button>
+                  ))}
+                </div>
+                <div className="ml-auto flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSideWidth((w) => (w && w > 700 ? 460 : (typeof window !== "undefined" ? Math.min(900, window.innerWidth - 120) : 900)));
+                    }}
+                    className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
+                    title="Toggle full screen preview"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openSidePanel(null)}
+                    className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
+                    title="Close preview"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
             )}
-            {sidePanel && (
-              <aside
-                className="flex flex-col bg-editor-panel min-w-0 min-h-0 overflow-hidden"
-                style={{
-                  flex:
-                    sideWidth != null
-                      ? `0 0 ${sideWidth}px`
-                      : `0 0 ${sidePanel === "preview" ? "clamp(360px, 44%, 680px)" : "clamp(280px, 28%, 420px)"}`,
-                }}
-              >
-                {sidePanel === "preview" && (
-                  <div className="flex items-center gap-2 border-b px-3 py-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap">
-                      <Globe className="h-3 w-3" />
-                      Live Preview
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {(["Mobile", "Tablet", "Desktop"] as const).map((d) => (
-                        <button
-                          key={d}
-                          onClick={() => setPreviewDevice(d)}
-                          className={`rounded border px-2 py-0.5 text-[10px] ${previewDevice === d ? "bg-accent text-foreground border-primary/40" : "text-muted-foreground hover:bg-accent"}`}
-                        >
-                          {d}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="ml-auto flex items-center gap-1">
-                      <button
-                        onClick={() => {
-                          setSideWidth((w) => (w && w > 700 ? 460 : (typeof window !== "undefined" ? window.innerWidth - 60 : 900)));
-                        }}
-                        className="text-muted-foreground hover:text-foreground p-1 rounded hover:bg-accent cursor-pointer"
-                        title="Toggle full screen preview"
-                      >
-                        <Maximize2 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => setSidePanel(null)}
-                        className="text-muted-foreground hover:text-foreground p-1 rounded hover:bg-accent cursor-pointer"
-                        title="Close preview"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-                <div className="flex-1 overflow-hidden p-0 min-w-0 min-h-0 flex flex-col">
-                  {sidePanel === "preview"
-                    ? <div className="p-3 h-full"><SidePreview device={previewDevice} kit={kit} files={files} activeFile={activeFile} startupCommand={computedStartupCommand} previewPort={previewPort} ticket={ticket} isEvaluationMode={isEvaluationMode} effectiveUserId={effectiveUserId} labId={labId} sprintId={sprintId} evaluationId={evaluationId} isMysql={isMysql} isPostgres={isPostgres} isSql={isSql} /></div>
-                    : <AIMentor
-                      chatTitle={`${labTitle} - Sprint ${sprintNo} - Ticket ${ticketNo}`}
+            <div className="flex-1 overflow-hidden p-0 min-w-0 min-h-0 flex flex-col">
+              {sidePanel === "preview"
+                ? <div className="p-3 h-full overflow-auto"><SidePreview device={previewDevice} kit={kit} files={files} activeFile={activeFile} startupCommand={computedStartupCommand} previewPort={previewPort} ticket={ticket} isEvaluationMode={isEvaluationMode} effectiveUserId={effectiveUserId} labId={labId} sprintId={sprintId} evaluationId={evaluationId} isMysql={isMysql} isPostgres={isPostgres} isSql={isSql} /></div>
+                : <AIMentor
+                  themeVariant="studio"
+                  beamKey={mentorOpenSeq}
+                  chatTitle={`${labTitle} - Sprint ${sprintNo} - Ticket ${ticketNo}`}
                       persistenceKey={`ticket-${ticket.id}`}
                       planFolder=".yuvro-developer/plan/code"
                       activePlanFile={resolvedPlanFile}
@@ -4584,7 +4685,7 @@ export function TicketIDE({
                         }
                       }}
                       onOpenBottomPanel={() => {
-                        setBottomTab("plan");
+                        openBottomTab("plan");
                         onIdeEvent?.("plan_viewed", { source: "bottom_panel" });
                       }}
                       aiDisabled={aiDisabled}
@@ -4592,32 +4693,30 @@ export function TicketIDE({
                       onBeforeAiSend={onBeforeAiSend}
                       onAfterAiResponse={onAfterAiResponse}
                       onPlantedAction={onPlantedAction}
-                      onClose={() => setSidePanel(null)}
+                      onClose={() => openSidePanel(null)}
                     />}
                 </div>
               </aside>
-            )}
+            </div>
           </div>
-        </section>
-      </div>
 
-      {/* Status bar */}
-      <div className="flex items-center gap-3.5 border-t bg-editor-panel px-3 py-1 text-[11px] text-muted-foreground select-none">
+      {/* Status bar matching System Design Studio */}
+      <footer className="flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-slate-200 bg-white px-3.5 font-mono text-[11px] text-slate-500 select-none">
         {/* Left side: file path, line numbers, branch name, language/runtime */}
-        <div className="flex items-center gap-3 font-mono text-[11px] select-none text-foreground">
-          <span className="font-medium text-foreground truncate max-w-[280px]" title={activeFile}>
-            {activeFile}
+        <div className="flex items-center gap-3 select-none min-w-0">
+          <span className="font-medium text-[#3B6FD4] truncate max-w-[280px]" title={activeFile}>
+            {activeFile || "No file open"}
           </span>
-          <span className="text-muted-foreground">
+          <span className="whitespace-nowrap">
             {code.split("\n").length} {code.split("\n").length === 1 ? "line" : "lines"}
           </span>
-          <span className="text-foreground font-semibold">
+          <span className="text-slate-700 font-semibold whitespace-nowrap">
             Ln {cursorPos.line}, Col {cursorPos.col}
           </span>
-          <span className="inline-flex items-center gap-1 text-muted-foreground border-l border-border/60 pl-3">
-            <GitBranch className="h-3 w-3 text-muted-foreground" /> main
+          <span className="inline-flex items-center gap-1 border-l border-slate-200 pl-3 whitespace-nowrap">
+            <GitBranch className="h-3 w-3 text-slate-400" /> main
           </span>
-          <span className="text-muted-foreground">
+          <span className="whitespace-nowrap">
             {activeFile.endsWith(".py")
               ? "Python"
               : activeFile.endsWith(".js") || activeFile.endsWith(".jsx")
@@ -4641,7 +4740,7 @@ export function TicketIDE({
                                 : kit.runtime || "Python"}
           </span>
           {isJava && (
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
               {compileState === "ok" && (
                 <>
                   <CheckCircle2 className="h-3 w-3 text-success" />
@@ -4650,7 +4749,7 @@ export function TicketIDE({
               )}
               {compileState === "warn" && (
                 <>
-                  <AlertTriangle className="h-3 w-3 text-warning" />1 warning
+                  <AlertTriangle className="h-3 w-3 text-slate-600" />1 warning
                 </>
               )}
               {compileState === "err" && (
@@ -4663,11 +4762,11 @@ export function TicketIDE({
           )}
         </div>
 
-        {/* Right side: AI credits positioned safely to the left of the floating Feedback button */}
-        <div className="ml-auto flex items-center pr-32 select-none text-[11px]">
-          <WalletBalanceBadge variant="minimal" className="!text-[11px] !text-[#f7931e] font-mono cursor-pointer" />
+        {/* Right side: AI credits with System Design Studio blue accent */}
+        <div className="ml-auto flex items-center whitespace-nowrap">
+          <WalletBalanceBadge variant="minimal" accent="blue" className="!text-[11px] font-mono cursor-pointer" />
         </div>
-      </div>
+      </footer>
 
       {/* Toast */}
       {toast && (
@@ -4678,7 +4777,7 @@ export function TicketIDE({
 
       {/* Commit Dialog */}
       <Dialog open={isCommitDialogOpen} onOpenChange={setIsCommitDialogOpen}>
-        <DialogContent>
+        <DialogContent className="studio-theme bg-white text-slate-900 border-slate-200">
           <DialogHeader>
             <DialogTitle>Commit Changes</DialogTitle>
             <DialogDescription>
@@ -4727,7 +4826,7 @@ export function TicketIDE({
         open={confirmDialog.isOpen}
         onOpenChange={(open) => !open && setConfirmDialog((d) => ({ ...d, isOpen: false }))}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="studio-theme bg-white text-slate-900 border-slate-200">
           <AlertDialogHeader>
             <AlertDialogTitle>{confirmDialog.title}</AlertDialogTitle>
             <AlertDialogDescription>{confirmDialog.description}</AlertDialogDescription>
@@ -4755,7 +4854,7 @@ export function TicketIDE({
           setQuickSearchSelectedIndex(0);
         }
       }}>
-        <DialogContent className="max-w-lg p-0 overflow-hidden border border-border shadow-2xl bg-card">
+        <DialogContent className="studio-theme max-w-lg p-0 overflow-hidden border border-slate-200 shadow-2xl bg-white text-slate-900">
           <div className="flex items-center gap-2 border-b px-4 py-3 bg-muted/30">
             <Search className="h-4 w-4 text-muted-foreground shrink-0" />
             <input
@@ -4853,7 +4952,7 @@ export function TicketIDE({
 
       {/* Keyboard Shortcuts Cheatsheet Modal */}
       <Dialog open={shortcutsModalOpen} onOpenChange={setShortcutsModalOpen}>
-        <DialogContent className="max-w-md border border-border shadow-2xl bg-card">
+        <DialogContent className="studio-theme max-w-md border border-slate-200 shadow-2xl bg-white text-slate-900">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
               <Settings className="h-4 w-4 text-primary" />
@@ -5068,15 +5167,18 @@ function CodeEditor({
   const transparentTheme = useMemo(() => {
     const isDark = theme === "dark";
     return EditorView.theme({
-      "&": { backgroundColor: "transparent !important" },
+      "&": {
+        backgroundColor: isDark ? "transparent !important" : "#FFFFFF !important",
+        ...(isDark ? {} : { color: "#000000" }),
+      },
       ".cm-gutters": {
-        backgroundColor: "transparent !important",
+        backgroundColor: isDark ? "transparent !important" : "#FFFFFF !important",
         border: "none !important",
         borderRight: "none !important",
         borderRightWidth: "0 !important",
         borderRightColor: "transparent !important",
         borderLeft: "none !important",
-        color: "var(--color-muted-foreground)",
+        color: isDark ? "var(--color-muted-foreground)" : "#237893 !important",
       },
       "&.cm-editor .cm-gutters": {
         border: "none !important",
@@ -5113,15 +5215,21 @@ function CodeEditor({
       ".cm-activeLine": {
         backgroundColor: isDark
           ? "rgba(255, 255, 255, 0.05) !important"
-          : "rgba(0, 0, 0, 0.035) !important",
+          : "#F3F3F3 !important",
       },
       ".cm-activeLineGutter": {
         backgroundColor: isDark
           ? "rgba(255, 255, 255, 0.08) !important"
-          : "rgba(0, 0, 0, 0.05) !important",
+          : "#F3F3F3 !important",
+        ...(isDark ? {} : { color: "#0B216F !important", fontWeight: "600" }),
       },
     });
   }, [theme]);
+
+  const lightPlusExts = useMemo(
+    () => (theme === "dark" ? [] : getLightPlusExtensions(language)),
+    [theme, language],
+  );
 
   if (!mounted) {
     return (
@@ -5149,8 +5257,8 @@ function CodeEditor({
             });
           }
         }}
-        theme={theme === "dark" ? vscodeDark : vscodeLight}
-        extensions={[transparentTheme, ...extensions]}
+        theme={theme === "dark" ? vscodeDark : vscodeLightPlus}
+        extensions={[transparentTheme, ...extensions, ...lightPlusExts]}
         basicSetup={{
           lineNumbers: true,
           highlightActiveLine: true,
@@ -5368,7 +5476,7 @@ function FormattedResultsView({
     const isAllPassed = passedCount === totalCount && totalCount > 0;
 
     return (
-      <div className="space-y-4 max-w-4xl pb-4">
+      <div className="space-y-4 w-full pb-4">
         {/* Metrics Header */}
         <div className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border text-xs ${isAllPassed ? "bg-success/5 border-success/30" : "bg-card border-border"}`}>
           <div className="flex items-center gap-2">
@@ -5425,23 +5533,23 @@ function FormattedResultsView({
                     {tr.input !== undefined && (
                       <div className="grid grid-cols-[80px_1fr] gap-2">
                         <span className="text-muted-foreground font-semibold">Input:</span>
-                        <span className="font-mono text-foreground whitespace-pre-wrap break-all bg-muted/40 p-2 rounded">{tr.input || "(empty)"}</span>
+                        <span className="font-mono text-foreground whitespace-pre-wrap break-words bg-muted/40 p-2 rounded">{tr.input || "(empty)"}</span>
                       </div>
                     )}
                     {tr.expected_output !== undefined && (
                       <div className="grid grid-cols-[80px_1fr] gap-2">
                         <span className="text-muted-foreground font-semibold">Expected:</span>
-                        <span className="font-mono text-success whitespace-pre-wrap break-all bg-success/10 p-2 rounded">{tr.expected_output}</span>
+                        <span className="font-mono text-success whitespace-pre-wrap break-words bg-success/10 p-2 rounded">{tr.expected_output}</span>
                       </div>
                     )}
                     {tr.actual_output !== undefined && (
                       <div className="grid grid-cols-[80px_1fr] gap-2">
                         <span className="text-muted-foreground font-semibold">Output:</span>
-                        <span className="font-mono text-destructive whitespace-pre-wrap break-all bg-destructive/10 p-2 rounded">{tr.actual_output || "(no output)"}</span>
+                        <span className="font-mono text-destructive whitespace-pre-wrap break-words bg-destructive/10 p-2 rounded">{tr.actual_output || "(no output)"}</span>
                       </div>
                     )}
                     {(tr.error || tr.console_output) && (
-                      <div className="mt-2 text-destructive font-semibold text-[11px] whitespace-pre-wrap break-all bg-destructive/10 p-2 rounded">
+                      <div className="mt-2 text-destructive font-semibold text-[11px] whitespace-pre-wrap break-words bg-destructive/10 p-2 rounded">
                         Error: {tr.error || tr.console_output}
                       </div>
                     )}
@@ -5486,9 +5594,9 @@ function FormattedResultsView({
           statusCls = "bg-success/15 text-success border border-success/30";
           headerText = "All Tasks Passed Successfully";
         } else if (report.totalScore > 0) {
-          iconBg = "bg-amber-500/10 text-amber-500 border-amber-500/30";
+          iconBg = "bg-[#EEF3FC] text-[#3B6FD4] border-[#C8D8F8]";
           statusText = "In Progress";
-          statusCls = "bg-amber-500/15 text-amber-500 border-amber-500/30";
+          statusCls = "bg-[#EEF3FC] text-[#3B6FD4] border border-[#C8D8F8]";
           headerText = `${report.passedCount} of ${report.totalCount} Tasks Passed`;
         } else {
           iconBg = "bg-destructive/10 text-destructive border-destructive/30";
@@ -5499,7 +5607,7 @@ function FormattedResultsView({
       }
 
       return (
-        <div className="space-y-4 max-w-4xl pb-4">
+        <div className="space-y-4 w-full pb-4">
           {/* Score & Summary Banner */}
           <div className={`rounded-lg border p-4 transition-all ${bannerBorder}`}>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -5528,7 +5636,7 @@ function FormattedResultsView({
                 <div className="text-right">
                   <div className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider">Score</div>
                   <div className="font-mono text-base font-bold text-foreground">
-                    <span className={isAllPassed ? "text-success" : report.totalScore > 0 ? "text-amber-500" : "text-foreground"}>{report.totalScore}</span>
+                    <span className={isAllPassed ? "text-success" : report.totalScore > 0 ? "text-[#3B6FD4]" : "text-slate-900"}>{report.totalScore}</span>
                     <span className="text-muted-foreground text-xs font-normal"> / {report.maxScore}</span>
                   </div>
                 </div>
@@ -5549,7 +5657,7 @@ function FormattedResultsView({
             {report.hasRan && (
               <div className="mt-3 w-full bg-muted/40 rounded-full h-1.5 overflow-hidden">
                 <div
-                  className={`h-full transition-all duration-500 rounded-full ${isAllPassed ? "bg-success" : report.totalScore > 0 ? "bg-amber-500" : "bg-destructive/60"}`}
+                  className={`h-full transition-all duration-500 rounded-full ${isAllPassed ? "bg-success" : report.totalScore > 0 ? "bg-[#5E7DD5]" : "bg-destructive/60"}`}
                   style={{ width: `${Math.max(scorePct, isAllPassed ? 100 : 2)}%` }}
                 />
               </div>
@@ -5677,17 +5785,53 @@ function FormattedResultsView({
   if (output || executionOutput) {
     const rawText = (output || executionOutput).trim();
     if (rawText) {
-      const isPass = !rawText.includes("FAILED") && !rawText.includes("ERROR") && !rawText.includes("Process exited with code") && !rawText.includes("error:");
+      const isPass =
+        !rawText.includes("FAILED") &&
+        !rawText.includes("ERROR") &&
+        !rawText.includes("ImportError") &&
+        !rawText.includes("Traceback") &&
+        !rawText.includes("Process exited with code") &&
+        !rawText.includes("error:");
       return (
-        <div className="space-y-3 max-w-4xl pb-4 font-mono text-xs">
-          <div className={`p-3.5 rounded-lg border ${isPass ? "bg-success/5 border-success/30" : "bg-destructive/5 border-destructive/30"}`}>
-            <div className="flex items-center gap-2 mb-2 font-sans font-semibold text-xs">
-              {isPass ? <CheckCircle2 className="h-4 w-4 text-success" /> : <XCircle className="h-4 w-4 text-destructive" />}
-              <span className={isPass ? "text-success" : "text-destructive"}>
-                {isPass ? "Tests Executed Successfully" : "Test Execution Finished with Issues"}
-              </span>
+        <div className="w-full space-y-2.5 pb-4 text-xs">
+          <div
+            className={`rounded-lg border p-3.5 ${
+              isPass
+                ? "border-emerald-200 bg-emerald-50"
+                : "border-red-200 bg-red-50"
+            }`}
+          >
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-sans text-xs font-semibold">
+                {isPass ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <XCircle className="h-4 w-4 text-red-600 shrink-0" />
+                )}
+                <span className={isPass ? "text-emerald-700" : "text-red-600"}>
+                  {isPass ? "Tests Executed Successfully" : "Test Execution Finished with Issues"}
+                </span>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
+                    isPass
+                      ? "border-emerald-200 bg-emerald-500/15 text-emerald-700"
+                      : "border-red-200 bg-red-500/15 text-red-600"
+                  }`}
+                >
+                  {isPass ? "PASSED" : "ISSUES"}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onRun}
+                disabled={running}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className={`h-3 w-3 ${running ? "animate-spin" : ""}`} />
+                <span>{running ? "Running..." : "Re-run"}</span>
+              </button>
             </div>
-            <pre className="whitespace-pre-wrap break-all text-[11px] leading-relaxed text-foreground bg-muted/30 p-3 rounded-md border border-border/50 max-h-[360px] overflow-auto">
+            <pre className="whitespace-pre-wrap break-words rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-[11.5px] leading-relaxed text-slate-800 overflow-x-auto">
               {rawText}
             </pre>
           </div>
@@ -5883,22 +6027,28 @@ function WebPreview({ port = 8000 }: { port?: number }) {
   const [iframeKey, setIframeKey] = useState(0);
   const url = `${executorBase}/workspace/preview?port=${port}`;
   return (
-    <div className="flex h-full w-full bg-white flex-col rounded border">
-      <div className="flex items-center justify-between border-b p-2 text-xs text-gray-500">
-        <div className="flex items-center gap-2">
-          <Globe className="h-3.5 w-3.5 text-primary" />
-          <span className="font-mono text-neutral-800 font-medium">http://localhost:{port}</span>
+    <div className="flex h-full w-full bg-white flex-col rounded border border-slate-200 overflow-hidden">
+      <div className="flex items-center justify-between border-b border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-500">
+        <div className="flex items-center gap-2 min-w-0">
+          <Globe className="h-3.5 w-3.5 text-[#5E7DD5] shrink-0" />
+          <span className="font-mono text-slate-900 font-medium truncate">http://localhost:{port}</span>
         </div>
         <button
           onClick={() => setIframeKey((k) => k + 1)}
-          className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] text-gray-600 hover:bg-gray-100"
+          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
           title="Refresh preview"
         >
           <RotateCcw className="h-3 w-3" />
           <span>Reload</span>
         </button>
       </div>
-      <iframe key={iframeKey} src={url} className="w-full flex-1" title={`Preview on port ${port}`} />
+      <iframe
+        key={iframeKey}
+        src={url}
+        className="w-full flex-1"
+        style={{ backgroundColor: "#ffffff", colorScheme: "light" }}
+        title={`Preview on port ${port}`}
+      />
     </div>
   );
 }
@@ -5906,10 +6056,10 @@ function WebPreview({ port = 8000 }: { port?: number }) {
 function PreviewView() {
   return (
     <div className="flex h-full gap-2">
-      <div className="flex-1 rounded border bg-white text-black p-3">
-        <div className="text-[10px] uppercase tracking-wider text-gray-500">Live preview</div>
-        <h2 className="mt-1 text-lg font-semibold">Hello Java</h2>
-        <p className="text-sm text-gray-600">Length: 10 · Char[0]: H</p>
+      <div className="flex-1 rounded border border-slate-200 bg-white text-slate-900 p-3">
+        <div className="text-[10px] uppercase tracking-wider text-slate-500">Live preview</div>
+        <h2 className="mt-1 text-lg font-semibold text-slate-900">Hello Java</h2>
+        <p className="text-sm text-slate-600">Length: 10 · Char[0]: H</p>
         <button className="mt-2 rounded bg-blue-600 px-3 py-1 text-xs text-white">
           Run sample
         </button>
@@ -5993,9 +6143,9 @@ function SidePreview({
                   );
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className="flex-1 grid place-items-center overflow-auto rounded border bg-accent/30 p-2">
+      <div className="flex-1 grid place-items-center overflow-auto rounded border border-slate-200 bg-slate-50 p-2">
         <div
-          className="mx-auto h-full w-full overflow-auto rounded bg-white text-black shadow"
+          className="mx-auto h-full w-full overflow-auto rounded bg-white text-slate-900 shadow"
           style={{ width: w, maxWidth: "100%" }}
         >
           {body}
@@ -6007,7 +6157,7 @@ function SidePreview({
 
 function DjangoTodoPreview() {
   return (
-    <div className="h-full overflow-auto rounded border bg-white text-black">
+    <div className="h-full overflow-auto rounded border border-slate-200 bg-white text-slate-900">
       <DjangoTodoApp />
     </div>
   );
@@ -6156,9 +6306,13 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
     };
   }, [isDark]);
 
+  const hasWsUrl = Boolean(wsUrl);
+  const getThemeConfigRef = useRef(getThemeConfig);
+  getThemeConfigRef.current = getThemeConfig;
+
   // Mount xterm when libs are ready and container is available
   useEffect(() => {
-    if (!libs || !containerRef.current) return;
+    if (!libs || !hasWsUrl || !containerRef.current) return;
     if (termRef.current) return; // already mounted
 
     const term = new libs.Terminal({
@@ -6168,7 +6322,7 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
       lineHeight: 1.25,
       letterSpacing: 0,
       fontFamily: '"JetBrains Mono", Menlo, Monaco, Consolas, "Courier New", monospace',
-      theme: getThemeConfig(),
+      theme: getThemeConfigRef.current(),
       scrollback: 5000,
       convertEol: true,
       allowProposedApi: true,
@@ -6225,7 +6379,7 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
       termRef.current = null;
       fitRef.current = null;
     };
-  }, [libs, getThemeConfig]);
+  }, [libs, hasWsUrl]);
 
   useEffect(() => {
     if (termRef.current) {
@@ -6270,22 +6424,33 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
   const connect = useCallback(() => {
     if (!wsUrl || !termRef.current) return;
     if (wsRef.current) {
-      wsRef.current.close();
+      const prev = wsRef.current;
       wsRef.current = null;
+      prev.onclose = null;
+      prev.onerror = null;
+      prev.close();
     }
 
     setError(null);
     setConnected(false);
     termRef.current.clear();
-    termRef.current.writeln("\x1b[33mConnecting to workspace terminal...\x1b[0m");
 
-    const ws = new WebSocket(wsUrl);
+    let hadError = false;
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Terminal connection error — check code executor";
+      setError(msg);
+      setConnected(false);
+      termRef.current?.writeln(`\x1b[31mError: ${msg}\x1b[0m`);
+      return;
+    }
     wsRef.current = ws;
 
     ws.onopen = () => {
       setConnected(true);
       setError(null);
-      termRef.current?.writeln("\x1b[32m✓ Connected\x1b[0m\r\n");
       try { fitRef.current?.fit(); } catch { /* ignore */ }
 
       if (startupCommand && !startupCommandRunRef.current) {
@@ -6311,14 +6476,19 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
     };
 
     ws.onerror = () => {
-      setError("Terminal connection error — check code executor");
+      hadError = true;
+      const msg = "Terminal connection error — check code executor";
+      setError(msg);
       setConnected(false);
+      termRef.current?.writeln(`\x1b[31mError: ${msg}\x1b[0m`);
     };
 
     ws.onclose = () => {
       setConnected(false);
       wsRef.current = null;
-      termRef.current?.writeln("\r\n\x1b[31m[disconnected]\x1b[0m");
+      if (!hadError) {
+        termRef.current?.writeln("\r\n\x1b[31m[disconnected]\x1b[0m");
+      }
     };
   }, [wsUrl, startupCommand, onStartupCommandRun]);
 
@@ -6747,7 +6917,7 @@ function ScorePenaltyWarningDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="studio-theme bg-white text-slate-900 border-slate-200">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-emerald-600">
             <AlertTriangle className="w-5 h-5" />
@@ -7068,6 +7238,7 @@ export const MOCK_DB_SCHEMA: DbSchema = {
 };
 
 function SchemaViewer({ tablePath, dbSchemas }: { tablePath: string; dbSchemas: DbSchema[] }) {
+  const { theme } = useTheme();
   const [dbName, tableName] = tablePath.split(".");
   const schema = dbSchemas.find((s) => s.name === dbName);
   const table = schema?.tables.find((t) => t.name === tableName);
@@ -7108,7 +7279,7 @@ function SchemaViewer({ tablePath, dbSchemas }: { tablePath: string; dbSchemas: 
                   <td className="px-3 py-2">
                     {c.key !== "-" && (
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${c.key === "PK" ? "bg-amber-500/20 text-amber-600 dark:text-amber-400" : "bg-blue-500/20 text-blue-600 dark:text-blue-400"}`}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${c.key === "PK" ? "bg-[#EEF3FC] text-[#3B6FD4]" : "bg-blue-500/20 text-blue-600 dark:text-blue-400"}`}
                       >
                         {c.key}
                       </span>
@@ -7128,7 +7299,7 @@ function SchemaViewer({ tablePath, dbSchemas }: { tablePath: string; dbSchemas: 
             value={table.ddl}
             editable={false}
             extensions={[sql()]}
-            theme={vscodeDark}
+            theme={theme === "dark" ? vscodeDark : vscodeLightPlus}
             basicSetup={{ lineNumbers: false, foldGutter: false }}
           />
         </div>
@@ -7403,6 +7574,7 @@ function ExternalSqlResultsView({
 }
 
 function SqlResultsView({ query, runId, onQueryExecuted, executionOutput }: { query: string, runId?: number, onQueryExecuted?: () => void, executionOutput?: string }) {
+  const { theme } = useTheme();
   const [viewMode, setViewMode] = useState<"TABLE" | "JSON">("TABLE");
   const [res, setRes] = useState<{
     columns: string[];
@@ -7537,7 +7709,7 @@ function SqlResultsView({ query, runId, onQueryExecuted, executionOutput }: { qu
             value={JSON.stringify(res.rows, null, 2)}
             editable={false}
             extensions={[jsonLang()]}
-            theme={vscodeDark}
+            theme={theme === "dark" ? vscodeDark : vscodeLightPlus}
             basicSetup={{ lineNumbers: false, foldGutter: true }}
           />
         </div>
@@ -7751,7 +7923,8 @@ function UiPreview({ files, fullHeight }: { files: Record<string, string>; fullH
       title="UI preview"
       sandbox="allow-scripts"
       srcDoc={srcDoc}
-      className={`w-full rounded border bg-white ${fullHeight ? "h-full" : "h-48"}`}
+      style={{ backgroundColor: "#ffffff", colorScheme: "light" }}
+      className={`w-full rounded border ${fullHeight ? "h-full" : "h-48"}`}
     />
   );
 }
@@ -8318,9 +8491,9 @@ export function SolutionPanel({
           </div>
 
           {sol.complexity_analysis && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-900/30 dark:bg-amber-950/20 px-4 py-3">
-              <p className="font-bold text-amber-700 dark:text-amber-400 mb-1.5">Complexity Analysis</p>
-              <p className="text-amber-900 dark:text-amber-300 leading-relaxed">{sol.complexity_analysis}</p>
+            <div className="rounded-lg border border-[#C8D8F8] bg-[#EEF3FC] px-4 py-3">
+              <p className="font-bold text-[#2E5BC0] mb-1.5">Complexity Analysis</p>
+              <p className="text-slate-700 leading-relaxed">{sol.complexity_analysis}</p>
             </div>
           )}
         </div>
@@ -8357,14 +8530,14 @@ function PlanTasksPreviewPanel({
       {/* Header Banner */}
       <div className="flex items-center justify-between pb-3 border-b border-border/60">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center border border-primary/20">
+        <div className="w-8 h-8 rounded-lg bg-[#EEF3FC] text-[#3B6FD4] flex items-center justify-center border border-[#C8D8F8]">
             <LayoutList size={16} />
           </div>
           <div>
-            <h2 className="text-[13px] font-semibold text-foreground">
+            <h2 className="text-[13px] font-semibold text-slate-900">
               Plan Tasks & Subtasks
             </h2>
-            <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+            <p className="text-[11px] text-slate-500 font-mono mt-0.5">
               {activeFile}
             </p>
           </div>
@@ -8372,12 +8545,12 @@ function PlanTasksPreviewPanel({
 
         {/* Top-right viewer toggle */}
         {onSwitchView && (
-          <div className="flex items-center gap-1 bg-muted/60 p-0.5 rounded-lg border border-border/80">
+          <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg">
             <button
               onClick={() => onSwitchView("markdown")}
               className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${planViewMode === "markdown"
-                  ? "bg-background text-foreground shadow-xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-white text-[#3B6FD4] shadow-xs font-semibold"
+                  : "text-slate-600 hover:text-[#3B6FD4]"
                 }`}
               title="Switch to Markdown source"
             >
@@ -8386,8 +8559,8 @@ function PlanTasksPreviewPanel({
             <button
               onClick={() => onSwitchView("ui")}
               className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${planViewMode === "ui"
-                  ? "bg-background text-foreground shadow-xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-white text-[#3B6FD4] shadow-xs font-semibold"
+                  : "text-slate-600 hover:text-[#3B6FD4]"
                 }`}
               title="Switch to Tasks UI view"
             >
@@ -8450,10 +8623,10 @@ function PlanTasksPreviewPanel({
                       onClick={() => onStartTask(task)}
                       disabled={isTaskRunning}
                       className={`px-2.5 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1.5 transition-all shadow-xs cursor-pointer ${isTaskDone
-                          ? "bg-muted text-muted-foreground hover:bg-muted/80"
+                          ? "bg-slate-100 text-slate-600 hover:bg-slate-200"
                           : isTaskRunning
-                            ? "bg-amber-500/10 text-amber-500 border border-amber-500/30"
-                            : "bg-primary text-primary-foreground hover:opacity-90"
+                            ? "bg-[#EEF3FC] text-[#3B6FD4] border border-[#C8D8F8]"
+                            : "bg-[#5E7DD5] text-white hover:bg-[#4F6CC4]"
                         }`}
                       title={isTaskDone ? "Re-run task in Agent mode" : "Execute task in Agent mode"}
                     >

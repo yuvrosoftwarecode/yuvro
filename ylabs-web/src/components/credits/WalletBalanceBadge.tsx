@@ -153,7 +153,7 @@ export const WalletBalanceBadge: React.FC<WalletBalanceBadgeProps> = ({
         align="end"
         className={`w-72 p-3 text-xs ${
           isBlue
-            ? "border-slate-200 bg-white text-slate-900 shadow-sm"
+            ? "studio-theme border-slate-200 bg-white text-slate-900 shadow-sm"
             : "shadow-lg bg-popover text-popover-foreground border-border"
         }`}
       >

@@ -358,6 +358,8 @@ export interface AIMentorProps {
     payload: AIGatewayAfterResponsePayload,
   ) => Promise<{ injected_note?: string; planted_challenge_key?: string } | void>;
   onPlantedAction?: (plantedChallengeKey: string, action: "accepted" | "rejected" | "questioned" | "fixed") => void;
+  themeVariant?: "default" | "studio";
+  beamKey?: number;
 }
 
 export function AIMentor({
@@ -396,7 +398,10 @@ export function AIMentor({
   onBeforeAiSend,
   onAfterAiResponse,
   onPlantedAction,
+  themeVariant = "default",
+  beamKey = 0,
 }: AIMentorProps) {
+  const isStudio = themeVariant === "studio";
   const [mentorMode, setMentorMode] = useState<MentorMode>("ask");
 
   // Model selection per mode (Ask, Plan, Agent, Bug Fix)
@@ -1505,16 +1510,16 @@ export function AIMentor({
 
     return (
       <div key={key} className="w-full space-y-2">
-        <div className="rounded-xl border border-[#f7931e]/30 bg-[#f7931e]/5 p-3 space-y-2 text-left shadow-xs">
+        <div className="rounded-xl border border-[#C8D8F8] bg-white p-3 space-y-2 text-left shadow-xs">
           {/* Header with Generated Plan File with date time path */}
-          <div className="flex items-center justify-between pb-1.5 border-b border-[#f7931e]/15">
+          <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-6 h-6 rounded-md bg-[#f7931e]/10 text-[#f7931e] flex items-center justify-center border border-[#f7931e]/30 shrink-0">
+              <div className="w-6 h-6 rounded-md bg-[#EEF3FC] text-[#3B6FD4] flex items-center justify-center border border-[#C8D8F8] shrink-0">
                 <Lightbulb size={12} />
               </div>
               <div className="min-w-0">
-                <div className="text-[11px] font-mono text-foreground font-semibold flex items-center gap-1.5 truncate">
-                  <FileCode2 size={11} className="shrink-0 text-[#f7931e]" />
+                <div className="text-[11px] font-mono text-slate-900 font-semibold flex items-center gap-1.5 truncate">
+                  <FileCode2 size={11} className="shrink-0 text-[#5E7DD5]" />
                   <span className="truncate">{planFilePath}</span>
                 </div>
               </div>
@@ -1525,7 +1530,7 @@ export function AIMentor({
                 <button
                   type="button"
                   onClick={onOpenBottomPanel}
-                  className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#f7931e] text-white hover:bg-[#e5820f] active:bg-[#d6750d] flex items-center gap-1 transition-all cursor-pointer shadow-xs"
+                  className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#5E7DD5] text-white hover:bg-[#4F6CC4] flex items-center gap-1 transition-all cursor-pointer shadow-xs"
                   title="Open AI Mentor Plan in bottom panel"
                 >
                   <span>Plan</span>
@@ -1535,7 +1540,7 @@ export function AIMentor({
                 <button
                   type="button"
                   onClick={() => onOpenFile(planFilePath)}
-                  className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#f7931e]/10 hover:bg-[#f7931e]/20 text-[#f7931e] border border-[#f7931e]/30 flex items-center gap-0.5 transition-all cursor-pointer"
+                  className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#EEF3FC] hover:bg-[#E0EAFC] text-[#3B6FD4] border border-[#C8D8F8] flex items-center gap-0.5 transition-all cursor-pointer"
                   title="Open file"
                 >
                   <ArrowLeft size={10} className="rotate-180" />
@@ -1603,7 +1608,7 @@ export function AIMentor({
                       setReviewExplanation(explanation);
                       setReviewModalOpen(true);
                     }}
-                    className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                    className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
                   >
                     <Layers size={11} />
                     <span>Review ({parsedFiles.length})</span>
@@ -1639,10 +1644,10 @@ export function AIMentor({
       if (parsedDiffs.hasCode && parsedDiffs.files.length > 0) {
         return (
           <div key={i} className="flex items-start gap-1.5 flex-row w-full">
-            <div className="w-full text-[12.5px] leading-relaxed bg-[#fffaf5] dark:bg-[#251f19] text-foreground px-3.5 py-3 rounded-xl rounded-bl-sm border border-[#f7931e]/20 shadow-2xs space-y-3">
+            <div className="w-full text-[12.5px] leading-relaxed bg-white text-slate-900 px-3.5 py-3 rounded-xl rounded-bl-sm border border-[#DCE7FA] shadow-2xs space-y-3">
               {/* Plain English explanation of the code changes */}
               {parsedDiffs.explanation && (
-                <div className="prose prose-sm max-w-none dark:prose-invert text-foreground text-[12.5px] leading-relaxed [&_p]:leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0">
+                <div className="prose prose-sm max-w-none text-slate-800 text-[12.5px] leading-relaxed [&_p]:leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {parsedDiffs.explanation}
                   </ReactMarkdown>
@@ -1653,7 +1658,7 @@ export function AIMentor({
               <div className="space-y-2.5 pt-1">
                 {parsedDiffs.files.length > 1 && (
                   <div className="flex items-center justify-between pb-1 px-0.5">
-                    <span className="text-[11px] font-medium text-muted-foreground">
+                    <span className="text-[11px] font-medium text-slate-500">
                       Proposed changes in {parsedDiffs.files.length} files
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -1664,9 +1669,9 @@ export function AIMentor({
                           setReviewExplanation(parsedDiffs.explanation);
                           setReviewModalOpen(true);
                         }}
-                        className="px-2.5 py-1 rounded-md text-[10.5px] font-medium bg-[#f7931e]/10 hover:bg-[#f7931e]/20 text-[#f7931e] border border-[#f7931e]/30 flex items-center gap-1 shadow-2xs cursor-pointer transition-colors"
+                        className="px-2.5 py-1 rounded-md text-[10.5px] font-medium bg-[#EEF3FC] hover:bg-[#E0EAFC] text-[#3B6FD4] border border-[#C8D8F8] flex items-center gap-1 shadow-2xs cursor-pointer transition-colors"
                       >
-                        <Eye size={11} className="text-[#f7931e]" />
+                        <Eye size={11} className="text-[#3B6FD4]" />
                         <span>Review All ({parsedDiffs.files.length})</span>
                       </button>
                       {onApplyFiles && (
@@ -1686,7 +1691,7 @@ export function AIMentor({
                           className={`px-2.5 py-1 rounded-md text-[10.5px] font-semibold flex items-center gap-1 shadow-2xs cursor-pointer transition-colors ${
                             appliedId === `apply-all-${i}`
                               ? "bg-emerald-600 text-white"
-                              : "bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white"
+                              : "bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white"
                           }`}
                         >
                           {appliedId === `apply-all-${i}` ? (
@@ -1718,7 +1723,7 @@ export function AIMentor({
                       {/* Card Header: 1 per file */}
                       <div className="flex items-center justify-between px-3 py-1.5 bg-[#252526] border-b border-white/5 select-none gap-2">
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                          <FileCode2 size={13} className="text-[#f7931e] shrink-0" />
+                          <FileCode2 size={13} className="text-[#93B4F7] shrink-0" />
                           <button
                             type="button"
                             onClick={() => onOpenFile?.(fileDiff.path)}
@@ -1727,7 +1732,7 @@ export function AIMentor({
                           >
                             {fileDiff.path}
                           </button>
-                          <span className="text-[9.5px] px-1.5 py-0.2 rounded font-medium bg-[#f7931e]/20 text-[#f7931e] border border-[#f7931e]/30 shrink-0">
+                          <span className="text-[9.5px] px-1.5 py-0.2 rounded font-medium bg-[#5E7DD5]/25 text-[#BFDBFE] border border-[#5E7DD5]/40 shrink-0">
                             {hunkLabel}
                           </span>
                         </div>
@@ -1740,10 +1745,10 @@ export function AIMentor({
                               setReviewExplanation(parsedDiffs.explanation);
                               setReviewModalOpen(true);
                             }}
-                            className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#f7931e]/10 hover:bg-[#f7931e]/20 text-orange-200 border border-[#f7931e]/30 flex items-center gap-1 transition-all cursor-pointer shadow-xs"
+                            className="px-2 py-0.5 rounded text-[10px] font-medium bg-white/10 hover:bg-white/20 text-slate-200 border border-white/15 flex items-center gap-1 transition-all cursor-pointer shadow-xs"
                             title={`Review diff for ${fileDiff.path}`}
                           >
-                            <Eye size={10} className="text-[#f7931e]" />
+                            <Eye size={10} className="text-[#93B4F7]" />
                             <span>Review</span>
                           </button>
                           {onApplyCode && (
@@ -1758,7 +1763,7 @@ export function AIMentor({
                               className={`px-2.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 transition-all shadow-xs cursor-pointer ${
                                 isApplied
                                   ? "bg-emerald-600 text-white"
-                                  : "bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white"
+                                  : "bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white"
                               }`}
                               title={`Apply diff to ${fileDiff.path}`}
                             >
@@ -1839,7 +1844,7 @@ export function AIMentor({
                 key={idx}
                 type="button"
                 onClick={() => onOpenFile?.(matched)}
-                className="inline-flex items-center gap-1 mx-0.5 px-1.5 py-0.5 rounded-md bg-white/20 text-white hover:bg-white/30 font-mono text-[11px] underline-offset-2 hover:underline cursor-pointer transition-colors align-baseline"
+                className="inline-flex items-center gap-1 mx-0.5 px-1.5 py-0.5 rounded-md bg-[#EEF3FC] text-[#3B6FD4] hover:bg-[#E0EAFC] border border-[#C8D8F8] font-mono text-[11px] underline-offset-2 hover:underline cursor-pointer transition-colors align-baseline"
                 title={`Open ${matched}`}
               >
                 <FileCode2 size={11} className="shrink-0" />
@@ -1872,16 +1877,20 @@ export function AIMentor({
         <div
           className={`max-w-[92%] text-[12.5px] leading-relaxed relative ${
             isUser
-              ? "bg-[#f7931e] text-white px-3 py-2 rounded-xl rounded-br-sm shadow-sm"
+              ? isStudio
+                ? "border border-[#DCE7FA] bg-white px-3 py-2 rounded-xl rounded-br-sm text-slate-900"
+                : "bg-[#5E7DD5] text-white px-3 py-2 rounded-xl rounded-br-sm shadow-sm"
               : isError
-              ? "bg-red-500/10 text-red-600 dark:text-red-400 px-3 py-2.5 rounded-xl rounded-bl-sm border border-red-500/30 font-medium"
-              : "bg-[#fffaf5] dark:bg-[#251f19] text-foreground px-3 py-2.5 rounded-xl rounded-bl-sm border border-[#f7931e]/20"
+              ? "bg-red-500/10 text-red-600 px-3 py-2.5 rounded-xl rounded-bl-sm border border-red-500/30 font-medium"
+              : isStudio
+              ? "text-slate-800 px-0.5 py-1"
+              : "bg-white text-slate-900 px-3 py-2.5 rounded-xl rounded-bl-sm border border-[#DCE7FA]"
           }`}
         >
           {isUser ? (
             <div className="whitespace-pre-wrap">{renderUserMessageWithTags(m.content)}</div>
           ) : (
-            <div className="prose prose-sm max-w-none dark:prose-invert [&_p]:leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_li]:mb-0.5">
+            <div className="prose prose-sm max-w-none [&_p]:leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_li]:mb-0.5">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
@@ -1892,7 +1901,7 @@ export function AIMentor({
                     const isDiff = isDiffContent(codeString, match?.[1]);
 
                     if (inline) {
-                      return <code className="bg-[#f7931e]/15 text-[#f7931e] px-1 py-0.5 rounded font-mono text-[10.5px]" {...props}>{children}</code>;
+                      return <code className="bg-[#EEF3FC] text-[#2E5BC0] px-1 py-0.5 rounded font-mono text-[10.5px]" {...props}>{children}</code>;
                     }
 
                     return (
@@ -1901,7 +1910,7 @@ export function AIMentor({
                           <div className="flex items-center gap-1.5">
                             <span className="text-[9.5px] text-gray-400 font-semibold uppercase tracking-widest">{match?.[1] || "code"}</span>
                             {isDiff ? (
-                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30">
+                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-[#5E7DD5]/25 text-[#BFDBFE] font-semibold border border-[#5E7DD5]/40">
                                 Diff Patch
                               </span>
                             ) : null}
@@ -1964,7 +1973,7 @@ export function AIMentor({
                         onPlantedAction(m.planted_challenge_key!, "questioned");
                         setInput("Why is this approach recommended? Are there security or HTTP specification concerns?");
                       }}
-                      className="px-2 py-0.5 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-medium cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-[#EEF3FC] hover:bg-[#E0EAFC] text-[#3B6FD4] border border-[#C8D8F8] font-medium cursor-pointer"
                     >
                       Question
                     </button>
@@ -1988,7 +1997,7 @@ export function AIMentor({
           <button
             type="button"
             onClick={() => handleEditMessage(m.content)}
-            className="opacity-0 group-hover/msg:opacity-100 p-1 rounded-md text-muted-foreground hover:text-[#f7931e] hover:bg-[#f7931e]/10 transition-all cursor-pointer mb-1"
+            className="opacity-0 group-hover/msg:opacity-100 p-1 rounded-md text-slate-400 hover:text-[#3B6FD4] hover:bg-[#EEF3FC] transition-all cursor-pointer mb-1"
             title="Edit prompt"
           >
             <Pencil size={11} />
@@ -1999,7 +2008,7 @@ export function AIMentor({
             type="button"
             onClick={() => retryLastPrompt()}
             disabled={isLoading}
-            className="p-1 rounded-md text-muted-foreground hover:text-[#f7931e] hover:bg-[#f7931e]/10 transition-colors cursor-pointer mb-1 disabled:opacity-40"
+            className="p-1 rounded-md text-slate-400 hover:text-[#3B6FD4] hover:bg-[#EEF3FC] transition-colors cursor-pointer mb-1 disabled:opacity-40"
             title="Retry prompt"
           >
             <RotateCcw size={12} />
@@ -2012,8 +2021,127 @@ export function AIMentor({
   const currentMode = MENTOR_MODES.find((m) => m.id === mentorMode)!;
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-background overflow-hidden relative">
+    <div
+      className={
+        isStudio
+          ? "mentor-glow-panel relative flex flex-col h-full min-h-0 overflow-hidden border-0 bg-[#F4F8FF]"
+          : "flex flex-col h-full min-h-0 bg-background overflow-hidden relative"
+      }
+    >
+      {isStudio && <span key={beamKey} aria-hidden="true" className="mentor-glow-beam" />}
       {/* Header */}
+      {isStudio ? (
+        <div className="flex flex-col gap-3 border-b border-[#E2EBFC] px-3.5 pb-3 pt-3.5 shrink-0">
+          <div className="flex items-start gap-1.5">
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <span className="text-sm font-semibold text-slate-900">AI Mentor</span>
+              <span className="text-xs text-slate-500 truncate">
+                Sees {activeFile ? activeFile.split("/").pop() : "workspace"} + {Object.keys(files || {}).length} files
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleStartNewChat}
+              className="ml-auto inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
+              title="Start a new conversation. Your plan is not affected."
+            >
+              + New chat
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowHistory(false);
+                setShowPromptConfig((prev) => !prev);
+              }}
+              className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer ${showPromptConfig ? "bg-[#EEF3FC] text-[#4F6CC4]" : ""}`}
+              title="Configure System & User Prompt"
+            >
+              <SlidersHorizontal size={14} />
+              {customSystemPrompt.trim() && (
+                <span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#3B6FD4]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowPromptConfig(false);
+                if (!showHistory) fetchHistory();
+                setShowHistory(!showHistory);
+              }}
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer ${showHistory ? "bg-[#EEF3FC] text-[#4F6CC4]" : ""}`}
+              title="Chat history"
+            >
+              <Clock size={14} />
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer"
+                title="Close mentor"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          {((checkpoints && checkpoints.length > 0) || onDiscardChanges) && (
+            <div className="flex items-center gap-1.5">
+              {checkpoints && checkpoints.length > 0 && onRestoreCheckpoint && (
+                <select
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      onRestoreCheckpoint(e.target.value);
+                      e.target.value = "";
+                    }
+                  }}
+                  defaultValue=""
+                  className="bg-white border border-slate-200 text-[11px] rounded-md px-2 py-1 text-slate-700 cursor-pointer outline-none hover:bg-[#EEF3FC] max-w-[160px] truncate"
+                  title="Restore checkpoint"
+                >
+                  <option value="" disabled>Checkpoints ({checkpoints.length})...</option>
+                  {checkpoints.map((cp) => (
+                    <option key={cp.id} value={cp.id}>
+                      {cp.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {onDiscardChanges && (
+                <button
+                  onClick={onDiscardChanges}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 transition-colors cursor-pointer"
+                  title="Discard recent changes and restore previous checkpoint"
+                >
+                  <RotateCcw size={10} /> Discard
+                </button>
+              )}
+            </div>
+          )}
+          <div role="tablist" aria-label="Mentor mode" className="flex gap-0.5 rounded-[9px] bg-[#E6EEFC] p-[3px]">
+            {MENTOR_MODES.map((m) => {
+              const active = mentorMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setShowPromptConfig(false);
+                    setMentorMode(m.id);
+                  }}
+                  className={`flex-1 whitespace-nowrap rounded-[7px] h-[30px] px-3 text-[13px] transition-colors cursor-pointer ${
+                    active ? "bg-white font-semibold text-[#3B6FD4] shadow-sm" : "text-slate-600 hover:text-[#3B6FD4]"
+                  }`}
+                  title={`${m.label}: ${m.desc}`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border shrink-0">
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-[13px] font-semibold text-foreground">AI Mentor</span>
@@ -2064,7 +2192,7 @@ export function AIMentor({
           </button>
           <button
             onClick={() => setShowPromptConfig(true)}
-            className={`w-6 h-6 flex items-center justify-center rounded transition-colors cursor-pointer ${showPromptConfig ? "text-[#f7931e] bg-[#f7931e]/10" : "text-muted-foreground hover:text-foreground hover:bg-[#f7931e]/10"}`}
+            className={`w-6 h-6 flex items-center justify-center rounded transition-colors cursor-pointer ${showPromptConfig ? "text-[#3B6FD4] bg-[#EEF3FC]" : "text-muted-foreground hover:text-foreground hover:bg-[#EEF3FC]"}`}
             title="Configure System & User Prompt"
           >
             <SlidersHorizontal size={13} />
@@ -2074,7 +2202,7 @@ export function AIMentor({
               if (!showHistory) fetchHistory();
               setShowHistory(!showHistory);
             }}
-            className={`w-6 h-6 flex items-center justify-center rounded transition-colors cursor-pointer ${showHistory ? "text-[#f7931e] bg-[#f7931e]/10" : "text-muted-foreground hover:text-foreground hover:bg-[#f7931e]/10"}`}
+            className={`w-6 h-6 flex items-center justify-center rounded transition-colors cursor-pointer ${showHistory ? "text-[#3B6FD4] bg-[#EEF3FC]" : "text-muted-foreground hover:text-foreground hover:bg-[#EEF3FC]"}`}
             title="Chat history"
           >
             <Clock size={13} />
@@ -2090,45 +2218,46 @@ export function AIMentor({
           )}
         </div>
       </div>
+      )}
 
       {/* History or Chat Content */}
       {showPromptConfig ? (
         <div className="flex-1 flex flex-col p-4 space-y-3 overflow-y-auto">
           <div className="flex items-center justify-between pb-2 border-b border-border">
             <div>
-              <h4 className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <SlidersHorizontal size={13} className="text-[#f7931e]" />
+              <h4 className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                <SlidersHorizontal size={13} className="text-slate-600" />
                 <span>Prompt Configuration</span>
               </h4>
-              <p className="text-[10.5px] text-muted-foreground">
+              <p className="text-[11px] text-slate-500">
                 Configure custom prompt overrides appended to AI context
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowPromptConfig(false)}
-              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+              className="p-1 rounded hover:bg-[#EEF3FC] text-slate-500 hover:text-slate-900 cursor-pointer"
             >
               <X size={13} />
             </button>
           </div>
 
           <div className="space-y-1.5 flex-1 flex flex-col">
-            <label className="text-[11px] font-semibold text-foreground flex items-center justify-between">
+            <label className="text-[11px] font-semibold text-slate-800 flex items-center justify-between">
               <span>Custom Instructions / User Prompt Override</span>
-              <span className="text-[10px] text-muted-foreground font-normal">Appended to AI context</span>
+              <span className="text-[10.5px] text-slate-500 font-normal">Appended to AI context</span>
             </label>
             <textarea
               value={customSystemPrompt}
               onChange={(e) => setCustomSystemPrompt(e.target.value)}
               placeholder="e.g. Always generate async event-driven architecture with Kafka in System Design, use Pydantic v2 schemas in FastAPI, and provide exhaustive test cases..."
-              className="w-full flex-1 min-h-[140px] p-2.5 text-xs bg-muted/40 border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#f7931e] font-mono text-foreground resize-none leading-relaxed"
+              className="w-full flex-1 min-h-[140px] p-2.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#5E7DD5] focus:ring-2 focus:ring-[#5E7DD5]/15 font-mono text-slate-900 resize-none leading-relaxed"
             />
           </div>
 
-          <div className="rounded-lg bg-muted/20 border border-border/60 p-2.5 text-[10.5px] text-muted-foreground space-y-1">
-            <span className="font-semibold text-foreground flex items-center gap-1">
-              <SlidersHorizontal size={11} className="text-[#f7931e]" />
+          <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-[11px] text-slate-600 space-y-1">
+            <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+              <SlidersHorizontal size={11} className="text-slate-600" />
               AI Prompt Settings
             </span>
             <p>
@@ -2136,18 +2265,18 @@ export function AIMentor({
             </p>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button
               type="button"
               onClick={() => setShowPromptConfig(false)}
-              className="px-3 py-1 rounded text-xs border border-border hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+              className="px-3 py-1 rounded-md text-xs border border-slate-200 bg-white hover:bg-[#EEF3FC] text-slate-700 hover:text-[#3B6FD4] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={() => handleSavePromptConfig(customSystemPrompt)}
-              className="px-3.5 py-1 rounded text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white cursor-pointer shadow-xs"
+              className="px-3.5 py-1 rounded-md text-xs font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white cursor-pointer shadow-xs"
             >
               Save Configuration
             </button>
@@ -2228,7 +2357,7 @@ export function AIMentor({
                     onClick={() => {
                       setInput("Create a minimal, focused step-by-step implementation plan with 2-4 essential tasks and concise subtasks.");
                     }}
-                    className="px-3 py-1.5 text-[11px] font-semibold bg-[#f7931e] text-white rounded-lg hover:bg-[#e5820f] transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    className="px-3 py-1.5 text-[11px] font-semibold bg-[#5E7DD5] text-white rounded-lg hover:bg-[#4F6CC4] transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <Lightbulb size={12} /> Generate Minimal Plan in .yuvro-developer/plan/
                   </button>
@@ -2239,7 +2368,7 @@ export function AIMentor({
                     onClick={() => {
                       setInput(`Write the complete implementation for ${activeFile || "the project"} to pass all requirements.`);
                     }}
-                    className="px-3 py-1.5 text-[11px] font-semibold bg-[#f7931e] text-white rounded-lg hover:bg-[#e5820f] transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    className="px-3 py-1.5 text-[11px] font-semibold bg-[#5E7DD5] text-white rounded-lg hover:bg-[#4F6CC4] transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <Zap size={12} /> Generate Solution & Review
                   </button>
@@ -2248,8 +2377,8 @@ export function AIMentor({
                 {mentorMode === "bugfix" && (
                   <div className="flex flex-col items-center gap-2.5 w-full">
                     {outputJson || consoleOutput ? (
-                      <div className="w-full max-w-[300px] rounded-lg border border-amber-500/20 bg-amber-500/5 p-2.5 text-left shadow-xs">
-                        <div className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 flex items-center justify-between gap-1 mb-1">
+                      <div className="w-full max-w-[300px] rounded-lg border border-[#C8D8F8] bg-white p-2.5 text-left shadow-xs">
+                        <div className="text-[10px] font-semibold text-[#3B6FD4] flex items-center justify-between gap-1 mb-1">
                           <span className="flex items-center gap-1">
                             <Bug size={11} /> Test Output / Failure Context Detected
                           </span>
@@ -2319,7 +2448,7 @@ export function AIMentor({
                           sendMessage(prompt);
                         }}
                         disabled={isExecutingRun || isLoading}
-                        className="px-3.5 py-1.5 text-[11px] font-semibold bg-[#f7931e] hover:bg-[#e5820f] active:bg-[#d6750d] text-white rounded-lg flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
+                        className="px-3.5 py-1.5 text-[11px] font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white rounded-lg flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
                       >
                         <Bug size={12} />
                         <span>{outputJson ? "Fix Bug from Output JSON" : "Diagnose & Fix Bug"}</span>
@@ -2337,7 +2466,7 @@ export function AIMentor({
                           setInput(s);
                         }}
                         disabled={isLoading}
-                        className="px-2.5 py-1 text-[11px] font-medium text-[#f7931e] bg-[#f7931e]/10 border border-[#f7931e]/20 rounded-full hover:bg-[#f7931e]/20 transition-colors disabled:opacity-40 cursor-pointer"
+                        className="px-2.5 py-1 text-[11px] font-medium text-[#3B6FD4] bg-[#EEF3FC] border border-[#C8D8F8] rounded-full hover:bg-[#E0EAFC] transition-colors disabled:opacity-40 cursor-pointer"
                       >
                         {s}
                       </button>
@@ -2358,15 +2487,15 @@ export function AIMentor({
             {/* Loading / Active Agent Activity */}
             {isLoading && !activeStream && (
               <div className="flex items-end gap-1.5">
-                <div className="bg-muted/50 text-muted-foreground px-3 py-2.5 rounded-xl rounded-bl-sm border border-border/40 flex items-center gap-2.5 text-[12px] shadow-xs">
+                <div className="bg-white text-slate-600 px-3 py-2.5 rounded-xl rounded-bl-sm border border-[#DCE7FA] flex items-center gap-2.5 text-[12px] shadow-xs">
                   <div className="flex gap-0.5 shrink-0">
                     {[0, 120, 240].map((d) => (
-                      <span key={d} className="w-1.5 h-1.5 rounded-full bg-[#f7931e] animate-bounce" style={{ animationDelay: `${d}ms` }} />
+                      <span key={d} className="w-1.5 h-1.5 rounded-full bg-[#3B6FD4] animate-bounce" style={{ animationDelay: `${d}ms` }} />
                     ))}
                   </div>
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <Loader2 size={12} className="animate-spin text-[#f7931e] shrink-0" />
-                    <span className="text-[11.5px] font-medium text-foreground">
+                    <Loader2 size={12} className="animate-spin text-[#3B6FD4] shrink-0" />
+                    <span className="text-[11.5px] font-medium text-slate-800">
                       {mentorMode === "plan"
                         ? "Synthesizing requirements & structuring implementation tasks..."
                         : mentorMode === "agent"
@@ -2382,9 +2511,9 @@ export function AIMentor({
           </div>
 
           {/* Input area */}
-          <div className="px-3 pb-3 pt-2 border-t border-border shrink-0 space-y-2">
+          <div className={isStudio ? "border-t border-[#E2EBFC] px-3.5 pb-3.5 pt-2.5 shrink-0 space-y-2" : "px-3 pb-3 pt-2 border-t border-border shrink-0 space-y-2"}>
             {aiDisabled && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-2">
+              <div className="rounded-lg border border-[#C8D8F8] bg-[#EEF3FC] px-2.5 py-2 text-[11px] text-[#2E5BC0] flex items-center gap-2">
                 <Lock size={13} className="shrink-0" />
                 <span className="leading-snug">
                   {aiDisabledReason || "AI Assistance is disabled during Explain-Back Assessment."}
@@ -2392,10 +2521,10 @@ export function AIMentor({
               </div>
             )}
             {/* Plan mode target file indicator & switcher */}
-            {mentorMode === "plan" && (
+            {!isStudio && mentorMode === "plan" && (
               <div className="flex items-center justify-between text-[10.5px] px-1 text-muted-foreground">
                 <span className="flex items-center gap-1 font-mono truncate max-w-[210px]">
-                  <FileCode2 size={11} className="text-[#f7931e] shrink-0" />
+                  <FileCode2 size={11} className="text-[#3B6FD4] shrink-0" />
                   <span className="truncate">{activePlanFilePath ? activePlanFilePath.split("/").pop() : "New Plan"}</span>
                 </span>
                 <div className="flex items-center gap-1">
@@ -2439,14 +2568,14 @@ export function AIMentor({
             )}
 
             {/* Input box above mode and model selection */}
-            <div className="relative flex items-center">
+            <div className={isStudio ? "relative flex flex-col gap-2 rounded-xl border border-[#DCE7FA] bg-white p-2.5 focus-within:border-[#3B6FD4]" : "relative flex items-center"}>
               {/* @ File Tag Suggestions Autocomplete */}
               {tagMenuOpen && matchingFiles.length > 0 && (
                 <div
                   ref={tagMenuRef}
-                  className="absolute bottom-full mb-1.5 left-0 right-0 z-30 max-h-56 overflow-y-auto bg-popover/95 backdrop-blur-md border border-border rounded-xl shadow-xl p-1 animate-in fade-in slide-in-from-bottom-2"
+                  className="absolute bottom-full mb-1.5 left-0 right-0 z-30 max-h-56 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg p-1 animate-in fade-in slide-in-from-bottom-2"
                 >
-                  <div className="px-2 py-1 text-[10.5px] text-muted-foreground border-b border-border/40 font-semibold flex items-center justify-between">
+                  <div className="px-2 py-1 text-[10.5px] text-slate-500 border-b border-slate-100 font-semibold flex items-center justify-between">
                     <span>Tag file in context</span>
                     <span className="font-mono text-[9.5px]">↑↓ to navigate, ↵ to select</span>
                   </div>
@@ -2462,13 +2591,13 @@ export function AIMentor({
                           }}
                           className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
                             isSelected
-                              ? "bg-[#f7931e] text-white font-medium shadow-xs"
-                              : "text-foreground hover:bg-accent"
+                              ? "bg-[#EEF3FC] text-[#3B6FD4] font-medium"
+                              : "text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
                           }`}
                         >
-                          <FileCode2 size={13} className={isSelected ? "text-white" : "text-[#f7931e]"} />
+                          <FileCode2 size={13} className="text-[#5E7DD5]" />
                           <span className="font-mono truncate flex-1">{f}</span>
-                          <span className={`text-[10px] ${isSelected ? "text-white/80" : "text-muted-foreground"}`}>
+                          <span className="text-[10px] text-slate-400">
                             {files[f]?.split("\n").length || 0} lines
                           </span>
                         </div>
@@ -2478,6 +2607,149 @@ export function AIMentor({
                 </div>
               )}
 
+              {isStudio ? (
+                <>
+                  <textarea
+                    ref={inputRef}
+                    rows={3}
+                    value={input}
+                    onChange={handleInputChange}
+                    onKeyDown={handleInputKeyDown}
+                    placeholder={
+                      aiDisabled
+                        ? "AI assistance is disabled during Explain-Back..."
+                        : mentorMode === "plan"
+                        ? "Describe what to plan… type @ to tag a file"
+                        : mentorMode === "agent"
+                        ? "Tell the agent what to build… type @ to tag a file"
+                        : mentorMode === "bugfix"
+                        ? "Describe the problem, or paste the error…"
+                        : "Ask about your code… type @ to tag a file"
+                    }
+                    className="resize-none border-0 bg-transparent text-[13px] leading-normal text-slate-900 outline-none placeholder:text-slate-400 disabled:opacity-50"
+                    disabled={isLoading || aiDisabled}
+                  />
+                  <div className="relative flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (tagMenuOpen) {
+                          setTagMenuOpen(false);
+                        } else {
+                          setTagMenuOpen(true);
+                          setTagQuery("");
+                          setTagSelectedIndex(0);
+                          const inputEl = inputRef.current;
+                          if (inputEl) {
+                            const val = input;
+                            const pos = inputEl.selectionStart ?? val.length;
+                            const newVal = (pos > 0 && val[pos - 1] !== " " ? val.slice(0, pos) + " @" : val.slice(0, pos) + "@") + val.slice(pos);
+                            setInput(newVal);
+                            setTimeout(() => {
+                              inputEl.focus();
+                              inputEl.setSelectionRange(newVal.length, newVal.length);
+                            }, 0);
+                          }
+                        }
+                      }}
+                      className={`flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer ${tagMenuOpen ? "bg-[#EEF3FC] text-[#3B6FD4]" : ""}`}
+                      title="Tag a file (@file)"
+                    >
+                      <span className="text-sm">@</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUseVoice(!useVoice)}
+                      className={`flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-[#EEF3FC] hover:text-[#4F6CC4] cursor-pointer ${useVoice ? "bg-[#EEF3FC] text-[#3B6FD4]" : ""}`}
+                      title="Voice input"
+                    >
+                      <Mic size={14} />
+                    </button>
+
+                    <div ref={modelDropdownRef} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setModelDropdownOpen((prev) => !prev)}
+                        className="ml-0.5 inline-flex h-7 max-w-[144px] items-center justify-start gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
+                        aria-haspopup="listbox"
+                        aria-expanded={modelDropdownOpen}
+                      >
+                        <span className="min-w-0 truncate">{activeAgent?.name?.replace(/\(.*\)/, "") || "Model"}</span>
+                        <span className="shrink-0">▾</span>
+                      </button>
+
+                      {modelDropdownOpen && (
+                        <div className="absolute bottom-9 left-0 z-30 w-64 rounded-lg border border-slate-200 bg-white p-1.5 shadow-sm space-y-1.5">
+                          <div className="max-h-56 overflow-y-auto space-y-0.5">
+                            {agents.map((ag) => {
+                              const isSelected = ag.id === activeAgent?.id;
+                              return (
+                                <button
+                                  key={ag.id}
+                                  type="button"
+                                  onClick={() => {
+                                    handleSetModeAgent(mentorMode, ag.id);
+                                    setModelDropdownOpen(false);
+                                  }}
+                                  className={`w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer ${
+                                    isSelected ? "font-semibold text-[#3B6FD4] bg-[#EEF3FC]/60" : "text-slate-700"
+                                  }`}
+                                >
+                                  <span className="truncate">{ag.name}</span>
+                                  {isSelected && <Check size={12} className="shrink-0 text-[#3B6FD4]" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-pressed={byokEnabled}
+                      onClick={() => {
+                        const next = !byokEnabled;
+                        handleToggleByok(next);
+                        if (next) {
+                          setByokModalInitialProvider(activeAgent?.provider || null);
+                          setIsBYOKModalOpen(true);
+                        }
+                      }}
+                      title="Bring your own API key (Claude, OpenAI, Gemini…). Uses your key instead of AI credits."
+                      className={`inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-xs font-medium transition-colors cursor-pointer ${
+                        byokEnabled
+                          ? "border-[#C8D8F8] bg-[#EEF3FC] text-[#3B6FD4]"
+                          : "border-slate-200 bg-white text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+                      }`}
+                    >
+                      BYOK <span className={byokEnabled ? "text-[#3B6FD4]" : "text-slate-500"}>· {byokEnabled ? "On" : "Off"}</span>
+                    </button>
+
+                    {isLoading ? (
+                      <button
+                        type="button"
+                        onClick={stopGeneration}
+                        className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 cursor-pointer"
+                        title="Stop generating"
+                      >
+                        <Square size={12} className="fill-current" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label="Send"
+                        disabled={!input.trim() || aiDisabled}
+                        onClick={() => send()}
+                        className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg bg-[#3B6FD4] text-[15px] text-white hover:bg-[#2E5BC0] disabled:opacity-50 cursor-pointer"
+                      >
+                        →
+                      </button>
+                    )}
+                  </div>
+                </>
+              ) : (
+              <>
               <textarea
                 ref={inputRef}
                 rows={1}
@@ -2497,7 +2769,7 @@ export function AIMentor({
                         ? "Ask Vitarka AI to create or refine scoring rules... (type @ to tag files, Enter to send, Shift+Enter for newline)"
                         : "Ask AI Mentor for hints or diffs... (type @ to tag files, Enter to send, Shift+Enter for newline)"
                 }
-                className="w-full pl-3 pr-22 py-2 text-[12px] bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#f7931e] focus:border-[#f7931e] text-foreground placeholder:text-muted-foreground/60 transition-all resize-none min-h-[38px] max-h-[120px] overflow-y-auto leading-relaxed disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full pl-3 pr-22 py-2 text-[12px] bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#5E7DD5] focus:border-[#5E7DD5] text-foreground placeholder:text-muted-foreground/60 transition-all resize-none min-h-[38px] max-h-[120px] overflow-y-auto leading-relaxed disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={isLoading || aiDisabled}
               />
               <div className="absolute right-1.5 flex items-center gap-1">
@@ -2523,14 +2795,14 @@ export function AIMentor({
                       }
                     }
                   }}
-                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${tagMenuOpen ? "text-[#f7931e] bg-[#f7931e]/10" : "text-muted-foreground hover:text-foreground hover:bg-[#f7931e]/10"}`}
+                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${tagMenuOpen ? "text-[#3B6FD4] bg-[#EEF3FC]" : "text-muted-foreground hover:text-foreground hover:bg-[#EEF3FC]"}`}
                   title="Tag a file (@file)"
                 >
                   <AtSign size={13} />
                 </button>
                 <button
                   onClick={() => setUseVoice(!useVoice)}
-                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${useVoice ? "text-[#f7931e] bg-[#f7931e]/10" : "text-muted-foreground hover:text-foreground hover:bg-[#f7931e]/10"}`}
+                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${useVoice ? "text-[#3B6FD4] bg-[#EEF3FC]" : "text-muted-foreground hover:text-foreground hover:bg-[#EEF3FC]"}`}
                   title="Voice input"
                 >
                   <Mic size={13} />
@@ -2549,16 +2821,19 @@ export function AIMentor({
                     type="button"
                     onClick={() => send()}
                     disabled={!input.trim() || aiDisabled}
-                    className="p-1.5 rounded-lg bg-[#f7931e] text-white disabled:opacity-40 hover:bg-[#e5820f] active:bg-[#d6750d] transition-colors cursor-pointer shadow-xs"
+                    className="p-1.5 rounded-lg bg-[#5E7DD5] text-white disabled:opacity-40 hover:bg-[#4F6CC4] transition-colors cursor-pointer shadow-xs"
                     title="Send message"
                   >
                     <ArrowLeft size={13} className="rotate-180" />
                   </button>
                 )}
               </div>
+              </>
+              )}
             </div>
 
-            {/* Bottom Controls: Mode selection pills + Model selector for mode */}
+            {/* Bottom Controls: Mode selection pills + Model selector for mode (non-studio mode) */}
+            {!isStudio && (
             <div className="flex items-center gap-1.5">
               {/* Mode selection pills with prominent chosen highlight */}
               <div className="flex-1 flex items-center gap-1 p-0.5 bg-muted/60 rounded-lg border border-border/50">
@@ -2569,8 +2844,8 @@ export function AIMentor({
                       key={mode.id}
                       onClick={() => setMentorMode(mode.id)}
                       className={`flex-1 py-1.5 px-1.5 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer group/mode relative ${isCurrent
-                        ? "bg-[#f7931e] text-white shadow-sm ring-1 ring-[#f7931e]/50 font-bold hover:bg-[#e5820f]"
-                        : "text-muted-foreground hover:text-foreground hover:bg-[#f7931e]/10"
+                        ? "bg-[#5E7DD5] text-white shadow-sm ring-1 ring-[#4F6CC4]/50 font-bold hover:bg-[#4F6CC4]"
+                        : "text-muted-foreground hover:text-foreground hover:bg-[#EEF3FC]"
                         }`}
                       title={`${mode.label}: ${mode.desc}`}
                       aria-label={mode.label}
@@ -2590,8 +2865,8 @@ export function AIMentor({
                   className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10.5px] font-medium transition-all cursor-pointer shadow-2xs max-w-[145px] border ${
                     byokEnabled
                       ? activeAgentHasByokKey
-                        ? "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                        : "bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                        ? "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 border-emerald-500/30"
+                        : "bg-[#EEF3FC] hover:bg-[#E0EAFC] text-[#3B6FD4] border-[#C8D8F8]"
                       : "bg-muted/60 hover:bg-muted text-foreground border-border/60"
                   }`}
                   title={
@@ -2605,7 +2880,7 @@ export function AIMentor({
                   {byokEnabled && (
                     <Key
                       size={10}
-                      className={`shrink-0 ${activeAgentHasByokKey ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}
+                      className={`shrink-0 ${activeAgentHasByokKey ? "text-emerald-600" : "text-[#3B6FD4]"}`}
                     />
                   )}
                   <span className="truncate">{activeAgent?.name?.replace(/\(.*\)/, "") || "Model"}</span>
@@ -2617,7 +2892,7 @@ export function AIMentor({
                     {/* Header info */}
                     <div className="flex items-center justify-between text-[10px] px-1 text-muted-foreground border-b border-border/40 pb-1.5">
                       <span>Model for <strong className="text-foreground">{currentMode.label}</strong> mode:</span>
-                      <span className="text-[#f7931e] font-medium">{currentMode.icon}</span>
+                      <span className="text-[#3B6FD4] font-medium">{currentMode.icon}</span>
                     </div>
 
                     {/* BYOK ON / OFF Toggle right inside Model Selector */}
@@ -2633,7 +2908,7 @@ export function AIMentor({
                         <span
                           className={`ml-auto px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider ${
                             byokEnabled
-                              ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+                              ? "bg-emerald-500/20 text-emerald-600"
                               : "bg-muted text-muted-foreground border border-border/60"
                           }`}
                         >
@@ -2647,7 +2922,7 @@ export function AIMentor({
                           setIsBYOKModalOpen(true);
                           setModelDropdownOpen(false);
                         }}
-                        className="text-[10px] font-semibold text-primary hover:underline px-1.5 py-0.5 rounded hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
+                        className="text-[10px] font-semibold text-[#3B6FD4] hover:underline px-1.5 py-0.5 rounded hover:bg-[#EEF3FC] transition-colors cursor-pointer shrink-0"
                       >
                         Keys
                       </button>
@@ -2667,7 +2942,7 @@ export function AIMentor({
                               setModelDropdownOpen(false);
                             }}
                             className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-[11px] transition-colors text-left cursor-pointer ${isSelected
-                              ? "bg-[#f7931e] text-white font-semibold"
+                              ? "bg-[#5E7DD5] text-white font-semibold"
                               : "hover:bg-accent text-foreground"
                               }`}
                           >
@@ -2688,7 +2963,7 @@ export function AIMentor({
                                     className={`text-[9px] px-1.5 py-0.5 rounded-full font-semibold ${
                                       isSelected
                                         ? "bg-white/20 text-white"
-                                        : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                        : "bg-emerald-500/15 text-emerald-600"
                                     }`}
                                   >
                                     BYOK
@@ -2704,7 +2979,7 @@ export function AIMentor({
                                     className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium underline cursor-pointer ${
                                       isSelected
                                         ? "bg-white/20 text-white"
-                                        : "bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25"
+                                        : "bg-[#EEF3FC] text-[#3B6FD4] hover:bg-[#E0EAFC]"
                                     }`}
                                     title={`Add ${ag.provider?.toUpperCase()} API key`}
                                   >
@@ -2722,6 +2997,7 @@ export function AIMentor({
                 )}
               </div>
             </div>
+            )}
           </div>
         </>
       )}

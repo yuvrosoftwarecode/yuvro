@@ -227,10 +227,10 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
   return (
     <div ref={ref} onPointerDown={onBgDown} onWheel={onWheel}
       onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }} onDrop={onDrop}
-      className="relative h-full w-full touch-none select-none overflow-hidden bg-background"
+      className="relative h-full w-full touch-none select-none overflow-hidden bg-slate-50 text-slate-900"
       style={{ backgroundImage: "radial-gradient(circle, var(--border) 1px, transparent 1px)", backgroundSize: `${g}px ${g}px`, backgroundPosition: `${view.x}px ${view.y}px` }}>
       <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.k})` }}>
-        <svg className="pointer-events-none absolute left-0 top-0 overflow-visible text-muted-foreground" width="1" height="1">
+        <svg className="pointer-events-none absolute left-0 top-0 overflow-visible text-slate-400" width="1" height="1">
           <defs>
             <marker id="sd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" /></marker>
             <marker id="sd-arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3B6FD4" /></marker>
@@ -265,7 +265,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                       onKeyDown={ev => {
                         if (ev.key === "Enter" || ev.key === "Escape") setEditingEdgeId(null);
                       }}
-                      className="w-full text-center text-[11px] font-medium bg-background border border-[#3B6FD4] rounded px-1 py-0.5 shadow-sm outline-none text-foreground"
+                      className="w-full text-center text-[11px] font-medium bg-white border border-[#3B6FD4] rounded px-1 py-0.5 shadow-sm outline-none text-slate-900"
                     />
                   </foreignObject>
                 ) : (
@@ -273,8 +273,8 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                     x={midX}
                     y={midY - 6}
                     textAnchor="middle"
-                    className="fill-foreground text-[11px] cursor-pointer pointer-events-auto hover:fill-[#3B6FD4]"
-                    style={{ paintOrder: "stroke", stroke: "var(--background)", strokeWidth: 4 }}
+                    className="fill-slate-800 text-[11px] cursor-pointer pointer-events-auto hover:fill-[#3B6FD4]"
+                    style={{ paintOrder: "stroke", stroke: "var(--color-bg)", strokeWidth: 4 }}
                     onClick={ev => { ev.stopPropagation(); setSel?.({ type: "edge", id: e.id }); }}
                     onDoubleClick={ev => { ev.stopPropagation(); setEditingEdgeId(e.id); }}
                   >
@@ -294,7 +294,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
 
           return (
             <div key={n.id} data-node-id={n.id} onPointerDown={e => onNodeDown(e, n)}
-              className={`group absolute flex items-center gap-2 rounded-lg border bg-card px-2.5 text-xs shadow-sm ${readOnly ? "" : "cursor-move"} ${on ? "border-[#3B6FD4] ring-2 ring-[#3B6FD4]/25" : "hover:border-[#3B6FD4]/60"}`}
+              className={`group absolute flex items-center gap-2 rounded-lg border bg-white text-slate-900 px-2.5 text-xs shadow-sm ${readOnly ? "" : "cursor-move"} ${on ? "border-[#3B6FD4] ring-2 ring-[#3B6FD4]/25" : "border-slate-200 hover:border-[#3B6FD4]/60"}`}
               style={{ left: n.x, top: n.y, width: W, height: H }}>
               {/* Inline Icon Edit */}
               {isEditingIcon ? (
@@ -309,7 +309,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                   onKeyDown={e => {
                     if (e.key === "Enter" || e.key === "Escape") setEditingIconNodeId(null);
                   }}
-                  className="w-7 h-7 text-center rounded-md border border-[#3B6FD4] bg-background text-sm outline-none shrink-0"
+                  className="w-7 h-7 text-center rounded-md border border-[#3B6FD4] bg-white text-slate-900 text-sm outline-none shrink-0"
                 />
               ) : (
                 <span
@@ -318,7 +318,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                     e.stopPropagation();
                     if (!readOnly) setEditingIconNodeId(n.id);
                   }}
-                  className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-muted text-base select-none grayscale opacity-80 cursor-pointer hover:border hover:border-[#3B6FD4]"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-slate-100 text-base select-none grayscale opacity-80 cursor-pointer hover:border hover:border-[#3B6FD4]"
                   style={{ filter: "grayscale(100%)" }}
                 >
                   {n.icon}
@@ -339,7 +339,7 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                     onKeyDown={e => {
                       if (e.key === "Enter" || e.key === "Escape") setEditingNodeId(null);
                     }}
-                    className="w-full bg-background border border-[#3B6FD4] rounded px-1 py-0.5 text-xs outline-none font-medium leading-tight text-foreground"
+                    className="w-full bg-white border border-[#3B6FD4] rounded px-1 py-0.5 text-xs outline-none font-medium leading-tight text-slate-900"
                   />
                 ) : (
                   <span
@@ -348,29 +348,29 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
                       e.stopPropagation();
                       if (!readOnly) setEditingNodeId(n.id);
                     }}
-                    className="block truncate font-medium leading-tight cursor-text hover:text-[#3B6FD4]"
+                    className="block truncate font-medium leading-tight text-slate-900 cursor-text hover:text-[#3B6FD4]"
                   >
                     {n.label}
                   </span>
                 )}
-                {n.tag && <span className="block text-[9px] uppercase tracking-wider text-muted-foreground">{n.tag}</span>}
+                {n.tag && <span className="block text-[9px] uppercase tracking-wider text-slate-500">{n.tag}</span>}
               </div>
 
               {!readOnly && (
                 <span onPointerDown={e => onPortDown(e, n)} title="Drag to connect"
-                  className="absolute -right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-card bg-[#3B6FD4] opacity-70 group-hover:opacity-100" />
+                  className="absolute -right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white bg-[#3B6FD4] opacity-70 group-hover:opacity-100" />
               )}
             </div>
           );
         })}
       </div>
-      {!nodes.length && emptyHint && <div className="pointer-events-none absolute inset-0 grid place-items-center p-6 text-center text-sm text-muted-foreground">{emptyHint}</div>}
+      {!nodes.length && emptyHint && <div className="pointer-events-none absolute inset-0 grid place-items-center p-6 text-center text-sm text-slate-500">{emptyHint}</div>}
       
       {/* Bottom-left zoom controls */}
-      <div className="absolute bottom-3 left-3 flex flex-col overflow-hidden rounded-md border bg-card shadow-sm" onPointerDown={e => e.stopPropagation()}>
-        <button className="p-1.5 hover:bg-accent" onClick={() => zoom(1.2)} aria-label="Zoom in"><ZoomIn className="h-3.5 w-3.5" /></button>
-        <button className="p-1.5 hover:bg-accent" onClick={() => zoom(1 / 1.2)} aria-label="Zoom out"><ZoomOut className="h-3.5 w-3.5" /></button>
-        <button className="p-1.5 hover:bg-accent" onClick={() => { autoFitRef.current = true; applyFit(); }} aria-label="Fit view"><Maximize className="h-3.5 w-3.5" /></button>
+      <div className="absolute bottom-3 left-3 flex flex-col overflow-hidden rounded-md border border-slate-200 bg-white text-slate-700 shadow-sm" onPointerDown={e => e.stopPropagation()}>
+        <button className="p-1.5 hover:bg-slate-100" onClick={() => zoom(1.2)} aria-label="Zoom in"><ZoomIn className="h-3.5 w-3.5" /></button>
+        <button className="p-1.5 hover:bg-slate-100" onClick={() => zoom(1 / 1.2)} aria-label="Zoom out"><ZoomOut className="h-3.5 w-3.5" /></button>
+        <button className="p-1.5 hover:bg-slate-100" onClick={() => { autoFitRef.current = true; applyFit(); }} aria-label="Fit view"><Maximize className="h-3.5 w-3.5" /></button>
       </div>
 
       {/* Bottom-right controls: Zoom % and Clear Board */}
@@ -378,14 +378,14 @@ export function DiagramBoard({ nodes, edges, setNodes, setEdges, readOnly, sel, 
         {nodes.length > 0 && onClearBoard && (
           <button
             onClick={onClearBoard}
-            className="rounded border border-destructive/30 bg-card/90 px-2 py-0.5 text-[11px] font-medium text-destructive hover:bg-destructive/10 inline-flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
+            className="rounded border border-red-200 bg-white/90 px-2 py-0.5 text-[11px] font-medium text-red-600 hover:bg-red-50 inline-flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
             title="Clear all components and connections"
           >
             <Trash2 className="h-3 w-3" />
             <span>Clear board</span>
           </button>
         )}
-        <div className="pointer-events-none rounded bg-card/80 border px-1.5 py-0.5 text-[10px] text-muted-foreground font-mono">
+        <div className="pointer-events-none rounded bg-white/90 border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-500 font-mono">
           {Math.round(view.k * 100)}%
         </div>
       </div>
@@ -405,38 +405,38 @@ export function HldPalette({ onAddItem, onOpenExamples, className }: {
   const groups = SD_PALETTE.map(gr => ({ ...gr, items: gr.items.filter(i => !query || `${i.label} ${i.tag ?? ""} ${gr.group}`.toLowerCase().includes(query)) })).filter(gr => gr.items.length);
 
   return (
-    <div className={`flex min-h-0 h-full flex-col bg-card ${className ?? ""}`}>
-      <div className="border-b p-2 space-y-1.5">
+    <div className={`flex min-h-0 h-full flex-col bg-white text-slate-900 ${className ?? ""}`}>
+      <div className="border-b border-slate-200 p-2 space-y-1.5">
         <div className="flex items-center gap-1.5">
-          <div className="flex items-center gap-1.5 rounded-md border px-2 py-1 flex-1 min-w-0 bg-background">
-            <Search className="h-3 w-3 text-muted-foreground shrink-0" />
+          <div className="flex items-center gap-1.5 rounded-md border border-slate-200 px-2 py-1 flex-1 min-w-0 bg-slate-50">
+            <Search className="h-3 w-3 text-slate-400 shrink-0" />
             <input
               value={q}
               onChange={e => setQ(e.target.value)}
               placeholder="Search 200+..."
-              className="w-full bg-transparent text-xs outline-none"
+              className="w-full bg-transparent text-xs text-slate-900 placeholder:text-slate-400 outline-none"
             />
           </div>
           {onOpenExamples && <ExamplesButton onClick={onOpenExamples} triggerKey="hld" />}
         </div>
-        <p className="text-[10px] text-muted-foreground">Drag onto board or click to add.</p>
+        <p className="text-[10px] text-slate-500">Drag onto board or click to add.</p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {groups.map(gr => {
           const isOpen = !!query || open[gr.group];
           return (
             <div key={gr.group} className="mb-1">
-              <button onClick={() => setOpen(o => ({ ...o, [gr.group]: !isOpen }))} className="flex w-full items-center justify-between rounded px-1 py-1 text-[11px] font-semibold hover:bg-accent cursor-pointer">
-                {gr.group}<span className="text-[10px] font-normal text-muted-foreground">{isOpen ? "−" : gr.items.length}</span>
+              <button onClick={() => setOpen(o => ({ ...o, [gr.group]: !isOpen }))} className="flex w-full items-center justify-between rounded px-1 py-1 text-[11px] font-semibold text-slate-800 hover:bg-[#EEF3FC] cursor-pointer">
+                {gr.group}<span className="text-[10px] font-normal text-slate-400">{isOpen ? "−" : gr.items.length}</span>
               </button>
               {isOpen && (
                 <div className="mt-1 grid grid-cols-1 gap-1">
                   {gr.items.map(it => (
                     <div key={it.kind} draggable onClick={() => onAddItem(it)}
                       onDragStart={e => { e.dataTransfer.setData("application/sds", JSON.stringify(it)); e.dataTransfer.effectAllowed = "copy"; }}
-                      className="flex cursor-grab items-center gap-2 rounded-md border bg-card px-2 py-1 text-[11px] hover:border-[#3B6FD4] active:cursor-grabbing">
+                      className="flex cursor-grab items-center gap-2 rounded-md border border-slate-200 bg-white text-slate-800 px-2 py-1 text-[11px] hover:border-[#3B6FD4] hover:bg-[#EEF3FC]/50 active:cursor-grabbing">
                       <span className="inline-block w-4 text-center select-none grayscale opacity-75" style={{ filter: "grayscale(100%)" }}>{it.icon}</span><span className="truncate">{it.label}</span>
-                      {it.tag && <span className="ml-auto text-[9px] text-muted-foreground">{it.tag}</span>}
+                      {it.tag && <span className="ml-auto text-[9px] text-slate-400">{it.tag}</span>}
                     </div>
                   ))}
                 </div>
@@ -483,7 +483,7 @@ export function HldEditor({ nodes, edges, setNodes, setEdges, bottomSlot, sel, s
   return (
     <div className="flex h-full flex-col min-h-0">
       <div className="flex flex-1 min-h-0">
-        <aside className="flex min-h-0 w-[190px] lg:w-[230px] shrink-0 flex-col border-r bg-card">
+        <aside className="flex min-h-0 w-[190px] lg:w-[230px] shrink-0 flex-col border-r border-slate-200 bg-white">
           <HldPalette onAddItem={addAtCenter} onOpenExamples={onOpenExamples} />
         </aside>
         <div className="min-h-0 flex-1 relative">
@@ -495,7 +495,7 @@ export function HldEditor({ nodes, edges, setNodes, setEdges, bottomSlot, sel, s
             sel={currentSel}
             setSel={updateSel}
             onClearBoard={onClearBoard}
-            emptyHint={<div><div className="mb-1 text-base font-medium text-foreground">Your board is empty</div>Drag components from the left, or open <b>Examples</b> to start from a sample.</div>}
+            emptyHint={<div><div className="mb-1 text-base font-medium text-slate-900">Your board is empty</div>Drag components from the left, or open <b>Examples</b> to start from a sample.</div>}
           />
         </div>
       </div>
@@ -504,7 +504,7 @@ export function HldEditor({ nodes, edges, setNodes, setEdges, bottomSlot, sel, s
 
       {/* View JSON Dialog */}
       <Dialog open={showJsonDialog} onOpenChange={setShowJsonDialog}>
-        <DialogContent className="max-w-xl max-h-[80vh] flex flex-col p-4 bg-white text-slate-900 border border-slate-200 shadow-sm">
+        <DialogContent className="studio-theme max-w-xl max-h-[80vh] flex flex-col p-4 bg-white text-slate-900 border border-slate-200 shadow-sm">
           <DialogHeader className="flex flex-row items-center justify-between pb-2 border-b border-slate-200">
             <DialogTitle className="text-sm font-semibold flex items-center gap-1.5">
               <FileCode2 className="h-4 w-4 text-slate-500" />
@@ -521,7 +521,7 @@ export function HldEditor({ nodes, edges, setNodes, setEdges, bottomSlot, sel, s
             </Button>
           </DialogHeader>
           <div className="flex-1 min-h-0 overflow-auto mt-2">
-            <pre className="p-3 rounded-md bg-muted/40 border font-mono text-xs overflow-x-auto text-foreground">
+            <pre className="p-3 rounded-md bg-slate-50 border border-slate-200 font-mono text-xs overflow-x-auto text-slate-900">
               {jsonContent}
             </pre>
           </div>

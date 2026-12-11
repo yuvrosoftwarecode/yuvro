@@ -1521,7 +1521,7 @@ function PlanWorkspace(p: PlanWorkspaceProps) {
       )}
       {menuOpen && plan && <PlanMenu plan={plan} ctrl={p.ctrl} onClose={() => setMenuOpen(false)} onOpenDocument={() => p.onTab("document")} />}
       {!plan && p.ctrl.canUndo && (
-        <div role="status" className="absolute bottom-12 left-1/2 flex -translate-x-1/2 items-center gap-3.5 rounded-[10px] bg-slate-900 py-2.5 pl-4 pr-3 text-[13px] text-white shadow-xl">
+        <div role="status" className="absolute bottom-12 left-1/2 flex -translate-x-1/2 items-center gap-3.5 rounded-[10px] border border-slate-700 bg-slate-900 py-2.5 pl-4 pr-3 text-[13px] text-white shadow-xl">
           Plan deleted
           <button type="button" onClick={p.ctrl.undoDelete} className="font-semibold text-[#A9C1F2] hover:underline">Undo</button>
         </div>
@@ -2309,7 +2309,7 @@ export default function SystemDesignStudio({
   const resolvedLeftPanel = sidePanel !== undefined ? sidePanel : problemPanel;
 
   return (
-    <div className={cx("flex w-full min-w-0 flex-col overflow-hidden bg-slate-50 font-sans text-slate-900", className || "h-screen")}>
+    <div className={cx("studio-theme flex w-full min-w-0 flex-col overflow-hidden bg-slate-50 font-sans text-slate-900", className || "h-screen")}>
       <StudioHeader
         activeTab={tab}
         onTabChange={(t) => {

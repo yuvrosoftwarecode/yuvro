@@ -50,6 +50,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useAuth } from "@/lib/auth";
+import { useTheme } from "@/hooks/use-theme";
 import { GitHubRepoModal, type GitHubRepoMeta } from "@/components/common/GitHubRepoModal";
 import { BYOKModal } from "@/components/common/ai-buddy/BYOKModal";
 import { userKeysService, type UserAIKeyItem, BYOK_KEYS_UPDATED_EVENT } from "@/services/userKeysService";
@@ -215,33 +216,38 @@ function dbmlToMermaid(src: string): { code: string; error?: string } {
 }
 
 // ---------- Mermaid renderer ----------
-let mermaidReady: Promise<typeof import("mermaid").default> | null = null;
-function getMermaid() {
-  if (!mermaidReady) mermaidReady = import("mermaid").then(m => {
-    const dark = document.documentElement.classList.contains("dark");
-    m.default.initialize({ startOnLoad: false, theme: dark ? "dark" : "default", securityLevel: "strict" });
-    return m.default;
-  });
-  return mermaidReady;
+let mermaidLoader: Promise<typeof import("mermaid").default> | null = null;
+let mermaidLastTheme: string | null = null;
+async function getMermaid(dark: boolean) {
+  if (!mermaidLoader) mermaidLoader = import("mermaid").then((m) => m.default);
+  const mm = await mermaidLoader;
+  const targetTheme = dark ? "dark" : "default";
+  if (mermaidLastTheme !== targetTheme) {
+    mm.initialize({ startOnLoad: false, theme: targetTheme, securityLevel: "strict" });
+    mermaidLastTheme = targetTheme;
+  }
+  return mm;
 }
 let rid = 0;
 function MermaidView({ code }: { code: string }) {
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
   const [svg, setSvg] = useState("");
   const [err, setErr] = useState("");
   useEffect(() => {
     let alive = true;
     const t = setTimeout(async () => {
       try {
-        const mm = await getMermaid();
+        const mm = await getMermaid(isDark);
         await mm.parse(code);
         const { svg } = await mm.render(`mmd-${++rid}`, code);
         if (alive) { setSvg(svg); setErr(""); }
       } catch (e) { if (alive) setErr(e instanceof Error ? e.message.split("\n").slice(0, 3).join("\n") : String(e)); }
     }, 350);
     return () => { alive = false; clearTimeout(t); };
-  }, [code]);
+  }, [code, isDark]);
   return (
-    <div className="relative h-full overflow-auto p-6">
+    <div className="relative h-full overflow-auto p-6 bg-slate-50">
       {err && <pre className="mb-3 whitespace-pre-wrap rounded-md border border-destructive/40 bg-destructive/10 p-2 text-[11px] text-destructive">{err}</pre>}
       <div className="flex justify-center [&_svg]:max-w-full [&_svg]:h-auto" dangerouslySetInnerHTML={{ __html: svg }} />
     </div>
@@ -462,7 +468,7 @@ function ExamplesDialog({ tab, scenario, subject, onClose, onUseTab, onLoadAll }
   const code = tab === "sequence" ? d.seq : tab === "schema" ? d.schema : tab === "api" ? d.apis.map(a => `${a.method} ${a.path}${a.summary ? `  # ${a.summary}` : ""}${a.request ? `\nRequest:\n${a.request}` : ""}${a.response ? `\nResponse ${a.status ?? ""}:\n${a.response}` : ""}`).join("\n\n") : JSON.stringify({ components: d.nodes.map(x => x.label), connections: d.edges.map(x => `${d.nodes.find(y => y.id === x.from)?.label} → ${d.nodes.find(y => y.id === x.to)?.label}${x.label ? ` (${x.label})` : ""}`) }, null, 2);
   const label = { hld: "HLD · Architecture", sequence: "Sequence diagram", schema: "DB schema", api: "REST API" }[tab];
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-slate-900/20" onClick={onClose}>
+    <div className="studio-theme fixed inset-0 z-[60] flex flex-col bg-slate-900/20" onClick={onClose}>
       <div className="flex h-full w-full flex-col overflow-hidden bg-white border border-slate-200" onClick={ev => ev.stopPropagation()}>
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 bg-slate-50/70">
           <BookOpen className="h-4 w-4 text-slate-500" />
@@ -3089,7 +3095,7 @@ export function SystemDesignStudio({
                 </button>
               </div>
             </ContextMenuTrigger>
-            <ContextMenuContent className="w-48 border-slate-200 bg-white text-xs shadow-sm">
+            <ContextMenuContent className="studio-theme w-48 border-slate-200 bg-white text-xs shadow-sm">
               <ContextMenuItem onSelect={() => setActiveStudioFile(fPath)}>Select Tab</ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem onSelect={() => handleFormatStudioFile(fPath)}>
@@ -3683,7 +3689,7 @@ export function SystemDesignStudio({
           File ▾
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56 border-slate-200 bg-white shadow-sm">
+      <DropdownMenuContent align="start" className="studio-theme w-56 border-slate-200 bg-white shadow-sm">
         <DropdownMenuItem
           onClick={() => {
             setProjectModalTab("new");
@@ -3753,7 +3759,7 @@ export function SystemDesignStudio({
           Export ▾
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72 border-slate-200 bg-white shadow-sm">
+      <DropdownMenuContent align="end" className="studio-theme w-72 border-slate-200 bg-white shadow-sm">
         <DropdownMenuLabel className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
           Export Options
         </DropdownMenuLabel>
@@ -3795,7 +3801,7 @@ export function SystemDesignStudio({
   );
 
   return (
-    <div className={isLandingPage ? "h-full w-full overflow-hidden" : "h-screen w-full overflow-hidden"}>
+    <div className={isLandingPage ? "studio-theme h-full w-full overflow-hidden" : "studio-theme h-screen w-full overflow-hidden"}>
       <NewSystemDesignStudio
         className="h-full"
         renderMentorMarkdown={(md) => (
@@ -3901,7 +3907,7 @@ export function SystemDesignStudio({
         open={sessionViewer.open}
         onOpenChange={(open) => setSessionViewer((prev) => ({ ...prev, open }))}
       >
-        <DialogContent className="max-w-2xl max-h-[80vh] flex flex-col">
+        <DialogContent className="studio-theme max-w-2xl max-h-[80vh] flex flex-col bg-white text-slate-900 border-slate-200">
           <DialogHeader>
             <DialogTitle className="text-sm font-semibold">
               {sessionViewer.title || "AI Session Details"}
@@ -3963,7 +3969,7 @@ export function SystemDesignStudio({
 
       {/* Clear Architecture Board Dialog */}
       <AlertDialog open={showClearBoardDialog} onOpenChange={setShowClearBoardDialog}>
-        <AlertDialogContent>
+        <AlertDialogContent className="studio-theme bg-white text-slate-900 border-slate-200">
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-destructive" />
@@ -4004,7 +4010,7 @@ export function SystemDesignStudio({
 
       {/* Clear Workspace Dialog */}
       <AlertDialog open={showClearWorkspaceDialog} onOpenChange={setShowClearWorkspaceDialog}>
-        <AlertDialogContent>
+        <AlertDialogContent className="studio-theme bg-white text-slate-900 border-slate-200">
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-destructive" />
@@ -4099,7 +4105,7 @@ export function SystemDesignStudio({
 
       {/* Reset Progress Dialog */}
       <AlertDialog open={showResetProgressDialog} onOpenChange={setShowResetProgressDialog}>
-        <AlertDialogContent>
+        <AlertDialogContent className="studio-theme bg-white text-slate-900 border-slate-200">
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2 text-destructive">
               <RotateCcw className="h-5 w-5" />
@@ -4124,7 +4130,7 @@ export function SystemDesignStudio({
       {/* New Project / Existing Projects Modal for System Design Studio */}
       {isProjectModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 animate-in fade-in duration-150">
-          <div className="relative w-full max-w-xl bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden">
+          <div className="studio-theme relative w-full max-w-xl bg-white text-slate-900 border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden">
             {/* Modal Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/50">
               <div className="flex items-center gap-2.5">

@@ -37,6 +37,9 @@ export interface SystemDesignBottomPanelProps {
   defaultSubTab?: "plan" | "notes";
   showTabsInPlanOrder?: boolean;
   onViewSession?: (sessionId: string | null, title?: string) => void;
+  embedded?: boolean;
+  planViewMode?: "ui" | "markdown";
+  onPlanViewModeChange?: (mode: "ui" | "markdown") => void;
 }
 
 export function SystemDesignBottomPanel({
@@ -57,10 +60,15 @@ export function SystemDesignBottomPanel({
   defaultSubTab = "plan",
   showTabsInPlanOrder = true,
   onViewSession,
+  embedded = false,
+  planViewMode: controlledPlanViewMode,
+  onPlanViewModeChange,
 }: SystemDesignBottomPanelProps) {
   const [activeSubTab, setActiveSubTab] = useState<"notes" | "plan">(defaultSubTab);
   const [notesMode, setNotesMode] = useState<"write" | "preview">("write");
-  const [planViewMode, setPlanViewMode] = useState<"ui" | "markdown">("ui");
+  const [internalPlanViewMode, setInternalPlanViewMode] = useState<"ui" | "markdown">("ui");
+  const planViewMode = controlledPlanViewMode ?? internalPlanViewMode;
+  const setPlanViewMode = onPlanViewModeChange ?? setInternalPlanViewMode;
   const [panelHeight, setPanelHeight] = useState<number>(260);
 
   const startBottomResize = (e: React.MouseEvent) => {
@@ -157,14 +165,14 @@ export function SystemDesignBottomPanel({
         setActiveSubTab("notes");
         if (!isOpen) onToggle();
       }}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+      className={`inline-flex items-center gap-1.5 px-2.5 h-10 border-b-2 text-[12.5px] transition-colors cursor-pointer ${
         activeSubTab === "notes"
-          ? "bg-[#f7931e] text-white shadow-xs font-semibold"
-          : "text-muted-foreground hover:text-foreground hover:bg-[#f7931e]/10"
+          ? "border-[#3B6FD4] font-semibold text-slate-900"
+          : "border-transparent text-slate-500 hover:text-[#3B6FD4]"
       }`}
     >
       <FileText className="h-3 w-3" />
-      <span>User Solution (Approach, Assumptions, Trade-offs)</span>
+      <span>Your Solution — Approach, Assumptions, Trade-offs</span>
     </button>
   );
 
@@ -175,16 +183,16 @@ export function SystemDesignBottomPanel({
         setActiveSubTab("plan");
         if (!isOpen) onToggle();
       }}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+      className={`inline-flex items-center gap-1.5 px-2.5 h-10 border-b-2 text-[12.5px] transition-colors cursor-pointer ${
         activeSubTab === "plan"
-          ? "bg-[#f7931e] text-white shadow-xs font-semibold"
-          : "text-muted-foreground hover:text-foreground hover:bg-[#f7931e]/10"
+          ? "border-[#3B6FD4] font-semibold text-slate-900"
+          : "border-transparent text-slate-500 hover:text-[#3B6FD4]"
       }`}
     >
       <LayoutList className="h-3 w-3" />
       <span>AI Mentor Plan</span>
       {filteredTasks.length > 0 && (
-        <span className="rounded-full bg-white/20 text-white px-1.5 py-0.2 text-[9.5px]">
+        <span className="rounded-full bg-[#EEF3FC] border border-[#C8D8F8] text-[#3B6FD4] px-1.5 py-0.2 text-[9.5px] font-semibold">
           {filteredTasks.length}
         </span>
       )}
@@ -193,105 +201,108 @@ export function SystemDesignBottomPanel({
 
   return (
     <div
-      style={{ height: isOpen ? `${panelHeight}px` : "36px" }}
-      className="flex flex-col border-t-2 border-border shadow-md bg-card shrink-0 transition-none relative"
+      style={embedded ? undefined : { height: isOpen ? `${panelHeight}px` : "40px" }}
+      className={
+        embedded
+          ? "flex flex-1 min-h-0 flex-col bg-white overflow-hidden"
+          : "flex flex-col border-t border-slate-200 bg-white shrink-0 transition-none relative"
+      }
     >
       {/* Resizer Handle */}
-      {isOpen && (
+      {!embedded && isOpen && (
         <div
           role="separator"
           onMouseDown={startBottomResize}
-          className="absolute top-0 left-0 right-0 h-1.5 cursor-row-resize bg-transparent hover:bg-[#f7931e] transition-colors z-20 -translate-y-1/2"
+          className="absolute top-0 left-0 right-0 h-1.5 cursor-row-resize bg-transparent hover:bg-[#3B6FD4]/50 transition-colors z-20 -translate-y-1/2"
           title="Drag to resize bottom panel"
         />
       )}
 
-      {/* Top Header / Bar */}
-      <div className="flex items-center justify-between border-b px-3 h-9 select-none bg-muted/20 shrink-0">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onToggle}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground hover:text-primary transition-colors cursor-pointer"
-            aria-label="Toggle Bottom Panel"
-          >
-            {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
-          </button>
+      {/* Top Header / Bar (hidden when embedded in an outer bottom tab bar) */}
+      {!embedded && (
+        <div className="flex items-center justify-between border-b border-slate-200 px-3 h-10 select-none bg-white shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onToggle}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] transition-colors cursor-pointer"
+              aria-label="Toggle Bottom Panel"
+            >
+              {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
+            </button>
 
-          {/* Sub-tabs: User Solution / AI Mentor Plan */}
-          <div className="flex items-center gap-1.5 ml-1 border-l border-border/60 pl-2.5">
-            {showTabsInPlanOrder
-              ? [renderPlanTabBtn(), renderNotesTabBtn()]
-              : [renderNotesTabBtn(), renderPlanTabBtn()]}
+            {/* Sub-tabs: User Solution / AI Mentor Plan */}
+            <div className="flex items-center gap-1 ml-1">
+              {showTabsInPlanOrder
+                ? [renderPlanTabBtn(), renderNotesTabBtn()]
+                : [renderNotesTabBtn(), renderPlanTabBtn()]}
+            </div>
+          </div>
+
+          {/* Right side of header: quick stats & mode controls */}
+          <div className="flex items-center gap-2 text-xs">
+            {activeSubTab === "notes" && isOpen && (
+              <div className="flex items-center gap-1.5">
+                {!currentNote.trim() && (
+                  <button
+                    onClick={insertSolutionTemplate}
+                    className="text-[11px] text-[#4F6CC4] hover:underline inline-flex items-center gap-1 font-medium mr-1 cursor-pointer"
+                  >
+                    Insert Template
+                  </button>
+                )}
+                <div className="inline-flex rounded-md border border-slate-200 p-0.5 bg-white">
+                  <button
+                    onClick={() => setNotesMode("write")}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] cursor-pointer ${
+                      notesMode === "write" ? "bg-[#5E7DD5] text-white font-medium" : "text-slate-600 hover:text-[#4F6CC4]"
+                    }`}
+                  >
+                    <Pencil className="h-3 w-3" />
+                    Write
+                  </button>
+                  <button
+                    onClick={() => setNotesMode("preview")}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] cursor-pointer ${
+                      notesMode === "preview" ? "bg-[#5E7DD5] text-white font-medium" : "text-slate-600 hover:text-[#4F6CC4]"
+                    }`}
+                  >
+                    <Eye className="h-3 w-3" />
+                    Preview
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeSubTab === "plan" && isOpen && (
+              <div className="flex items-center gap-2">
+                {/* Mode switch: Markdown Source vs Tasks UI (swapped position) */}
+                <div className="inline-flex gap-0.5 rounded-[9px] bg-slate-100 p-[3px]">
+                  <button
+                    onClick={() => setPlanViewMode("markdown")}
+                    className={`inline-flex items-center gap-1 rounded-[7px] h-7 px-3 text-xs cursor-pointer transition-colors ${
+                      planViewMode === "markdown" ? "bg-white font-semibold text-[#3B6FD4] shadow-sm" : "text-slate-600 hover:text-[#3B6FD4]"
+                    }`}
+                    title="Markdown Source"
+                  >
+                    <Code2 className="h-3 w-3" />
+                    Markdown
+                  </button>
+                  <button
+                    onClick={() => setPlanViewMode("ui")}
+                    className={`inline-flex items-center gap-1 rounded-[7px] h-7 px-3 text-xs cursor-pointer transition-colors ${
+                      planViewMode === "ui" ? "bg-white font-semibold text-[#3B6FD4] shadow-sm" : "text-slate-600 hover:text-[#3B6FD4]"
+                    }`}
+                    title="Tasks Checklist UI"
+                  >
+                    <ListTodo className="h-3 w-3" />
+                    Tasks
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
-
-        {/* Right side of header: quick stats & mode controls */}
-        <div className="flex items-center gap-2 text-xs">
-          {activeSubTab === "notes" && isOpen && (
-            <div className="flex items-center gap-1.5">
-              {!currentNote.trim() && (
-                <button
-                  onClick={insertSolutionTemplate}
-                  className="text-[10.5px] text-[#f7931e] hover:underline inline-flex items-center gap-1 font-medium mr-1 cursor-pointer"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  Insert Template
-                </button>
-              )}
-              <div className="inline-flex rounded-md border p-0.5 bg-background">
-                <button
-                  onClick={() => setNotesMode("write")}
-                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
-                    notesMode === "write" ? "bg-[#f7931e] text-white font-medium" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Pencil className="h-3 w-3" />
-                  Write
-                </button>
-                <button
-                  onClick={() => setNotesMode("preview")}
-                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
-                    notesMode === "preview" ? "bg-[#f7931e] text-white font-medium" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Eye className="h-3 w-3" />
-                  Preview
-                </button>
-              </div>
-            </div>
-          )}
-
-          {activeSubTab === "plan" && isOpen && (
-            <div className="flex items-center gap-2">
-              
-
-              {/* Mode switch: Markdown Source vs Tasks UI (swapped position) */}
-              <div className="inline-flex rounded-md border p-0.5 bg-background">
-                <button
-                  onClick={() => setPlanViewMode("markdown")}
-                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
-                    planViewMode === "markdown" ? "bg-[#f7931e] text-white font-medium" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                  title="Markdown Source"
-                >
-                  <Code2 className="h-3 w-3" />
-                  Markdown
-                </button>
-                <button
-                  onClick={() => setPlanViewMode("ui")}
-                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
-                    planViewMode === "ui" ? "bg-[#f7931e] text-white font-medium" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                  title="Tasks Checklist UI"
-                >
-                  <ListTodo className="h-3 w-3" />
-                  Tasks
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      )}
 
       {/* Main Body (Full Width - Component Inspector Removed) */}
       {isOpen && (
@@ -348,8 +359,8 @@ export function SystemDesignBottomPanel({
                           onClick={() => onSelectPlanFile?.(fPath)}
                           className={`w-full text-left px-2 py-1.5 rounded flex items-center gap-1.5 text-xs transition-colors cursor-pointer ${
                             isSelected
-                              ? "bg-[#f7931e]/15 text-[#f7931e] font-semibold"
-                              : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                              ? "bg-[#EEF3FC] text-[#3B6FD4] font-semibold"
+                              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                           }`}
                           title={fPath}
                         >
@@ -390,9 +401,8 @@ export function SystemDesignBottomPanel({
                   {onRequestGeneratePlan && (
                     <button
                       onClick={onRequestGeneratePlan}
-                      className="px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 mt-1 bg-[#f7931e] text-white hover:bg-[#e5820f] transition-colors cursor-pointer"
+                      className="px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 mt-1 bg-[#5E7DD5] text-white hover:bg-[#4F6CC4] transition-colors cursor-pointer"
                     >
-                      <Sparkles className="h-3 w-3" />
                       Generate Plan
                     </button>
                   )}
@@ -474,10 +484,10 @@ export function SystemDesignBottomPanel({
                               disabled={isTaskRunning}
                               className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
                                 isTaskDone
-                                  ? "bg-muted text-muted-foreground hover:bg-muted/80"
+                                  ? "bg-slate-100 text-slate-600 hover:bg-slate-200"
                                   : isTaskRunning
-                                  ? "bg-amber-500/10 text-amber-500 border border-amber-500/30"
-                                  : "bg-[#f7931e] text-white hover:bg-[#e5820f] active:bg-[#d6750d] shadow-xs"
+                                  ? "bg-[#EEF3FC] text-[#3B6FD4] border border-[#C8D8F8]"
+                                  : "bg-[#5E7DD5] text-white hover:bg-[#4F6CC4] shadow-xs"
                               }`}
                             >
                               {isTaskRunning ? (
@@ -572,10 +582,10 @@ export function SystemDesignBottomPanel({
                                       disabled={isSubRunning}
                                       className={`px-2 py-0.5 rounded text-[10px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
                                         isSubDone
-                                          ? "bg-muted text-muted-foreground hover:bg-muted/80"
+                                          ? "bg-slate-100 text-slate-600 hover:bg-slate-200"
                                           : isSubRunning
-                                          ? "bg-amber-500/10 text-amber-500 border border-amber-500/30"
-                                          : "bg-[#f7931e]/15 text-[#f7931e] border border-[#f7931e]/30 hover:bg-[#f7931e] hover:text-white"
+                                          ? "bg-[#EEF3FC] text-[#3B6FD4] border border-[#C8D8F8]"
+                                          : "bg-[#EEF3FC] text-[#3B6FD4] border border-[#C8D8F8] hover:bg-[#5E7DD5] hover:text-white"
                                       }`}
                                     >
                                       {isSubRunning ? (

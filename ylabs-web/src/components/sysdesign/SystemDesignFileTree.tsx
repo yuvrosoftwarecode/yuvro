@@ -295,7 +295,7 @@ function TreeFolderNode({
               </div>
             </div>
           </ContextMenuTrigger>
-          <ContextMenuContent className="w-44">
+          <ContextMenuContent className="studio-theme w-44">
             <ContextMenuItem onSelect={handleNewFile}>
               <FilePlus className={`mr-2 h-3.5 w-3.5 ${iconAccent}`} />
               New File
@@ -528,7 +528,7 @@ function TreeFileNode({
           {modified && <span className={`h-1.5 w-1.5 rounded-full ${accent === "blue" ? "bg-[#3B6FD4]" : "bg-[#f7931e]"}`} />}
         </button>
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
+      <ContextMenuContent className="studio-theme w-48">
         <ContextMenuItem onSelect={() => onOpenFile(node.path)}>Open</ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => onFormatFile?.(node.path)}>

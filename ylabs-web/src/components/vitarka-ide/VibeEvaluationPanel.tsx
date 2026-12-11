@@ -68,20 +68,20 @@ export function VibeSubHeaderBanner({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-gradient-to-r from-[#f7931e]/10 via-background to-emerald-500/5 border-b border-border text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[#F4F8FF] border-b border-slate-200 text-xs">
       <div className="flex items-center gap-2.5 flex-wrap">
-        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#f7931e]" />
+        <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+          <ShieldCheck className="w-3.5 h-3.5 text-[#5E7DD5]" />
           <span>YLabs Fair Eval</span>
         </span>
 
         <span
           className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
             session.phase === "explain_back"
-              ? "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30"
+              ? "bg-[#EEF3FC] text-[#2E5BC0] border-[#C8D8F8]"
               : session.phase === "submitted"
-              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30"
-              : "bg-[#f7931e]/15 text-[#f7931e] border-[#f7931e]/30"
+              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+              : "bg-[#EEF3FC] text-[#3B6FD4] border-[#C8D8F8]"
           }`}
         >
           {session.phase === "explain_back" ? (
@@ -97,15 +97,15 @@ export function VibeSubHeaderBanner({
           )}
         </span>
 
-        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono">
-          <Coins className="w-3 h-3 text-[#f7931e]" />
+        <div className="flex items-center gap-1.5 text-[11px] text-slate-600 font-mono">
+          <Coins className="w-3 h-3 text-[#5E7DD5]" />
           <span>
             {session.tokens_used.toLocaleString()} / {session.token_budget.toLocaleString()} tok ({pct}%)
           </span>
-          <div className="w-16 h-1.5 rounded-full bg-muted overflow-hidden hidden sm:block">
+          <div className="w-16 h-1.5 rounded-full bg-slate-200 overflow-hidden hidden sm:block">
             <div
               className={`h-full transition-all ${
-                pct >= 90 ? "bg-rose-500" : pct >= 70 ? "bg-amber-500" : "bg-emerald-500"
+                pct >= 90 ? "bg-rose-500" : pct >= 70 ? "bg-[#3B6FD4]" : "bg-[#5E7DD5]"
               }`}
               style={{ width: `${pct}%` }}
             />
@@ -123,23 +123,23 @@ export function VibeSubHeaderBanner({
             <button
               type="button"
               onClick={onOpenPlanReview}
-              className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-border bg-background hover:bg-accent text-foreground inline-flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 bg-white hover:bg-[#EEF3FC] hover:text-[#3B6FD4] text-slate-700 inline-flex items-center gap-1 cursor-pointer"
             >
-              <FileCheck2 className="w-3 h-3 text-[#f7931e]" />
+              <FileCheck2 className="w-3 h-3 text-slate-500" />
               <span>Review Plan</span>
             </button>
             <button
               type="button"
               onClick={onOpenDecisionLog}
-              className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-border bg-background hover:bg-accent text-foreground inline-flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 bg-white hover:bg-[#EEF3FC] hover:text-[#3B6FD4] text-slate-700 inline-flex items-center gap-1 cursor-pointer"
             >
-              <BookOpen className="w-3 h-3 text-primary" />
+              <BookOpen className="w-3 h-3 text-slate-500" />
               <span>Log Decision</span>
             </button>
             <button
               type="button"
               onClick={onOpenExplainBack}
-              className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white inline-flex items-center gap-1 cursor-pointer shadow-2xs"
             >
               <ClipboardCheck className="w-3 h-3" />
               <span>Explain-Back & Submit</span>
@@ -151,7 +151,7 @@ export function VibeSubHeaderBanner({
           <button
             type="button"
             onClick={onOpenExplainBack}
-            className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+            className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white inline-flex items-center gap-1 cursor-pointer shadow-2xs"
           >
             <Lock className="w-3 h-3" />
             <span>Open Explain-Back Tasks</span>
@@ -229,10 +229,10 @@ export function VibeChallengeLauncherModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="w-full max-w-xl bg-background border border-border rounded-2xl shadow-2xl overflow-hidden">
+      <div className="studio-theme w-full max-w-xl bg-white text-slate-900 border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/20">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#f7931e]/15 text-[#f7931e] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-[#EEF3FC] text-[#3B6FD4] border border-[#C8D8F8] flex items-center justify-center">
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div>
@@ -256,7 +256,7 @@ export function VibeChallengeLauncherModal({
         <div className="p-6 space-y-4">
           <div className="rounded-xl border border-border/70 bg-muted/30 p-3.5 text-xs space-y-1.5 text-muted-foreground">
             <div className="font-semibold text-foreground flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#f7931e]" />
+              <Sparkles className="w-3.5 h-3.5 text-[#5E7DD5]" />
               <span>How Phase 1 Fair Scoring Works</span>
             </div>
             <ul className="list-disc pl-4 space-y-0.5 text-[11.5px]">
@@ -269,7 +269,7 @@ export function VibeChallengeLauncherModal({
 
           {loading ? (
             <div className="py-8 flex items-center justify-center text-xs text-muted-foreground gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#f7931e]" />
+              <Loader2 className="w-4 h-4 animate-spin text-[#5E7DD5]" />
               <span>Loading evaluation challenges...</span>
             </div>
           ) : (
@@ -288,7 +288,7 @@ export function VibeChallengeLauncherModal({
                         <h3 className="text-sm font-semibold text-foreground">{ch.title}</h3>
                         <p className="text-xs text-muted-foreground mt-0.5">{ch.description}</p>
                         {isCustom && hasActiveProject && (
-                          <p className="text-[11px] text-[#f7931e] font-medium mt-1">
+                          <p className="text-[11px] text-[#3B6FD4] font-medium mt-1">
                             Active project: {activeProjectName}
                           </p>
                         )}
@@ -317,7 +317,7 @@ export function VibeChallengeLauncherModal({
                             setStartingKey(null);
                           }
                         }}
-                        className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         {isStarting ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -386,7 +386,7 @@ export function VibePlanReviewModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl bg-background border border-border rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div className="studio-theme w-full max-w-2xl bg-white text-slate-900 border border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
         <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/20">
           <div>
             <h2 className="text-base font-semibold text-foreground">
@@ -417,7 +417,7 @@ export function VibePlanReviewModal({
               value={draftPlan}
               onChange={(e) => setDraftPlan(e.target.value)}
               rows={11}
-              className="w-full p-3 text-xs font-mono bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#f7931e]"
+              className="w-full p-3 text-xs font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#5E7DD5] focus:ring-2 focus:ring-[#5E7DD5]/15"
             />
           </div>
 
@@ -430,7 +430,7 @@ export function VibePlanReviewModal({
               onChange={(e) => setReason(e.target.value)}
               rows={3}
               placeholder="Explain what flaws or missing requirements you spotted (e.g., authorization checks, foreign keys, secure password hashing, proper HTTP 201/400/403/404 status codes, edge-case tests)..."
-              className="w-full p-3 text-xs bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#f7931e]"
+              className="w-full p-3 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#5E7DD5] focus:ring-2 focus:ring-[#5E7DD5]/15"
             />
           </div>
         </div>
@@ -457,7 +457,7 @@ export function VibePlanReviewModal({
               type="button"
               disabled={saving}
               onClick={() => submit("modified")}
-              className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white inline-flex items-center gap-1.5 cursor-pointer"
             >
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>Save Modified Plan</span>
@@ -565,7 +565,7 @@ export function VibeDecisionModal({
                 setSaving(false);
               }
             }}
-            className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white cursor-pointer disabled:opacity-50"
+            className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white cursor-pointer disabled:opacity-50"
           >
             Save Decision
           </button>
@@ -606,13 +606,13 @@ export function VibeExplainBackModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl bg-background border border-border rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="studio-theme w-full max-w-2xl bg-white text-slate-900 border border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/20">
           <div className="flex items-center gap-2">
             {isBuildPhase ? (
-              <ListChecks className="w-4 h-4 text-[#f7931e]" />
+              <ListChecks className="w-4 h-4 text-[#5E7DD5]" />
             ) : (
-              <Lock className="w-4 h-4 text-amber-500" />
+              <Lock className="w-4 h-4 text-[#3B6FD4]" />
             )}
             <div>
               <h2 className="text-base font-semibold text-foreground">
@@ -679,7 +679,7 @@ export function VibeExplainBackModal({
                 />
               </div>
 
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300 flex items-start gap-2">
+              <div className="rounded-xl border border-[#C8D8F8] bg-[#EEF3FC] p-3 text-xs text-[#2E5BC0] flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
                   Starting Explain-Back will immediately disable AI Mentor for this session and start an 8-minute timer.
@@ -689,8 +689,8 @@ export function VibeExplainBackModal({
           ) : (
             <>
               {explainBackBundle?.modification_task && (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 space-y-1.5 text-xs">
-                  <div className="font-semibold text-amber-700 dark:text-amber-300 flex items-center justify-between">
+                <div className="rounded-xl border border-[#C8D8F8] bg-[#EEF3FC] p-3.5 space-y-1.5 text-xs">
+                  <div className="font-semibold text-[#2E5BC0] flex items-center justify-between">
                     <span>{explainBackBundle.modification_task.title}</span>
                     <span className="font-mono text-[10.5px]">
                       Target: {explainBackBundle.modification_task.target_file}
@@ -717,7 +717,7 @@ export function VibeExplainBackModal({
                       setAnswersMap((prev) => ({ ...prev, [q.id]: e.target.value }))
                     }
                     placeholder="Explain in your own words based on your implementation..."
-                    className="w-full p-3 text-xs bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#f7931e]"
+                    className="w-full p-3 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#5E7DD5] focus:ring-2 focus:ring-[#5E7DD5]/15"
                   />
                 </div>
               ))}
@@ -746,7 +746,7 @@ export function VibeExplainBackModal({
                   setBusy(false);
                 }
               }}
-              className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white inline-flex items-center gap-1.5 cursor-pointer"
             >
               {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>Begin 8-Min Explain-Back</span>
@@ -810,7 +810,7 @@ export function VibeReportModal({
       ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30"
       : report.blind_ai_use_risk === "High"
       ? "bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/30"
-      : "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30";
+      : "bg-[#EEF3FC] text-[#3B6FD4] border-[#C8D8F8]";
 
   const effBadgeClass =
     report.cost_efficiency === "Efficient"
@@ -821,7 +821,7 @@ export function VibeReportModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="w-full max-w-3xl bg-background border border-border rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="studio-theme w-full max-w-3xl bg-white text-slate-900 border border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/20">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
@@ -903,13 +903,13 @@ export function VibeReportModal({
                   <div key={key} className="p-3.5 rounded-xl border border-border/80 bg-card/50 space-y-2">
                     <div className="flex items-center justify-between text-xs font-semibold">
                       <span className="text-foreground">{c.label}</span>
-                      <span className="font-mono text-[#f7931e]">
+                      <span className="font-mono text-[#3B6FD4]">
                         {c.score} / {c.max_score}
                       </span>
                     </div>
-                    <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
                       <div
-                        className="h-full bg-[#f7931e] rounded-full"
+                        className="h-full bg-[#5E7DD5] rounded-full"
                         style={{ width: `${Math.min(100, ratio)}%` }}
                       />
                     </div>
@@ -939,8 +939,8 @@ export function VibeReportModal({
               </ul>
             </div>
 
-            <div className="p-4 rounded-xl border border-amber-500/20 bg-amber-500/5 space-y-2">
-              <h4 className="text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+            <div className="p-4 rounded-xl border border-[#C8D8F8] bg-[#EEF3FC]/60 space-y-2">
+              <h4 className="text-xs font-semibold text-[#3B6FD4] flex items-center gap-1.5">
                 <ShieldAlert className="w-3.5 h-3.5" />
                 <span>Areas Requiring Improvement</span>
               </h4>
@@ -964,7 +964,7 @@ export function VibeReportModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f7931e] hover:bg-[#e5820f] text-white cursor-pointer"
+            className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white cursor-pointer"
           >
             Close Report
           </button>

@@ -200,7 +200,7 @@ export const BYOKModal: React.FC<BYOKModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg p-5 bg-white border border-slate-200 shadow-sm">
+      <DialogContent className="studio-theme max-w-lg p-5 bg-white text-slate-900 border border-slate-200 shadow-sm">
         <DialogHeader className="space-y-1 text-left">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-500">
