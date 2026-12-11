@@ -91,6 +91,10 @@ class TestMockInterviewSttConsumer(AsyncWebsocketConsumer):
         self.duplicate_chunks = 0
         self.segment_by_seq: dict[int, int] = {}
         self.seq_by_segment: dict[int, int] = {}
+        # Long-answer fix: provider item id -> browser segment id from the moment a segment's audio
+        # starts, so its live transcripts reach the browser while the learner is still speaking.
+        self.segment_by_item: dict[str, int] = {}
+        self.live_partials: dict[str, int] = {}
         self.manager = TranscriptManager()
         self.stt_client = make_transcriber(prompt=self.manager.build_prompt())
         if self.proto == 2 and hasattr(self.stt_client, "fast_failover"):
@@ -110,6 +114,11 @@ class TestMockInterviewSttConsumer(AsyncWebsocketConsumer):
             self.stt_client = None
             return
 
+        # TEST interview only (?voice_check=1): is each segment the learner's own voice? (see voice_check.py)
+        self.voice = None
+        if self.proto == 2 and (query.get("voice_check") or ["0"])[0] == "1":
+            from mockinterviews.test_stt.voice_check import VoiceCheck
+            self.voice = VoiceCheck(self.session_id, self.stt_client.sample_rate)
         self.reader = asyncio.create_task(self._read_events())
         await self._send_json({"type": "ready", "provider": self.stt_client.name, "model": self.stt_client.model,
                                "sample_rate": self.stt_client.sample_rate, "session_id": self.session_id,
@@ -163,6 +172,10 @@ class TestMockInterviewSttConsumer(AsyncWebsocketConsumer):
             kind = message.get("type")
             if kind == "commit" and self.proto == 2:
                 await self._commit_v2(client, message)
+            elif kind == "voice_enroll" and getattr(self, "voice", None):
+                seg = message.get("segment")
+                if isinstance(seg, (int, float)):
+                    self._log("info", "voice enrol segment=%s: %s", int(seg), self.voice.enrol(int(seg)))
             elif kind == "replay":
                 self._log("info", "client replayed %s unfinished segment(s), %s chunk(s) after reconnect",
                           message.get("segments"), message.get("chunks"))
@@ -180,7 +193,13 @@ class TestMockInterviewSttConsumer(AsyncWebsocketConsumer):
                     self._log("info", "commit skipped: only %sms of audio", audio_ms)
                     await self._send_json({"type": "commit_skipped", "pending": self.manager.pending})
             elif kind == "clear":
+                item = getattr(client, "open_item", None)
                 await client.clear()
+                if item:
+                    dropped = self.manager.drop_parked(item)
+                    self._log("info", "open segment %s cleared by the browser (item=%s): its transcript is ignored "
+                              "(%s live partial(s) sent, %s parked event(s) dropped)",
+                              self.segment_by_item.get(item), item, self.live_partials.pop(item, 0), dropped)
             elif kind == "context":
                 if self.manager.set_context(role=message.get("role"), question=message.get("question"),
                                             keywords=message.get("keywords"), turn_id=message.get("turn_id")):
@@ -209,6 +228,14 @@ class TestMockInterviewSttConsumer(AsyncWebsocketConsumer):
             return
         self.last_chunk = chunk
         await client.append_audio(data[8:])
+        if getattr(self, "voice", None):
+            self.voice.add(segment, data[8:])
+        item = getattr(client, "open_item", None)
+        if item and item not in self.segment_by_item:
+            self.segment_by_item[item] = segment
+            if len(self.segment_by_item) > 200:
+                self.segment_by_item.pop(next(iter(self.segment_by_item)))
+            self._log("info", "segment %s opened (item=%s, first chunk %s)", segment, item, chunk)
         if self.last_chunk - self.acked_chunk >= 3:
             await self._ack()
 
@@ -229,6 +256,8 @@ class TestMockInterviewSttConsumer(AsyncWebsocketConsumer):
         audio_ms = client.uncommitted_bytes * 1000 // (2 * client.sample_rate)
         committed, item_id = await client.commit()
         if not committed:
+            if getattr(self, "voice", None):
+                self.voice.drop(segment)
             self._log("info", "commit skipped for segment %s: only %sms of audio", segment, audio_ms)
             await self._send_json({"type": "commit_skipped", "segment": segment, "pending": self.manager.pending})
             return
@@ -238,9 +267,25 @@ class TestMockInterviewSttConsumer(AsyncWebsocketConsumer):
         self._log("info", "commit segment=%s seq=%s audio=%sms last_chunk=%s item=%s",
                   segment, seq, audio_ms, self.last_chunk, item_id or "(pending)")
         await self._send_json({"type": "committed", "seq": seq, "segment": segment, "pending": self.manager.pending})
+        if getattr(self, "voice", None):
+            asyncio.create_task(self._voice_result(segment))
         if item_id:
+            parked = self.manager.parked_count(item_id)
             _, released = self.manager.on_committed(item_id)
+            self._log("info", "segment %s: %s live partial(s) sent while open, %s parked event(s) released on commit",
+                      segment, self.live_partials.get(item_id, 0), parked)
             await self._send_all(released)
+
+    async def _voice_result(self, segment: int):
+        """TEST: the voice check for a committed segment, sent as soon as it is ready (beside the transcript)."""
+        try:
+            out = await self.voice.check(segment)
+            if out:
+                self._log("info", "voice segment=%s verdict=%s score=%s (%ss audio, %sms)", segment, out.get("verdict"),
+                          out.get("score"), out.get("seconds"), out.get("ms"))
+                await self._send_json(out)
+        except Exception as exc:  # noqa: BLE001 - the voice check never breaks transcription
+            self._log("warning", "voice check failed for segment %s: %s", segment, exc)
 
     async def _read_events(self):
         async for event in self.stt_client.events():
@@ -253,6 +298,8 @@ class TestMockInterviewSttConsumer(AsyncWebsocketConsumer):
                 out = self.manager.on_delta(item_id, event.get("text", ""))
             elif kind == "partial":
                 out = self.manager.on_partial(item_id, event.get("text", ""))
+                if not out:
+                    out = self._live_partial(item_id, event.get("text", ""))
             elif kind == "completed":
                 self._log("info", "completed item_id=%s chars=%s", item_id, len(event.get("text") or ""))
                 out = self.manager.on_completed(item_id, event.get("text", ""))
@@ -280,13 +327,31 @@ class TestMockInterviewSttConsumer(AsyncWebsocketConsumer):
                 return
             await self._send_all(out)
 
+    def _live_partial(self, item_id: str, text: str) -> list[dict]:
+        """Protocol 2: a partial for the segment still being spoken (not committed yet) goes to the browser
+        now, keyed by the browser's segment id. The manager also keeps it parked; on commit the same text is
+        released again, which the browser treats as no change (same segment key, same text)."""
+        text = (text or "").strip()
+        if getattr(self, "proto", 1) != 2 or not text or self.manager.is_committed(item_id):
+            return []
+        segment = self.segment_by_item.get(item_id)
+        if segment is None:
+            return []
+        self.live_partials[item_id] = self.live_partials.get(item_id, 0) + 1
+        if len(self.live_partials) > 200:
+            self.live_partials.pop(next(iter(self.live_partials)))
+        logger.debug("live partial segment=%s item=%s chars=%s", segment, item_id, len(text))
+        return [{"type": "partial", "segment": segment, "item_id": item_id, "text": text, "live": True,
+                 "pending": self.manager.pending}]
+
     async def _send_all(self, messages: list[dict]):
         for message in messages:
             if getattr(self, "proto", 1) == 2 and "seq" in message and "segment" not in message:
                 message = {**message, "segment": self.segment_by_seq.get(message["seq"])}
             if message.get("type") == "final":
-                self._log("info", "final seq=%s item_id=%s chars=%s failed=%s pending=%s", message["seq"],
-                          message["item_id"], len(message["text"]), message["failed"], message["pending"])
+                self._log("info", "final seq=%s segment=%s item_id=%s chars=%s failed=%s pending=%s live_partials=%s",
+                          message["seq"], message.get("segment"), message["item_id"], len(message["text"]),
+                          message["failed"], message["pending"], self.live_partials.pop(message["item_id"], 0))
             await self._send_json(message)
 
     async def _send_json(self, payload: dict):

@@ -198,6 +198,7 @@ class SarvamRealtimeTranscriber:
                     self._ignored.discard(item)
                 return
             if event == "transcript.partial":
+                logger.debug("Sarvam partial item=%s chars=%s", item, len(msg.get("text") or ""))
                 self._queue.put_nowait({"kind": "partial", "item_id": item, "text": msg.get("text", "")})
             else:
                 self._waiting.discard(item)
@@ -218,6 +219,11 @@ class SarvamRealtimeTranscriber:
         if self._ws is not None:
             # Applied at the next utterance boundary; keyterms only apply to new sessions.
             await self._ws.send(json.dumps({"event": "config.update", "prompt": prompt}))
+
+    @property
+    def open_item(self) -> str | None:
+        """Item id of the segment being spoken (speech_start sent, speech_end not yet)."""
+        return self._open_item
 
     async def append_audio(self, pcm16: bytes) -> None:
         if self._open_item is None:

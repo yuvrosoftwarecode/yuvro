@@ -21,9 +21,13 @@ from typing import Any
 from pydantic import ValidationError
 
 from mockinterviews.ai_interview.config import settings
+from mockinterviews.ai_interview.intro_analysis import analyse_intro, contextual_intro_fallback, instant_intro_ask, project_name
+from mockinterviews.ai_interview import project_discussion as projects_budget
+from mockinterviews.ai_interview import assessment_plan as plan_engine
 from mockinterviews.ai_interview.json_parser import parse_json_response
 from mockinterviews.ai_interview.llm_client import get_llm_client
 from mockinterviews.ai_interview.prompts import (
+    ASSESSMENT_PLAN_PROMPT_SECTION,
     MASTER_INTERVIEWER_SYSTEM_PROMPT,
     MASTER_INTERVIEWER_TURN_PROMPT,
 )
@@ -45,6 +49,8 @@ SELF_INTRO_TOPIC = "Self introduction"
 # Keys used inside session["state_data"] for Alex.
 MASTER_STATE_KEY = "master_state"
 MASTER_LAST_TURN_KEY = "master_last_turn"
+ASSESSMENT_STATUS_KEY = "assessment_status"  # active | init_failed | degraded (absent when the feature is off)
+ASSESSMENT_PLAN_KEY = "assessment_plan"   # full plan with slot history (Alex only sees a compact view)
 CODING_EVENT_LOG_KEY = "coding_event_log"  # {question_id: [{speaker, text, event}]}
 
 MAX_OUTPUT_TOKENS_MASTER = 600       # Alex's JSON is ~200-400 tokens; a lower cap keeps turns fast
@@ -726,6 +732,35 @@ def _sanitize_turn_output(raw: Any, state: InterviewState) -> dict[str, Any]:
         "answer_rating": _enum_value(AnswerRating, raw.get("answer_rating"), AnswerRating.NA),
         "evaluation_note": str(raw.get("evaluation_note") or ""),
         "state_updates": raw.get("state_updates") if isinstance(raw.get("state_updates"), dict) else {},
+        **_project_fields(raw),
+        **_assessment_fields(raw),
+    }
+
+
+def _assessment_fields(raw: dict) -> dict[str, Any]:
+    """The output "assessment" object -> flat fields (role "none"/unknown -> not an assessment question)."""
+    block = raw.get("assessment") if isinstance(raw.get("assessment"), dict) else {}
+    role = str(block.get("role") or "").strip().lower()
+    try:
+        hint = max(0, min(4, int(block.get("hint_level") or 0)))
+    except (TypeError, ValueError):
+        hint = 0
+    return {
+        "assessment_role": role if role in ("primary", "probe", "followup", "follow_up") else "",
+        "assessment_skill": str(block.get("skill") or "").strip()[:100],
+        "assessment_topic": str(block.get("topic") or "").strip()[:80],
+        "assessment_concept": str(block.get("concept") or "").strip()[:80],
+        "hint_level": hint,
+    }
+
+
+def _project_fields(raw: dict) -> dict[str, Any]:
+    """The output "project" object -> flat fields ("none"/unknown dimension -> not a project question)."""
+    project = raw.get("project") if isinstance(raw.get("project"), dict) else {}
+    return {
+        "project_name": str(project.get("name") or "").strip()[:80],
+        "project_dimension": projects_budget.dimension(project.get("dimension")),
+        "project_evidence_sufficient": project.get("evidence_sufficient") is True,
     }
 
 
@@ -742,9 +777,10 @@ class SayWatcher:
     (repeats are retried). Otherwise nothing is released and the turn works exactly as before.
     """
 
-    def __init__(self, publish, existing_questions: list[dict]):
+    def __init__(self, publish, existing_questions: list[dict], guard=None):
         self._publish = publish
         self._existing = existing_questions
+        self._guard = guard  # (text before "say") -> True if the line may be spoken now
         self._checked = False
         self.released: str | None = None
 
@@ -762,6 +798,8 @@ class SayWatcher:
         intent_match = _INTENT_RE.search(text_so_far[: match.start()])
         if not intent_match or intent_match.group(1) == CandidateIntent.END_ASSESSMENT.value:
             return
+        if self._guard is not None and not self._guard(text_so_far[: match.start()]):
+            return  # e.g. an out-of-budget project question: not spoken, the turn is retried
         try:
             say = str(json.loads('"' + match.group(1) + '"')).strip()
         except ValueError:
@@ -791,6 +829,13 @@ def _question_from_released_say(say: str, question_id: int, last_question: dict)
     }
 
 
+def _state_for_prompt(state: InterviewState) -> dict:
+    data = state.model_dump(mode="json")
+    if not data.get("assessment"):
+        data.pop("assessment", None)   # feature off / no plan: INTERVIEW_STATE as before
+    return data
+
+
 async def execute_interviewer_turn(
     session_state: InterviewState,
     events: TurnEvents,
@@ -816,20 +861,22 @@ async def execute_interviewer_turn(
 
     turn_prompt = MASTER_INTERVIEWER_TURN_PROMPT.format(
         candidate_profile=candidate_profile or "Not provided.",
-        interview_state_json=json.dumps(session_state.model_dump(mode="json"), indent=2),
+        interview_state_json=json.dumps(_state_for_prompt(session_state), indent=2),
         events_json=json.dumps(events.model_dump(mode="json", exclude_none=True), indent=2),
         evaluator_context=evaluator_context or "None.",
         previous_questions=_format_previous_questions(previous_questions or []),
         recent_dialogue=recent_dialogue_text,
     )
 
+    # The assessment-plan rules are added only while a plan is active (feature off: prompt unchanged).
+    system_prompt = MASTER_INTERVIEWER_SYSTEM_PROMPT + (ASSESSMENT_PLAN_PROMPT_SECTION if session_state.assessment else "")
     client = get_llm_client()
     started = time.monotonic()
     if say_watcher is not None and hasattr(client, "generate_stream"):
         # TEST mock interview: identical request, read as it streams (see SayWatcher).
         response = await client.generate_stream(
             prompt=turn_prompt,
-            system_prompt=MASTER_INTERVIEWER_SYSTEM_PROMPT,
+            system_prompt=system_prompt,
             temperature=0.3,
             max_tokens=MAX_OUTPUT_TOKENS_MASTER,
             on_text=say_watcher.feed,
@@ -837,7 +884,7 @@ async def execute_interviewer_turn(
     else:
         response = await client.generate(
             prompt=turn_prompt,
-            system_prompt=MASTER_INTERVIEWER_SYSTEM_PROMPT,
+            system_prompt=system_prompt,
             temperature=0.3,
             max_tokens=MAX_OUTPUT_TOKENS_MASTER,
         )
@@ -1030,7 +1077,9 @@ def _build_dialogue_turns(
     return turns
 
 
-def _build_evaluator_context(last_answer: dict) -> str:
+def _build_evaluator_context(last_answer: dict, include_followup: bool = True) -> str:
+    """include_followup=False: the answered question was about a project whose question budget is used up,
+    so the scorer's "suggested follow-up" is left out (it must not create more project questions)."""
     if not last_answer:
         return "None."
     parts = []
@@ -1042,6 +1091,8 @@ def _build_evaluator_context(last_answer: dict) -> str:
         ("Missed points", "missed_points"),
         ("Suggested follow-up", "follow_up_suggestion"),
     ):
+        if key == "follow_up_suggestion" and not include_followup:
+            continue
         value = last_answer.get(key)
         if isinstance(value, list):
             value = ", ".join(str(v) for v in value if v)
@@ -1061,25 +1112,25 @@ def _difficulty_label(level: int) -> str:
 def _instant_intro_followup(session: dict[str, Any], state: InterviewState, intro_answer: str) -> dict:
     """First turn after the self-introduction, built without an LLM call so there is no gap.
 
-    Role first: asks the experience split if the intro gave no years, otherwise whether they have
-    built anything with the role's skill. Unrelated jobs and projects are never asked about.
+    Only used when the introduction has NO role-skill or project details (get_next_question sends
+    informative introductions to Alex's normal turn). Asks only what is missing: the experience split
+    if no years were given; if years were given (in an unnamed field), how much of that involved the
+    role's skill. Those years are recorded as overall experience only; the starting difficulty uses the
+    role's skill years, which stay unknown until the candidate says them.
     """
     name = _spoken_name(session)
     skill = _skill_label(state.role)
     thanks = f"Nice to meet you, {name}, and thanks for the introduction." if name \
         else "Thanks for the introduction, that's helpful."
     stated_years = _years_from_text(intro_answer)
-    if stated_years is None:
-        ask = (f"So I can pitch the questions at the right level, how long have you been working, and how much "
-               f"of that with {skill}? Or are you currently studying?")
-    else:
+    if stated_years is not None:
         state.experience_years = stated_years
         state.experience, _ = starting_prior(stated_years)
         if stated_years == 0:
             state.skill_experience_years = 0.0
             state.background_type = "none"
             _reseed_topic_levels(state)
-        ask = f"Have you built anything with {skill} yet, at work, in a course or on your own?"
+    ask = instant_intro_ask(skill, stated_years)
     state.intro_questions_asked = 1
     if name:
         state.candidate_name = name
@@ -1110,7 +1161,150 @@ def _turn_to_question(turn: InterviewerTurnOutput, question_id: int) -> dict | N
         "reasoning": turn.evaluation_note or None,
         "next_action": turn.next_action.value,
         "difficulty_level": turn.difficulty_level,
+        "project_name": turn.project_name,
+        "project_dimension": turn.project_dimension,
+        "assessment_role": turn.assessment_role,
+        "assessment_skill": turn.assessment_skill,
+        "assessment_concept": turn.assessment_concept,
+        "hint_level": turn.hint_level,
     }
+
+
+_PROJECT_STREAM_RE = re.compile(r'"project"\s*:\s*\{(.*?)\}', re.S)
+_PROJECT_NAME_STREAM_RE = re.compile(r'"name"\s*:\s*"((?:[^"\\]|\\.)*)"')
+_PROJECT_DIM_STREAM_RE = re.compile(r'"dimension"\s*:\s*"([^"]*)"')
+
+
+def _project_guard(state: InterviewState):
+    """For the early voice: may Alex's line be spoken before the whole reply is read? Not when it is a
+    project question that is out of budget (it is retried instead). If the project label was not written
+    before "say" while a project's budget is used up, wait for the full reply (normal, non-early path)."""
+    def guard(before_say: str) -> bool:
+        block = _PROJECT_STREAM_RE.search(before_say)
+        if not block:
+            pd = state.project_discussion or {}
+            return not any(p.get("budget_exhausted") for p in (pd.get("projects") or {}).values())
+        name = _PROJECT_NAME_STREAM_RE.search(block.group(1))
+        dim = _PROJECT_DIM_STREAM_RE.search(block.group(1))
+        allowed, _ = projects_budget.check(state.project_discussion, name.group(1) if name else "",
+                                           dim.group(1) if dim else "")
+        return allowed
+    return guard
+
+
+_ASSESS_STREAM_RE = re.compile(r'"assessment"\s*:\s*\{(.*?)\}', re.S)
+
+
+def _stream_field(block: str, key: str) -> str:
+    match = re.search(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)*)"', block)
+    return match.group(1) if match else ""
+
+
+def _early_voice_guard(state: InterviewState, plan: dict | None):
+    """Project budget + assessment plan: an out-of-plan line is never spoken early (it is retried)."""
+    project_ok = _project_guard(state)
+
+    def guard(before_say: str) -> bool:
+        if not project_ok(before_say):
+            return False
+        if plan is None:
+            return True
+        block = _ASSESS_STREAM_RE.search(before_say)
+        if not block:
+            # Unlabelled so far: only speak early when nothing in the plan could be violated.
+            view = state.assessment or {}
+            cur = view.get("current_slot") or {}
+            return view.get("recommended_action") == "wrap_up" or not cur or bool(cur.get("can_follow_up"))
+        try:
+            allowed, reason, _hard = plan_engine.check(plan, _stream_field(block.group(1), "role"),
+                                                       _stream_field(block.group(1), "skill"),
+                                                       _stream_field(block.group(1), "concept"))
+        except Exception:  # noqa: BLE001 - never block the voice because of the plan
+            return True
+        return allowed or reason.startswith("wrap:")   # wrap-up questions are kept anyway (not retried)
+    return guard
+
+
+def _load_assessment_plan(session: dict[str, Any]) -> dict | None:
+    """The plan for a full-AI interview (built on first use), or None when the feature is off / not possible."""
+    if not settings.COVERAGE_ENGINE_ENABLED or session.get("interview_type") not in (None, "full_ai"):
+        return None
+    if session.get(ASSESSMENT_STATUS_KEY) == "init_failed":
+        return None   # failed once for this interview: previous behaviour, not retried every turn
+    try:
+        plan = session.get(ASSESSMENT_PLAN_KEY)
+        if isinstance(plan, dict) and plan.get("version") == plan_engine.VERSION:
+            return plan
+        primary = session.get("primary_skills")
+        secondary = session.get("secondary_skills") or []
+        if not primary:  # interviews started before this change: their merged skill list, all primary
+            primary = [s.get("skill") for s in (session.get("analysis") or {}).get("skills", [])
+                       if isinstance(s, dict) and s.get("skill")]
+        if not primary:
+            session[ASSESSMENT_STATUS_KEY] = "init_failed"
+            logger.warning("[assessment] init_failed reason='no skills configured'; previous behaviour")
+            return None
+        plan = plan_engine.build_plan(primary, secondary, session.get("duration_minutes") or 30,
+                                      session.get("interview_started_at") or "")
+        session[ASSESSMENT_PLAN_KEY] = plan
+        session[ASSESSMENT_STATUS_KEY] = "active"
+        return plan
+    except Exception:  # noqa: BLE001 - the plan must never break the interview
+        session[ASSESSMENT_STATUS_KEY] = "init_failed"
+        logger.exception("[assessment] init_failed; previous behaviour for this interview")
+        return None
+
+
+def _assessment_degraded(session: dict[str, Any], plan: dict | None, where: str) -> None:
+    """A plan step failed mid-interview: the interview continues; the plan is marked as not fully reliable."""
+    session[ASSESSMENT_STATUS_KEY] = "degraded"
+    if isinstance(plan, dict):
+        diag = plan.setdefault("diagnostics", {})
+        diag["fallback"] = int(diag.get("fallback", 0)) + 1
+    logger.exception("[assessment] fallback where=%s; the interview continues", where)
+
+
+def _record_assessment(plan: dict, turn: InterviewerTurnOutput, question: dict) -> None:
+    """Record the DELIVERED question in the plan. Coding and project questions are outside the slots."""
+    if question.get("question_type") == "coding" or turn.project_dimension:
+        return
+    if turn.assessment_role and (turn.say or "").strip() and turn.intent not in (
+            CandidateIntent.CLARIFY_REQUEST, CandidateIntent.PAUSE):
+        plan_engine.record_question(plan, question.get("id"), turn.assessment_role, turn.assessment_skill,
+                                    turn.assessment_topic, turn.assessment_concept, turn.hint_level,
+                                    outside_plan=bool(question.get("assessment_outside_plan")))
+    elif turn.next_action == NextAction.NEXT_QUESTION and (turn.topic or "").strip().lower() not in INTRO_TOPICS:
+        if question.get("question_type") in ("technical", "system_design") and (turn.say or "").strip():
+            # A technical question without a label: not counted and no coverage change (never guessed).
+            plan_engine.note_missing_label(plan, question.get("question_type"), turn.topic)
+        plan_engine.close_current(plan, "moved_on")
+
+
+def _counts_as_project_question(turn: InterviewerTurnOutput, question: dict, questions: list[dict]) -> bool:
+    """Only substantive project questions count: not acknowledgements, waits, repeats or rephrasings."""
+    if not turn.project_dimension or not (turn.say or "").strip():
+        return False
+    if turn.next_action not in (NextAction.ASK_FOLLOWUP, NextAction.NEXT_QUESTION):
+        return False
+    if turn.intent in (CandidateIntent.CLARIFY_REQUEST, CandidateIntent.PAUSE):
+        return False  # they asked to repeat / rephrase, or to wait
+    return not _is_duplicate_question(question, questions)
+
+
+def _update_project_discussion(state: InterviewState, turn: InterviewerTurnOutput, question: dict,
+                               questions: list[dict]) -> None:
+    """Record the DELIVERED question in the project budget (called only for the question returned)."""
+    pd = state.project_discussion or {}
+    if _counts_as_project_question(turn, question, questions):
+        state.project_discussion = projects_budget.record(
+            pd, turn.project_name, turn.project_dimension, turn.project_evidence_sufficient)
+        return
+    current = pd.get("current") or ""
+    leaving = (turn.next_action == NextAction.NEXT_QUESTION and not turn.project_dimension
+               and (turn.topic or "").strip().lower() not in INTRO_TOPICS and (turn.say or "").strip())
+    if current and (turn.project_evidence_sufficient or leaving):
+        # Alex moved on from the project: it is not restarted later.
+        state.project_discussion = projects_budget.mark_sufficient(pd, current)
 
 
 async def get_next_question(
@@ -1160,17 +1354,43 @@ async def get_next_question(
     next_id = len(questions) + 1
     asked = [q.get("question", "") for q in questions if q.get("question")]
 
+    intro: dict | None = None
     if is_first_turn and len(questions) == 1 and questions[0].get("topic") == SELF_INTRO_TOPIC and answer_text:
-        question = _instant_intro_followup(session, state, answer_text)
-        question["id"] = next_id
-        session[MASTER_STATE_KEY] = state.model_dump(mode="json")
-        logger.info("Alex turn %d: instant intro follow-up (no LLM call)", next_id)
-        return question
+        intro = analyse_intro(answer_text, _skill_label(state.role), state.stack)
+        if not intro["informative"]:
+            question = _instant_intro_followup(session, state, answer_text)
+            question["id"] = next_id
+            session[MASTER_STATE_KEY] = state.model_dump(mode="json")
+            logger.info("Alex turn %d: instant intro follow-up (no LLM call)", next_id)
+            return question
+        # The introduction already describes the role's skill and/or a project: Alex's normal turn
+        # writes a follow-up about what they said instead of the fixed template.
+        if intro["skill"] and intro["project"] and state.has_role_projects is None:
+            state.has_role_projects = True
+        logger.info("Alex turn %d: introduction has %s details; contextual follow-up from Alex", next_id,
+                    " and ".join(k for k in ("skill", "project") if intro[k]))
 
+    plan = _load_assessment_plan(session)
+    slot_allows_followup = True
+    if plan is not None:
+        try:
+            if last_question.get("assessment_role"):
+                plan_engine.apply_answer_score(plan, last_question.get("id"), last_answer.get("score"))
+            state.assessment = plan_engine.view(plan)
+            cur = state.assessment.get("current_slot")
+            slot_allows_followup = bool(cur and (cur.get("can_probe") or cur.get("can_follow_up")))
+        except Exception:  # noqa: BLE001
+            _assessment_degraded(session, plan, "update")
+            plan, state.assessment = None, {}
     common_kwargs = {
         "dialogue_history": _build_dialogue_turns(questions, answers, session.get(CODING_EVENT_LOG_KEY)),
         "candidate_profile": _build_candidate_profile(session),
-        "evaluator_context": _build_evaluator_context(last_answer),
+        "evaluator_context": _build_evaluator_context(
+            last_answer,
+            include_followup=not (last_question.get("project_dimension") and projects_budget.exhausted(
+                state.project_discussion, last_question.get("project_name") or ""))
+            and (plan is None or bool(last_question.get("project_dimension")) or slot_allows_followup),
+        ),
     }
 
     question: dict | None = None
@@ -1178,7 +1398,7 @@ async def get_next_question(
     new_state = state
     turn_started = time.monotonic()
     # TEST mock interview only (on_say is None everywhere else): early hand-off of Alex's spoken line.
-    say_watcher = SayWatcher(on_say, questions) if on_say is not None else None
+    say_watcher = SayWatcher(on_say, questions, guard=_early_voice_guard(state, plan)) if on_say is not None else None
     for attempt in range(1, settings.MAX_QUESTION_GENERATION_ATTEMPTS + 1):
         if say_watcher is not None:
             say_watcher.new_attempt()
@@ -1217,14 +1437,78 @@ async def get_next_question(
         if candidate is None:
             logger.warning("Alex turn attempt %d returned nothing to say; retrying", attempt)
             continue
+        if turn.project_dimension and not (say_watcher is not None and say_watcher.released):
+            allowed, reason = projects_budget.check(state.project_discussion, turn.project_name, turn.project_dimension)
+            if not allowed:
+                # Rare: the budget is in INTERVIEW_STATE, so Alex normally plans within it. Not spoken yet.
+                logger.warning("Alex turn attempt %d: project question out of budget (%s); retrying", attempt, reason)
+                note = projects_budget.guard_note(reason)
+                if note not in common_kwargs["evaluator_context"]:
+                    common_kwargs["evaluator_context"] = f"{common_kwargs['evaluator_context']}\n{note}"
+                continue
+        if plan is not None and turn.assessment_role and not turn.project_dimension \
+                and candidate.get("question_type") != "coding":
+            try:
+                allowed, reason, hard = plan_engine.check(plan, turn.assessment_role, turn.assessment_skill,
+                                                          turn.assessment_concept, topic=turn.assessment_topic)
+            except Exception:  # noqa: BLE001
+                allowed, reason, hard = True, "", False
+            spoken = say_watcher is not None and say_watcher.released
+            last_attempt = attempt >= settings.MAX_QUESTION_GENERATION_ATTEMPTS
+            if not allowed and spoken:
+                # Already heard by the candidate: keep it, but it never counts toward slots or coverage.
+                plan_engine.note_spoken_before_check(plan, reason)
+                candidate["assessment_outside_plan"] = True
+            elif not allowed and reason.startswith("wrap:"):
+                # Wrap-up phase: no retry (it would double the reply time every turn); kept, never counted.
+                logger.info("[assessment] wrap_up_question_kept reason=%r", reason)
+                candidate["assessment_outside_plan"] = True
+            elif not allowed and not last_attempt:
+                logger.warning("Alex turn attempt %d: outside the assessment plan (%s); retrying", attempt, reason)
+                note = plan_engine.guard_note(reason)
+                if note not in common_kwargs["evaluator_context"]:
+                    common_kwargs["evaluator_context"] = f"{common_kwargs['evaluator_context']}\n{note}"
+                continue
+            elif not allowed and hard:
+                # Last attempt: keep Alex's natural question (never a generic backup), outside the plan.
+                logger.warning("Alex turn attempt %d: still outside the plan (%s); accepted, not counted",
+                               attempt, reason)
+                candidate["assessment_outside_plan"] = True
         # A requested repeat, end confirmation or follow-up may legitimately echo earlier wording.
         allow_echo = turn.next_action in (NextAction.CONFIRM_END, NextAction.ASK_FOLLOWUP) \
             or turn.intent == CandidateIntent.CLARIFY_REQUEST
+        if plan is not None and allow_echo and turn.intent != CandidateIntent.CLARIFY_REQUEST \
+                and turn.next_action != NextAction.CONFIRM_END and _is_duplicate_question(candidate, questions[:-1]):
+            # A follow-up may echo the question just asked, never an older one (e.g. re-asking question 1).
+            allow_echo = False
         if allow_echo or not _is_duplicate_question(candidate, questions):
             question = candidate
             break
         logger.warning("Alex turn attempt %d repeated an earlier question; retrying", attempt)
         asked.append(candidate["question"])
+
+    if question is None and intro is not None:
+        # Alex's AI turn failed right after an informative introduction: ask about what they said.
+        state.intro_questions_asked = 1
+        question = {
+            "id": next_id,
+            "question": contextual_intro_fallback(_skill_label(state.role), intro, answer_text),
+            "topic": "intro",
+            "difficulty": "easy",
+            "question_type": "behavioral",
+            "expected_points": [],
+            "reasoning": "Contextual intro follow-up (AI turn unavailable).",
+            "next_action": NextAction.ASK_FOLLOWUP.value,
+            "difficulty_level": 1,
+        }
+        if intro.get("project"):
+            # It asks about their project (design + own part): it counts toward that project's budget.
+            name = project_name(answer_text) or "project from the introduction"
+            question["project_name"], question["project_dimension"] = name, "ownership"
+            state.project_discussion = projects_budget.record(state.project_discussion, name, "ownership")
+        new_state = state
+        turn = None  # counted above; no AI turn was used
+        logger.warning("Alex turn %d: AI turn failed after the introduction; contextual fallback used", next_id)
 
     if question is None:
         topics = _get_all_topics(session.get("analysis") or {})
@@ -1235,6 +1519,17 @@ async def get_next_question(
             existing_questions=questions,
         )
         new_state = state
+
+    if turn is not None and question.get("project_dimension", None) is not None:
+        _update_project_discussion(new_state, turn, question, questions)
+    if plan is not None:
+        try:
+            if turn is not None and question.get("assessment_role", None) is not None:
+                _record_assessment(plan, turn, question)
+            session[ASSESSMENT_PLAN_KEY] = plan
+            new_state.assessment = plan_engine.view(plan)
+        except Exception:  # noqa: BLE001
+            _assessment_degraded(session, plan, "record")
 
     session[MASTER_STATE_KEY] = new_state.model_dump(mode="json")
     if new_state.candidate_name and isinstance(session.get("intro_details"), dict):

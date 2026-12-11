@@ -66,6 +66,7 @@ import {
   sttNetworkDown,
   sttNetworkPaused,
 } from "@/services/testStt"; // Mock interview: network resilience layer (switchable, see testStt.ts)
+import { cleanSpokenAnswer } from "@/services/transcriptCleaner";
 import { BuyMockInterviewsModal } from "@/components/interview/BuyMockInterviewsModal";
 import { codeExecutorService } from "@/services/codeExecutorService";
 import { ExecutionOutputView } from "@/components/ExecutionOutputView";
@@ -1458,11 +1459,14 @@ function InterviewScreen() {
       return;
     }
 
-    const next = opts?.resend ? answers : [...answers, text];
+    // The learner sees the clean answer (fillers / accidental repeats removed, same rules as the backend);
+    // the raw text is what is sent, and the backend keeps it alongside the clean version.
+    const shown = cleanSpokenAnswer(text);
+    const next = opts?.resend ? answers : [...answers, shown];
     if (!opts?.resend) {
       setAnswers(next);
       setDraft("");
-      setLog((l) => [...l, { who: "me", text }]);
+      setLog((l) => [...l, { who: "me", text: shown }]);
     }
 
     const backendId = iv.backendId || (iv.slug.length > 20 ? iv.slug : null);
@@ -2380,8 +2384,15 @@ function LiveRoom(p: {
               silenceTimerRef.current = setTimeout(finishAnswer, st.speaking ? 300 : wait.ms - quietMs);
               return;
             }
-            if (st.pending > 0) {
+            if (st.pending > 0 || st.checking) {
               silenceTimerRef.current = setTimeout(finishAnswer, 200);
+              return;
+            }
+            // Long-answer fix: never send while part of the answer is still being spoken (an open segment),
+            // unless a check already showed that the remaining sound is background noise.
+            if (st.openSegment && !st.noiseConfirmed) {
+              if (localStorage.getItem("vitarkaDebug") === "1") console.info("[Vitarka STT] answer not sent yet: a segment is still open");
+              silenceTimerRef.current = setTimeout(finishAnswer, 300);
               return;
             }
             if (st.failedSegments > 0) {
@@ -2403,7 +2414,11 @@ function LiveRoom(p: {
               !speakingRef.current &&
               Date.now() >= aiSpeakingCooldownRef.current
             ) {
-              if (localStorage.getItem("vitarkaDebug") === "1") console.info("[Vitarka STT] submitting answer:", textToSubmit.length, "chars");
+              if (localStorage.getItem("vitarkaDebug") === "1")
+                console.info(
+                  "[Vitarka STT] submitting answer:", textToSubmit.length, "chars;",
+                  `quiet ${quietMs} ms, background noise ${st.noiseConfirmed ? "confirmed" : "no"}, open segment ${st.openSegment ? "yes (noise, kept and transcribed on pause)" : "no"}`
+                );
               resetRealtimeSttAnswer();
               noteAnswerWait(wait);
               submitRef.current(textToSubmit);

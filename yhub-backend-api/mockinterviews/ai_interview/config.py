@@ -41,6 +41,8 @@ class Settings:
     HINT_OFFER_MAX_PERCENT: float = 69.0
     QUESTION_DUPLICATE_SIMILARITY: float = 0.86
     MAX_QUESTION_GENERATION_ATTEMPTS: int = 2
+    # Structured assessment plan (slots, coverage, progression) for full-AI interviews. Off = previous behaviour.
+    COVERAGE_ENGINE_ENABLED: bool = config("COVERAGE_ENGINE_ENABLED", default=False, cast=bool)
 
     FACE_IMAGE_MAX_BYTES: int = 5 * 1024 * 1024
     FACE_CONFIDENCE_THRESHOLD: float = 0.50

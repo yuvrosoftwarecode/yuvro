@@ -18,6 +18,8 @@ const primaryLinks = [
   { to: "/vitarka-ide", label: "Vitarka IDE" },
   { to: "/system-design-studio", label: "System Design Studio" },
   { to: "/research", label: "AI Research Papers" },
+  // TEMP (testing): test copy of the mock interview. Remove before go-live.
+  { to: "/test-mock-interviews", label: "Test Mock Interview" },
 ];
 
 let hasShownGithubPromptSession = false;

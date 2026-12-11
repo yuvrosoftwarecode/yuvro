@@ -28,11 +28,17 @@ const num = (v: string | undefined, d: number) => (v && !Number.isNaN(Number(v))
 const PREROLL_MS = 400;
 const AUTO_GAIN = String(env.VITE_STT_AUTO_GAIN ?? "true").toLowerCase() !== "false";
 /**
- * Noisy room: sound that keeps the mic "hearing" but produces no new words for this long no longer
- * holds the answer back (the answer is sent with what was said). 0 turns this off.
+ * Noisy room: sound that keeps the mic "hearing" but produces no new words for this long is CHECKED
+ * (long-answer fix, 2026-11-15): the open segment is closed and transcribed. If its transcript has new
+ * words the learner is still speaking and the answer stays open; only if it has none is the remaining
+ * sound treated as background noise. Missing live text alone never ends an answer. 0 turns this off.
  */
 const NO_WORDS_MS = num(env.VITE_STT_NO_WORDS_MS, 4000);
-const NO_WORDS_START_GRACE_MS = 1500;
+/** An open segment shorter than this is not worth a check (nothing to transcribe yet). */
+const CHECK_MIN_AUDIO_MS = 500;
+/** When listening pauses (Alex's turn), an open segment at least this long is committed, not discarded. */
+const TAIL_MIN_AUDIO_MS = 250;
+const wordsOf = (t: string) => (String(t || "").toLowerCase().match(/[a-z0-9']+/g) || []).join(" ");
 const FRAME_MS = 20;
 const START_MS = 60;
 const MAX_SEGMENT_MS = 15000;
@@ -204,6 +210,15 @@ class ResilientSttLink {
   lastSpeechStartAt = 0;
   private partialsSeen = false;
   private lastPartial = new Map<number, string>();
+  // Long-answer fix: open-segment check, confirmed background noise, segments kept when listening paused.
+  private checkSeg: number | null = null;
+  private checkPartial = "";
+  private noiseConfirmed = false;
+  private tailSegs = new Set<number>();
+  private livePartials = 0;
+  private checks = 0;
+  private checksWithWords = 0;
+  private wordsAfterSubmit = 0;
   /** Background-noise guard: decides when speech starts (see stt/noiseGuard.ts). */
   readonly guard = new NoiseGuard();
   private preroll: Int16Array[] = [];
@@ -225,8 +240,11 @@ class ResilientSttLink {
     warn,
   });
 
+  /** Segments of the CURRENT answer still waiting for their transcript (kept-on-pause segments excluded). */
   get pending() {
-    return this.tracker.pending;
+    let n = this.tracker.pending;
+    for (const id of this.tailSegs) if (this.tracker.isOpen(id)) n--;
+    return n;
   }
 
   ensure(): Promise<void> {
@@ -361,15 +379,20 @@ class ResilientSttLink {
       if (segment !== null) {
         this.tracker.skipped(segment);
         this.buffer.release(segment);
+        this.tailSegs.delete(segment);
+        if (segment === this.checkSeg) this.endCheck(false, "too little audio to transcribe");
       }
     } else if (msg.type === "partial") {
       if (segment === null || !this.tracker.acceptPartial(segment)) return;
       const partialText = String(msg.text || "").trim();
       if (partialText) {
         this.partialsSeen = true;
+        if (msg.live) this.livePartials += 1;
         if (partialText !== this.lastPartial.get(segment)) {
           this.lastPartial.set(segment, partialText);
           this.lastTextChangeAt = Date.now();
+          this.noiseConfirmed = false;
+          if (debugChunks()) log(`partial segment ${segment}${msg.live ? " (live, segment still open)" : ""}: ${partialText.length} chars`);
           if (this.lastPartial.size > 20) this.lastPartial.delete(this.lastPartial.keys().next().value as number);
         }
       }
@@ -379,13 +402,34 @@ class ResilientSttLink {
         warn(`segment ${segment}: ${this.tracker.isOpen(segment) ? "" : "duplicate or late "}transcript ignored`);
         return;
       }
+      if (this.tailSegs.has(segment)) {
+        // Segment kept when listening paused: never part of an answer, never blocks the next one.
+        this.tailSegs.delete(segment);
+        this.buffer.release(segment);
+        this.lastPartial.delete(segment);
+        const n = wordsOf(String(msg.text || "")).split(" ").filter(Boolean).length;
+        if (n) {
+          this.wordsAfterSubmit += 1;
+          warn(`segment ${segment}: ${n} word(s) were spoken after the answer was sent (not part of the answer)`);
+        } else log(`segment ${segment} (kept on pause): no words`);
+        this.refreshStatus();
+        return;
+      }
       const seg = this.buffer.release(segment);
       this.lastFinalAt = Date.now();
       const finalText = String(msg.text || "").trim();
       if (finalText) {
         this.answerHasText = true;
         // Only NEW words restart the "no new words" clock (a final that repeats the live text doesn't).
-        if (finalText !== this.lastPartial.get(segment)) this.lastTextChangeAt = Date.now();
+        if (finalText !== this.lastPartial.get(segment)) {
+          this.lastTextChangeAt = Date.now();
+          this.noiseConfirmed = false;
+        }
+      }
+      if (segment === this.checkSeg) {
+        const fresh = !msg.failed && !!wordsOf(finalText) && wordsOf(finalText) !== wordsOf(this.checkPartial);
+        if (fresh) this.lastTextChangeAt = Date.now();
+        this.endCheck(fresh, msg.failed ? "transcription failed" : "");
       }
       this.lastPartial.delete(segment);
       if (NOISE_GUARD_ON && !msg.failed) this.guard.final(segment, String(msg.text || ""), Date.now());
@@ -402,13 +446,14 @@ class ResilientSttLink {
       // e.g. Sarvam closed its session: the server closes the socket next and we reconnect + replay.
     }
     this.refreshStatus();
+    if (segment !== null && this.tailSegs.has(segment)) return; // kept-on-pause segment: not part of any answer
     this.listener?.({ ...msg, key: segment !== null ? `s${segment}` : undefined });
   }
 
   private startTicker() {
     if (this.ticker) return;
     this.ticker = setInterval(() => {
-      this.closeNoisyOpenSegment();
+      this.verifyOpenSegment();
       const up = this.transport.isUp();
       const slow = this.transport.state === "slow";
       for (const seg of this.buffer.committedSegments()) {
@@ -418,6 +463,11 @@ class ResilientSttLink {
         if (seg.waitedMs > (slow ? TRANSCRIPT_TIMEOUT_SLOW_MS : TRANSCRIPT_TIMEOUT_MS)) {
           this.tracker.fail(seg.id);
           this.buffer.release(seg.id);
+          if (seg.id === this.checkSeg) this.endCheck(false, "no transcript");
+          if (this.tailSegs.delete(seg.id)) {
+            warn(`segment ${seg.id} (kept on pause): no transcript after ${Math.round(seg.waitedMs / 1000)} s`);
+            continue;
+          }
           this.partLost(`segment ${seg.id}: no transcript after ${Math.round(seg.waitedMs / 1000)} s connected`);
         }
       }
@@ -428,7 +478,7 @@ class ResilientSttLink {
       if (!this.buffer.overflowed) this.overflowReported = false;
       // Every lost part has failed and nothing of this answer was transcribed: there is no half answer
       // to protect, so the repeated answer may be submitted normally.
-      if (this.failedSegments && !this.answerHasText && !this.tracker.pending && !this.buffer.pendingAudioMs() && !this.buffer.overflowed) {
+      if (this.failedSegments && !this.answerHasText && !this.pending && !this.buffer.pendingAudioMs() && !this.buffer.overflowed) {
         this.failedSegments = 0;
       }
       this.refreshStatus();
@@ -444,7 +494,7 @@ class ResilientSttLink {
   private partLost(why: string, force = false) {
     this.needsRepeatAt = Date.now();
     // Block auto-submit if any other part of this answer is (or will be) transcribed.
-    const block = force || this.answerHasText || this.tracker.pending > 0 || this.buffer.pendingAudioMs() > 0;
+    const block = force || this.answerHasText || this.pending > 0 || this.buffer.pendingAudioMs() > 0;
     if (block) this.failedSegments += 1;
     warn(`${why}; learner asked to repeat${block ? " (auto-submit blocked)" : ""}`);
   }
@@ -521,11 +571,24 @@ class ResilientSttLink {
     if (muted === this.muted) return;
     this.muted = muted;
     if (muted) {
-      if (this.buffer.hasOpen() || this.packetLen) this.transport.sendJson({ type: "clear" });
+      // Long-answer fix: never silently drop what the learner was saying. An open segment with real
+      // audio is committed and transcribed; its words are not added to any answer (the answer was already
+      // sent) but are logged, so lost speech is visible. Only a tiny fragment is discarded.
+      this.flush();
+      const open = this.buffer.openSegment();
+      if (open && open.audioMs >= TAIL_MIN_AUDIO_MS) {
+        this.tailSegs.add(open.id);
+        this.commit("listening paused for Alex's turn: kept and transcribed, not discarded");
+      } else if (this.buffer.hasOpen() || this.packetLen) {
+        this.transport.sendJson({ type: "clear" });
+        log(`open segment discarded on pause (${Math.round(open?.audioMs || 0)} ms of audio, below ${TAIL_MIN_AUDIO_MS} ms)`);
+      }
       this.buffer.clearOpen();
       this.resetVoiceDetection();
+      this.noiseConfirmed = false;
     } else {
       this.resetVoiceDetection();
+      this.noiseConfirmed = false;
       this.guardUntil = Date.now() + RESUME_GUARD_MS;
       log(`listening again (guard ${RESUME_GUARD_MS} ms)`);
     }
@@ -543,7 +606,10 @@ class ResilientSttLink {
     if (this.listener !== listener) return;
     this.listener = null;
     this.enabled = false;
-    if (this.buffer.hasOpen() || this.packetLen) this.transport.sendJson({ type: "clear" });
+    if (this.buffer.hasOpen() || this.packetLen) {
+      this.transport.sendJson({ type: "clear" });
+      log(`microphone off: open segment discarded (${Math.round(this.buffer.openSegment()?.audioMs || 0)} ms of audio)`);
+    }
     this.buffer.clearOpen();
     this.resetVoiceDetection();
     this.refreshStatus();
@@ -573,6 +639,7 @@ class ResilientSttLink {
     this.segMs = 0;
     this.lastSpeechAt = Date.now();
     this.lastSpeechStartAt = this.lastSpeechAt;
+    this.noiseConfirmed = false; // new speech after a real pause is always listened to again
     for (const p of this.preroll) this.queue(p);
     this.preroll = [];
     this.prerollMs = 0;
@@ -683,44 +750,71 @@ class ResilientSttLink {
   }
 
   /**
-   * Noisy room: the learner's last words are in a segment that background sound keeps open. Close that
-   * segment so its words get their final transcript and the answer can be sent (listening continues
-   * in a new segment; nothing is discarded). Called before the answer state is read, so the answer is
-   * never sent without those words.
+   * Sound but no new words since speech (re)started or the text last changed, for NO_WORDS_MS. On its
+   * own this proves nothing (live text can lag, or the provider may not send it): it only starts a check.
    */
-  closeNoisyOpenSegment() {
-    const openSeg = this.buffer.openSegment();
-    if (this.speaking && openSeg && this.lastPartial.has(openSeg.id) && this.answerState().backgroundNoise) {
-      this.commit("no new words: background noise");
-      this.segMs = 0;
+  private stalled(now: number): boolean {
+    return (
+      NOISE_GUARD_ON &&
+      NO_WORDS_MS > 0 &&
+      this.speaking &&
+      this.transport.state === "connected" &&
+      now - Math.max(this.lastTextChangeAt, this.lastSpeechStartAt) >= NO_WORDS_MS
+    );
+  }
+
+  /**
+   * Long-answer fix. The check: close the open segment so it is transcribed (listening continues in a new
+   * segment; nothing is discarded). Until its transcript arrives the learner counts as speaking. New words
+   * in it -> the learner is still answering, the answer stays open. No new words -> the remaining sound is
+   * background noise (noiseConfirmed) until new words, or new speech after a real pause, appear.
+   * Called by the ticker and before the answer state is read.
+   */
+  verifyOpenSegment() {
+    const now = Date.now();
+    if (this.checkSeg !== null || this.noiseConfirmed || this.muted || !this.enabled || !this.stalled(now)) return;
+    const open = this.buffer.openSegment();
+    if (!open || open.audioMs < CHECK_MIN_AUDIO_MS) return;
+    this.checkSeg = open.id;
+    this.checkPartial = this.lastPartial.get(open.id) || "";
+    this.checks += 1;
+    log(
+      `check: sound for ${Math.round((now - Math.max(this.lastTextChangeAt, this.lastSpeechStartAt)) / 1000)} s without new words` +
+        ` (live text for this segment: ${this.checkPartial ? "yes" : "none"}); closing segment ${open.id} to transcribe it`
+    );
+    this.commit("check: no new words");
+    this.segMs = 0;
+  }
+
+  private endCheck(freshWords: boolean, problem: string) {
+    const seg = this.checkSeg;
+    this.checkSeg = null;
+    this.checkPartial = "";
+    if (freshWords) {
+      this.checksWithWords += 1;
+      log(`check of segment ${seg}: new words - the learner is still speaking, answer stays open`);
+    } else if (problem && problem !== "too little audio to transcribe") {
+      warn(`check of segment ${seg}: ${problem} - not treated as noise (the failed part blocks auto-submit)`);
+    } else {
+      this.noiseConfirmed = true;
+      log(`check of segment ${seg}: no new words${problem ? ` (${problem})` : ""} - remaining sound treated as background noise`);
     }
   }
 
   /**
    * What the answer-completion logic and the silence check-ins see.
-   * Normally: the microphone's own view (speaking / time of last voice).
-   * Noisy room: if sound keeps coming but the transcripts have shown no new words for NO_WORDS_MS,
-   * that sound is background noise: it no longer counts as the learner speaking, and "last speech"
-   * is the time of the last new words. Only used when live transcripts work and the connection is fine.
+   * Normally the microphone's own view (speaking / time of last voice). Missing live text NEVER overrides
+   * it by itself: while a check is running the learner counts as speaking, and only after a check found
+   * no new words (noiseConfirmed) does continuing sound stop counting as the learner speaking.
    */
   answerState() {
     const now = Date.now();
-    let speaking = this.speaking;
-    let lastSpeechAt = this.lastSpeechAt;
-    const noWords =
-      NOISE_GUARD_ON &&
-      NO_WORDS_MS > 0 &&
-      this.partialsSeen &&
-      this.transport.state === "connected" &&
-      this.lastTextChangeAt > 0 &&
-      now - this.lastTextChangeAt >= NO_WORDS_MS &&
-      now - this.lastSpeechStartAt >= NO_WORDS_START_GRACE_MS &&
-      (this.speaking || this.lastSpeechAt > this.lastTextChangeAt);
-    if (noWords) {
-      speaking = false;
-      lastSpeechAt = Math.min(this.lastSpeechAt, this.lastTextChangeAt);
+    const checking = this.checkSeg !== null;
+    if (!checking && this.noiseConfirmed && this.stalled(now)) {
+      const lastWordsAt = Math.max(this.lastTextChangeAt, this.lastSpeechStartAt);
+      return { speaking: false, lastSpeechAt: Math.min(this.lastSpeechAt, lastWordsAt), backgroundNoise: true, checking };
     }
-    return { speaking, lastSpeechAt, backgroundNoise: noWords };
+    return { speaking: this.speaking, lastSpeechAt: this.lastSpeechAt, backgroundNoise: false, checking };
   }
 
   health() {
@@ -741,6 +835,16 @@ class ResilientSttLink {
       lateIgnored: this.tracker.lateIgnored,
       overflowed: this.buffer.overflowed,
       noise: { ...this.guard.stats(Date.now()), liveTranscripts: this.partialsSeen, backgroundNoise: this.answerState().backgroundNoise },
+      longAnswer: {
+        livePartials: this.livePartials,
+        openSegmentMs: Math.round(this.buffer.openSegment()?.audioMs || 0),
+        checking: this.checkSeg !== null,
+        noiseConfirmed: this.noiseConfirmed,
+        checks: this.checks,
+        checksWithWords: this.checksWithWords,
+        keptOnPausePending: this.tailSegs.size,
+        wordsAfterSubmit: this.wordsAfterSubmit,
+      },
     };
   }
 
@@ -768,6 +872,9 @@ class ResilientSttLink {
     this.lastSpeechStartAt = 0;
     this.partialsSeen = false;
     this.lastPartial.clear();
+    this.checkSeg = null;
+    this.noiseConfirmed = false;
+    this.tailSegs.clear();
     publish({ state: "idle" });
   }
 }
@@ -783,10 +890,16 @@ export function setRealtimeSttMuted(muted: boolean) {
 }
 
 export function getRealtimeSttState() {
-  link.closeNoisyOpenSegment();
+  link.verifyOpenSegment();
   const a = link.answerState();
   return {
     speaking: a.speaking,
+    /** A segment of the answer is still being spoken (not closed / not sent for transcription yet). */
+    openSegment: !!link.buffer.openSegment(),
+    /** An open-segment check is running (its transcript decides whether the learner is still speaking). */
+    checking: a.checking,
+    /** A check found no new words: the remaining sound is background noise. */
+    noiseConfirmed: a.backgroundNoise,
     pending: link.pending,
     lastSpeechAt: a.lastSpeechAt,
     failedSegments: link.failedSegments,

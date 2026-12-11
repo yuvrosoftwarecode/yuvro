@@ -235,7 +235,9 @@ export class SttTransport {
     if (!sessionId) throw new Error("Interview session not started yet (no session id from the interview screen)");
     const token = await this.hooks.token(renewToken);
     return new Promise((resolve, reject) => {
-      const url = `${this.hooks.url()}?token=${encodeURIComponent(token)}&interview_session_id=${encodeURIComponent(sessionId)}&proto=2`;
+      const base = this.hooks.url();
+      // A base that already has its own query (the test interview's "?voice_check=1") gets "&", not a second "?".
+      const url = `${base}${base.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}&interview_session_id=${encodeURIComponent(sessionId)}&proto=2`;
       const ws = new WebSocket(url);
       ws.binaryType = "arraybuffer";
       let settled = false;

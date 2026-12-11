@@ -81,6 +81,15 @@ class InterviewState(BaseModel):
     optimise_done: bool = Field(False, description="Whether an optimisation question was completed")
     ai_usage_maturity: str = Field("unknown", description="unknown | low | medium | high")
 
+    # Project discussion budget (maintained by the app, see ai_interview/project_discussion.py)
+    project_discussion: Dict[str, Any] = Field(
+        default_factory=dict, description="Per-project substantive questions, dimensions covered, remaining budget"
+    )
+    # Structured assessment plan view (maintained by the app, see ai_interview/assessment_plan.py; {} when off)
+    assessment: Dict[str, Any] = Field(
+        default_factory=dict, description="Assessment slots, current slot limits, skill coverage, time left"
+    )
+
 
 class CodeRunResult(BaseModel):
     output: str = ""
@@ -104,6 +113,14 @@ class InterviewerTurnOutput(BaseModel):
 
     intent: CandidateIntent = CandidateIntent.ANSWER
     intent_confidence: float = Field(1.0, ge=0.0, le=1.0)
+    project_name: str = Field("", description="Candidate project the question in say is about ('' if none)")
+    project_dimension: str = Field("", description="ownership | technical_depth | engineering_judgment | clarification | ''")
+    project_evidence_sufficient: bool = Field(False, description="Enough evidence on that project; moving on")
+    assessment_role: str = Field("", description="primary | probe | followup | '' (not an assessment question)")
+    assessment_skill: str = Field("", description="Configured skill id the question assesses")
+    assessment_topic: str = Field("", description="Topic within the skill")
+    assessment_concept: str = Field("", description="Specific concept assessed")
+    hint_level: int = Field(0, ge=0, le=4, description="0 none, 1 clarification, 2 small hint, 3 strong hint, 4 answer revealed")
     say: str = Field("", description="1-3 short sentences spoken to the candidate. Empty string when next_action is wait.")
     next_action: NextAction = NextAction.ASK_FOLLOWUP
     coding_action: CodingAction = CodingAction.NONE

@@ -112,6 +112,16 @@ INTERVIEW_TRANSITIONS = {
 }
 
 
+def _admin_duration(mock_interview, requested=None) -> int:
+    """Interview length in minutes: always the administrator's MockInterview.max_duration (validated).
+    A value sent by the browser is ignored (logged when it differs)."""
+    from mockinterviews.ai_interview.assessment_plan import admin_duration
+    minutes, ignored = admin_duration(getattr(mock_interview, "max_duration", None), requested)
+    if ignored:
+        logger.info("Ignoring requested duration %s; administrator duration is %s", requested, minutes)
+    return minutes
+
+
 class MockInterviewViewSet(viewsets.ModelViewSet):
     queryset = MockInterview.objects.all()
     serializer_class = MockInterviewSerializer
@@ -601,7 +611,8 @@ class MockInterviewViewSet(viewsets.ModelViewSet):
                 or AIAgent.objects.first()
             )
             
-            duration_mins = selected_duration or mock_interview.max_duration
+            # The administrator's duration is authoritative (the request can no longer override it).
+            duration_mins = _admin_duration(mock_interview, selected_duration)
             
             chat_session = None
             interview_session = None
@@ -639,7 +650,7 @@ class MockInterviewViewSet(viewsets.ModelViewSet):
                 chat_session=chat_session,
                 old_chat_session_id=str(chat_session.id) if chat_session else None,
                 interview_type=interview_type,
-                selected_duration=selected_duration or 0,
+                selected_duration=duration_mins or 0,
                 resume=resume_file
             )
 
@@ -658,7 +669,7 @@ class MockInterviewViewSet(viewsets.ModelViewSet):
             disc_max_val = request.data.get('discussion_max_score') or request.data.get('max_score')
             session_metadata = {
                 "mock_interview_id": mock_interview.id,
-                "selected_duration": selected_duration or 0,
+                "selected_duration": duration_mins or 0,
             }
             if disc_max_val is not None:
                 try:
@@ -1091,7 +1102,8 @@ class MockInterviewViewSet(viewsets.ModelViewSet):
                 or AIAgent.objects.first()
             )
 
-            duration_mins = selected_duration or mock_interview.max_duration
+            # The administrator's duration is authoritative (the request can no longer override it).
+            duration_mins = _admin_duration(mock_interview, selected_duration)
 
             chat_session = None
             interview_session = None
@@ -1183,7 +1195,7 @@ class MockInterviewViewSet(viewsets.ModelViewSet):
                     "intro_details": {"name": None, "experience": None, "skills": None, "attempts": 0, "completed": False}
                 }
             else:
-                duration_mins = int(selected_duration or mock_interview.max_duration or 30)
+                duration_mins = _admin_duration(mock_interview, selected_duration)
                 # Full AI mode: adaptive questions flow continuously for the interview duration without an artificial count ceiling
                 num_questions = None
 
@@ -1388,6 +1400,11 @@ class MockInterviewViewSet(viewsets.ModelViewSet):
                     "difficulty": diff,
                     "num_questions": num_questions,
                     "duration_minutes": duration_mins,
+                    # Assessment plan inputs (ai_interview/assessment_plan.py): admin skills kept apart by priority.
+                    "primary_skills": list(mock_interview.required_skills or []) or [mock_interview.title],
+                    "secondary_skills": [s for s in (mock_interview.optional_skills or [])
+                                         if s not in (mock_interview.required_skills or [])],
+                    "interview_started_at": timezone.now().isoformat(),
                     "adaptive": True,
                     "interview": [{
                         "id": 1,
@@ -1472,12 +1489,19 @@ class MockInterviewViewSet(viewsets.ModelViewSet):
 
             chat_session = interview_session.chat_session
 
-            clean_answer = (user_answer or "").strip()
+            # Two versions of the answer: the raw speech-to-text output is kept unchanged (audit/debug);
+            # the clean one (hesitation sounds and accidental repeats removed, code untouched) is what
+            # Alex, the scorer, the transcript and the reports use.
+            from mockinterviews.ai_interview.transcript_cleaner import clean_spoken_answer
+            raw_answer = (user_answer or "").strip()
+            clean_answer = clean_spoken_answer(raw_answer)
+            raw_if_changed = {"raw_answer": raw_answer} if clean_answer != raw_answer else {}
             if clean_answer:
                 ChatMessage.objects.create(
                     chat_session=chat_session,
                     message_type="user",
-                    content=clean_answer
+                    content=clean_answer,
+                    metadata=raw_if_changed,
                 )
 
             # Global Check for End Interview intent or Confirmation response across all student/ai interview routes
@@ -1689,6 +1713,7 @@ class MockInterviewViewSet(viewsets.ModelViewSet):
 
                     answers["1"] = {
                         "answer": clean_answer,
+                        **raw_if_changed,
                         "score": None,
                         "feedback": "Self-introduction completed (not scored).",
                         "exclude_from_score": True
@@ -2124,7 +2149,8 @@ class MockInterviewViewSet(viewsets.ModelViewSet):
 
                 answers[str(curr_q.get("id"))] = {
                     "answer": clean_answer or "Candidate skipped question.",
-                    **evaluation
+                    **evaluation,
+                    **raw_if_changed,
                 }
                 state["answers"] = answers
                 evidence_recording.record_answer(

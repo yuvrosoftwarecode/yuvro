@@ -1,0 +1,51 @@
+{
+  "interview": "React.js",
+  "version": 1,
+  "stack_check": ["JavaScript or TypeScript", "Next.js or plain React"],
+  "levels": {
+    "fresher": {
+      "range": [0.0, 0.99],
+      "topics": [
+        {"name": "JavaScript fundamentals", "type": "concept"},
+        {"name": "Components, JSX and props", "type": "concept"},
+        {"name": "State and events", "type": "scenario"},
+        {"name": "Effects and data fetching", "type": "scenario"},
+        {"name": "Routing and app structure", "type": "scenario"}
+      ],
+      "good_to_have": ["Git", "TypeScript basics", "UI library (Tailwind, MUI)"]
+    },
+    "junior": {
+      "range": [1.0, 2.99],
+      "topics": [
+        {"name": "JavaScript in practice", "type": "concept"},
+        {"name": "Hooks in depth", "type": "scenario"},
+        {"name": "State management", "type": "scenario"},
+        {"name": "Forms and API integration", "type": "scenario"},
+        {"name": "Rendering and performance basics", "type": "scenario"}
+      ],
+      "good_to_have": ["TypeScript", "Jest and React Testing Library", "Next.js basics", "Git branching"]
+    },
+    "mid": {
+      "range": [3.0, 4.5],
+      "topics": [
+        {"name": "Rendering and performance", "type": "scenario"},
+        {"name": "State and data architecture", "type": "scenario"},
+        {"name": "Component design", "type": "scenario"},
+        {"name": "Testing and code quality", "type": "concept"},
+        {"name": "Frontend system design basics", "type": "scenario"}
+      ],
+      "good_to_have": ["Next.js App Router", "GraphQL", "Storybook", "CI pipelines"]
+    },
+    "senior": {
+      "range": [4.51, null],
+      "topics": [
+        {"name": "Frontend architecture and system design", "type": "scenario"},
+        {"name": "Performance at scale", "type": "scenario"},
+        {"name": "Data and state architecture", "type": "scenario"},
+        {"name": "Reliability, security and delivery", "type": "scenario"},
+        {"name": "Engineering leadership and code quality", "type": "concept"}
+      ],
+      "good_to_have": ["Micro-frontends", "React Native", "GraphQL federation", "Cloud and edge hosting"]
+    }
+  }
+}

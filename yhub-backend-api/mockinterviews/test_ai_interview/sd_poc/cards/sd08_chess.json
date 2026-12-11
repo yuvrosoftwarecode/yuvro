@@ -1,0 +1,516 @@
+{
+  "card_version": "1.0",
+  "status": "draft_for_cto_review",
+  "identity": {
+    "id": "SD08",
+    "title": "Design Chess.com",
+    "category": "fresher_junior",
+    "initial_scenario": "Let's design the live game part of an online chess platform like Chess.com. Two players are matched, play a timed game in real time, and the result is recorded. Ask me what you need to know about the requirements first.",
+    "disclaimer": "Hypothetical exercise. Not a description of Chess.com's real architecture."
+  },
+  "scope": {
+    "functional": [
+      {
+        "id": "F1",
+        "text": "Start a game between two matched players with a chosen time control."
+      },
+      {
+        "id": "F2",
+        "text": "Players make moves; the opponent sees each move in real time."
+      },
+      {
+        "id": "F3",
+        "text": "Only legal moves by the player whose turn it is are accepted."
+      },
+      {
+        "id": "F4",
+        "text": "Each player has a clock; running out of time loses the game."
+      },
+      {
+        "id": "F5",
+        "text": "A disconnected player can reconnect and continue the same game."
+      },
+      {
+        "id": "F6",
+        "text": "Games end by checkmate, resignation, draw agreement, timeout or abandonment, and the result is stored."
+      }
+    ],
+    "non_functional": [
+      {
+        "id": "N1",
+        "text": "A move reaches the opponent within about 200 ms at p95 within one region, measured server to server (excluding the players' last-mile network)."
+      },
+      {
+        "id": "N2",
+        "text": "The server is the authority for the board and the clocks."
+      },
+      {
+        "id": "N3",
+        "text": "A move that the server has acknowledged is never lost, even if a game server crashes."
+      },
+      {
+        "id": "N4",
+        "text": "Both players always see the same move order."
+      }
+    ],
+    "out_of_scope": [
+      "Matchmaking algorithm and ratings (assume a matched pair arrives)",
+      "Puzzles, lessons and engine analysis",
+      "Chat",
+      "Payments"
+    ],
+    "stretch_scope": [
+      "Spectators for popular games",
+      "Tournaments",
+      "Multi-region play between distant players",
+      "Premoves"
+    ]
+  },
+  "workload": {
+    "estimation_meaningful": true,
+    "estimation_focus": "Concurrent connections and moves per second drive the real-time tier.",
+    "by_level": {
+      "fresher_junior": "About 10,000 concurrent games (20,000 connected players). A blitz move roughly every 5 seconds per game.",
+      "mid": "About 300,000 concurrent games at peak (600,000 connections), about 60,000 moves per second.",
+      "senior": "As mid, plus popular games watched by up to 100,000 spectators and players on unreliable mobile networks."
+    },
+    "sensible_ranges": "Any estimate within a factor of about 3 is fine. What matters is concurrent connections and the per-move latency budget."
+  },
+  "pressure_point": {
+    "main": "The server must own the game state and clocks, apply each move exactly once in the right order, and keep the game alive through disconnects and server crashes, within a tight latency budget.",
+    "guarantees": [
+      {
+        "id": "G1",
+        "text": "Only legal moves by the player to move are applied, validated on the server."
+      },
+      {
+        "id": "G2",
+        "text": "Moves are applied once and in order; both players see the same sequence."
+      },
+      {
+        "id": "G3",
+        "text": "Clocks are charged from server-side time, not client claims; timeouts are decided by the server."
+      },
+      {
+        "id": "G4",
+        "text": "An acknowledged move survives the crash of the server that handled it."
+      },
+      {
+        "id": "G5",
+        "text": "A disconnected player can rejoin and receive the exact current state within the reconnect window."
+      }
+    ]
+  },
+  "hidden_facts": [
+    {
+      "id": "H1",
+      "fact": "Time controls include 1-minute bullet games, so a few hundred milliseconds matter.",
+      "disclose_when": "The learner asks about time controls, or before Alex judges clock handling.",
+      "wording": "We support games as short as one minute per player, so even small delays matter."
+    },
+    {
+      "id": "H2",
+      "fact": "A disconnected player has 60 seconds to reconnect before the game is lost by abandonment; their clock keeps running if it is their turn.",
+      "disclose_when": "The learner discusses disconnects, or before Alex judges reconnection.",
+      "wording": "If someone drops, they have 60 seconds to come back, and their clock keeps running if it's their move."
+    },
+    {
+      "id": "H3",
+      "fact": "Many players are on mobile networks with latency spikes of 300 ms or more.",
+      "disclose_when": "The learner discusses latency or fairness of clocks.",
+      "wording": "A lot of players are on mobile data with frequent latency spikes."
+    },
+    {
+      "id": "H4",
+      "fact": "Players expect a small lag compensation: up to 100 ms per move is not charged to the mover if network delay is measured.",
+      "disclose_when": "Only at depth 4 or higher, when clock fairness is discussed.",
+      "wording": "We'd like to avoid charging players for network delay, up to about 100 milliseconds a move."
+    },
+    {
+      "id": "H5",
+      "fact": "Cheat detection runs after the game and is out of scope for the live system.",
+      "disclose_when": "If the learner asks about cheating.",
+      "wording": "Cheat detection happens after the game; you don't need to design it."
+    }
+  ],
+  "levels": {
+    "fresher_junior": {
+      "baseline": [
+        "Clarifies time controls, disconnect rules and latency needs.",
+        "Uses a persistent connection (WebSocket or equivalent) or justifies an alternative for real-time moves.",
+        "Validates moves on the server and keeps the authoritative board there.",
+        "Server-side clocks.",
+        "Stores moves so a game can be resumed and the result recorded.",
+        "A reconnect flow that sends the current state."
+      ],
+      "ceiling": [
+        "Move sequence numbers and idempotency",
+        "Routing when the two players are connected to different servers",
+        "Surviving a game-server crash",
+        "Lag compensation",
+        "Spectator fan-out"
+      ]
+    },
+    "mid": {
+      "baseline": [
+        "All fresher baseline items",
+        "Move ordering with sequence numbers; duplicates ignored",
+        "Players on different connection servers",
+        "What is lost if a game server crashes, and how to avoid it",
+        "Connection-tier scaling"
+      ],
+      "ceiling": [
+        "Lag compensation",
+        "Spectator fan-out",
+        "Multi-region games"
+      ]
+    },
+    "senior": {
+      "baseline": [
+        "All mid baseline items",
+        "Failure analysis of the real-time tier",
+        "Capacity reasoning for connections and moves",
+        "Clock fairness under latency",
+        "Monitoring and recovery"
+      ],
+      "ceiling": [
+        "Cross-region games",
+        "Large spectator events",
+        "Deployments without dropping live games"
+      ]
+    },
+    "depth_map": {
+      "1": "Requirements, connection choice, basic components.",
+      "2": "Server-side validation, clocks, game and move data model.",
+      "3": "Reconnection, ordering and duplicate moves, persistence before acknowledgement.",
+      "4": "Cross-server routing, game-server crash, lag compensation.",
+      "5": "Spectator fan-out, multi-region, zero-downtime deploys."
+    }
+  },
+  "alternatives": {
+    "accepted": [
+      {
+        "id": "A1",
+        "approach": "A game server holds each live game in memory, reached over WebSockets; every move is written durably (database or log) before it is acknowledged.",
+        "valid_when": "Always valid.",
+        "trade_offs": "Fast; needs sticky routing by game ID and a recovery path from the stored moves."
+      },
+      {
+        "id": "A2",
+        "approach": "Stateless connection servers with game state in a shared store (for example Redis) updated with compare-and-set on a move sequence number.",
+        "valid_when": "Valid if the store's durability is addressed or the risk is stated.",
+        "trade_offs": "Any server can handle any move; one extra network hop per move."
+      },
+      {
+        "id": "A3",
+        "approach": "Pub/sub keyed by game ID to deliver moves between the two players' connection servers.",
+        "valid_when": "Valid when players can be on different servers.",
+        "trade_offs": "Decouples connection servers; ordering must still come from the authoritative game state."
+      },
+      {
+        "id": "A4",
+        "approach": "One owner (actor or single-threaded handler) per game, located by consistent hashing on game ID.",
+        "valid_when": "Valid.",
+        "trade_offs": "Natural serialisation of moves; rebalancing on server changes needs care."
+      },
+      {
+        "id": "A5",
+        "approach": "Moves sent by HTTP POST, opponent updates pushed by WebSocket or Server-Sent Events.",
+        "valid_when": "Valid.",
+        "trade_offs": "Simple request handling; more connection overhead per move."
+      },
+      {
+        "id": "A6",
+        "approach": "Store only the move list (event sourcing) and rebuild the board on recovery.",
+        "valid_when": "Valid.",
+        "trade_offs": "Compact and auditable; rebuild cost is trivial for chess."
+      }
+    ],
+    "not_defects": [
+      {
+        "id": "ND1",
+        "text": "No Kafka or other message broker."
+      },
+      {
+        "id": "ND2",
+        "text": "A relational database for finished games and moves."
+      },
+      {
+        "id": "ND3",
+        "text": "Live state held in memory, provided moves are persisted before acknowledgement or the risk is explicitly accepted."
+      },
+      {
+        "id": "ND4",
+        "text": "A monolith instead of microservices."
+      },
+      {
+        "id": "ND5",
+        "text": "A single region for the fresher scope."
+      },
+      {
+        "id": "ND6",
+        "text": "Long polling as a fallback for clients that cannot keep a WebSocket open."
+      },
+      {
+        "id": "ND7",
+        "text": "Running chess-rule validation in a library inside the game server rather than a separate service."
+      }
+    ]
+  },
+  "failures_and_twists": {
+    "failure_scenarios": [
+      {
+        "id": "FS1",
+        "scenario": "A player's move is retried after a brief disconnect and arrives twice.",
+        "applies_to": "Always.",
+        "depth": 3,
+        "good_answer_shows": "Move sequence numbers or move IDs; the duplicate is ignored."
+      },
+      {
+        "id": "FS2",
+        "scenario": "The game server holding a live game crashes mid-game.",
+        "applies_to": "Designs with in-memory game state.",
+        "depth": 4,
+        "good_answer_shows": "Moves were persisted before ack; another server rebuilds state from stored moves; clocks are restored from stored timestamps; clients reconnect."
+      },
+      {
+        "id": "FS3",
+        "scenario": "A player disconnects for 40 seconds on their own turn.",
+        "applies_to": "Always.",
+        "depth": 3,
+        "good_answer_shows": "Server keeps the clock running, holds the game for the reconnect window, sends full state on reconnect."
+      },
+      {
+        "id": "FS4",
+        "scenario": "A player claims they moved in time but the server saw the move late.",
+        "applies_to": "Always.",
+        "depth": 3,
+        "good_answer_shows": "Server time decides; optional measured lag compensation within a cap; client timestamps are not trusted.",
+        "requires_disclosed": []
+      },
+      {
+        "id": "FS5",
+        "scenario": "The two players are connected to different servers.",
+        "applies_to": "Any design with more than one connection server.",
+        "depth": 4,
+        "good_answer_shows": "Routing by game ID to an owner, or pub/sub between servers, with ordering from the authoritative state."
+      },
+      {
+        "id": "FS6",
+        "scenario": "Both players send a move at nearly the same time (one is not their turn).",
+        "applies_to": "Always.",
+        "depth": 2,
+        "good_answer_shows": "Server validates turn order and rejects the out-of-turn move."
+      },
+      {
+        "id": "FS7",
+        "scenario": "A world championship game gets 100,000 spectators.",
+        "applies_to": "Stretch, mid and senior.",
+        "depth": 5,
+        "good_answer_shows": "Separate spectator fan-out path, small delay acceptable, players' path protected.",
+        "requires_disclosed": []
+      }
+    ],
+    "twists": [
+      {
+        "id": "T1",
+        "change": "Add 1-minute bullet games (H1 if not yet disclosed).",
+        "depth": 3
+      },
+      {
+        "id": "T2",
+        "change": "Spectators can watch live games.",
+        "depth": 5
+      },
+      {
+        "id": "T3",
+        "change": "Players from India and the US are matched, so they are 250 ms apart.",
+        "depth": 5
+      }
+    ]
+  },
+  "red_flags_and_hints": {
+    "concern_tags": [
+      {
+        "tag": "client_authoritative_state",
+        "type": "defect",
+        "meaning": "The board or move legality is decided by a client."
+      },
+      {
+        "tag": "client_clock_authority",
+        "type": "defect",
+        "meaning": "Clocks or timeouts are decided from client time or client claims."
+      },
+      {
+        "tag": "illegal_move_accepted",
+        "type": "defect",
+        "meaning": "No server validation of legality or turn order."
+      },
+      {
+        "tag": "move_not_persisted_before_ack",
+        "type": "defect",
+        "meaning": "A crash can lose a move the player was told succeeded. A defect whenever N3 is established."
+      },
+      {
+        "tag": "no_move_ordering",
+        "type": "risk",
+        "meaning": "Nothing guarantees both players see the same order or prevents duplicates."
+      },
+      {
+        "tag": "duplicate_move_on_retry",
+        "type": "risk",
+        "meaning": "A retried move could be applied twice."
+      },
+      {
+        "tag": "no_reconnect_resume",
+        "type": "defect",
+        "meaning": "A disconnected player cannot get back the current state."
+      },
+      {
+        "tag": "cross_server_routing_missing",
+        "type": "risk",
+        "meaning": "With several connection servers, the design does not say how a move reaches the opponent's server."
+      },
+      {
+        "tag": "server_crash_loses_game",
+        "type": "risk",
+        "meaning": "A game-server crash ends or corrupts live games with no recovery."
+      },
+      {
+        "tag": "polling_for_realtime",
+        "type": "risk",
+        "meaning": "Frequent polling as the main mechanism, risky for the latency target (not a defect if justified)."
+      },
+      {
+        "tag": "timeouts_never_fire",
+        "type": "defect",
+        "meaning": "Nothing on the server ends a game when a player's clock runs out while they are not moving."
+      }
+    ],
+    "red_flags": [
+      {
+        "id": "RF1",
+        "flag": "Trusting client clocks or client timestamps.",
+        "why": "Players can cheat time and networks distort it."
+      },
+      {
+        "id": "RF2",
+        "flag": "Move validation only in the client.",
+        "why": "Allows illegal moves."
+      },
+      {
+        "id": "RF3",
+        "flag": "Broadcasting every move to all users.",
+        "why": "Wastes capacity and leaks games."
+      },
+      {
+        "id": "RF4",
+        "flag": "Live state only in memory while claiming no move is ever lost.",
+        "why": "A crash contradicts the claim."
+      },
+      {
+        "id": "RF5",
+        "flag": "Polling every 100 ms from every client without justification.",
+        "why": "Load explodes and latency is still uneven."
+      }
+    ],
+    "hint_ladder": [
+      {
+        "for": "client_clock_authority",
+        "neutral_prompt": "Who decides how much time a player has left?",
+        "technical_hint": "Consider which side's clock can be trusted.",
+        "reveal": "The server tracks each clock from its own timestamps and decides timeouts."
+      },
+      {
+        "for": "move_not_persisted_before_ack",
+        "neutral_prompt": "What happens to a live game if the server handling it restarts?",
+        "technical_hint": "Think about when a move becomes durable compared with when the player is told it succeeded.",
+        "reveal": "Persist each move before acknowledging it, then rebuild the game from stored moves."
+      },
+      {
+        "for": "cross_server_routing_missing",
+        "neutral_prompt": "If the two players are connected to different servers, how does a move reach the opponent?",
+        "technical_hint": "Think about how a server finds where a game or a player lives.",
+        "reveal": "Route by game ID to one owner, or publish moves on a channel per game."
+      },
+      {
+        "for": "duplicate_move_on_retry",
+        "neutral_prompt": "What if a player's app sends the same move twice after a network blip?",
+        "technical_hint": "Think about how the server can recognise a repeat.",
+        "reveal": "Give each move a sequence number and ignore ones already applied."
+      }
+    ]
+  },
+  "artifacts_evidence_stopping": {
+    "artifacts": {
+      "primary": [
+        "hld",
+        "sequence"
+      ],
+      "optional": [
+        {
+          "tab": "schema",
+          "relevant_when": "Persistence of games and moves, or recovery, is discussed."
+        },
+        {
+          "tab": "api",
+          "relevant_when": "Game creation, the move message format, or reconnect protocol is discussed."
+        }
+      ],
+      "sequence_focus": "A move from player A to player B through the server, and the reconnect flow.",
+      "design_time_minutes": {
+        "hld": 10,
+        "sequence": 6,
+        "schema": 4,
+        "api": 4
+      }
+    },
+    "competencies": {
+      "requirements": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "Asks about time controls, disconnect rules, latency."
+      },
+      "estimation": {
+        "relevant": true,
+        "min_evidence": 0,
+        "look_for": "Connections and moves per second. Required only for mid and senior."
+      },
+      "high_level_design": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "Real-time connection tier, authoritative game handling, storage."
+      },
+      "data_and_apis": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "Game and move model, move message with sequence number."
+      },
+      "deep_dive": {
+        "relevant": true,
+        "min_evidence": 2,
+        "look_for": "Clocks, ordering, reconnection, crash recovery, routing."
+      },
+      "tradeoffs": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "In-memory vs shared state, WebSocket vs alternatives, latency vs durability."
+      }
+    },
+    "stopping_conditions": [
+      "Stop probing clocks once server authority and the timeout decision are clear.",
+      "Ask at most two follow-ups on the same point, then move on.",
+      "Do not introduce spectators or multi-region for fresher_junior unless the learner has shown depth 3 or higher.",
+      "Enter wrap-up at the closing reserve."
+    ],
+    "strong_answer_outline": [
+      "Clarifies time controls, the reconnect window and the latency target.",
+      "Persistent connections; the server validates every move and owns the board and clocks.",
+      "Each move carries a sequence number; duplicates and out-of-turn moves are rejected; both players get the same order.",
+      "Moves are persisted before acknowledgement; a crashed game is rebuilt from stored moves and timestamps.",
+      "Players on different servers are connected by routing on game ID or a per-game channel.",
+      "Reconnect sends the full current state; the clock keeps running during a disconnect on the player's turn.",
+      "Optional: measured lag compensation within a cap; a separate spectator path."
+    ]
+  }
+}

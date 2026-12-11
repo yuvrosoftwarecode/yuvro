@@ -1,0 +1,685 @@
+{
+  "levels": {
+    "fresher": {
+      "Routing and app structure": {
+        "core": [
+          {
+            "id": "p1",
+            "ability": "Explains what routing means in a single-page app and why it matters for moving between views.",
+            "concept": "Routing purpose"
+          },
+          {
+            "id": "p2",
+            "ability": "Describes how a router maps a URL path to a specific page component.",
+            "concept": "Path to component"
+          },
+          {
+            "id": "p3",
+            "ability": "Explains the difference between a home page route and a nested route under a parent path.",
+            "concept": "Nested routes"
+          },
+          {
+            "id": "p4",
+            "ability": "Describes how a shared layout stays visible while only the inner content changes between pages.",
+            "concept": "Shared layout"
+          },
+          {
+            "id": "p5",
+            "ability": "Explains how a link element lets users navigate without a full page reload.",
+            "concept": "Client navigation"
+          },
+          {
+            "id": "p6",
+            "ability": "Describes how to show a not-found page when the URL does not match any route.",
+            "concept": "Fallback route"
+          },
+          {
+            "id": "p7",
+            "ability": "Explains how to read a value from the URL, like an item id, to show the right content.",
+            "concept": "URL parameters"
+          },
+          {
+            "id": "p8",
+            "ability": "Describes a sensible folder structure for pages, shared components and layout files in a small app.",
+            "concept": "Folder structure"
+          }
+        ],
+        "depth": [
+          {
+            "id": "d1",
+            "ability": "Walks through how they would plan routes for a small app with a list page and a detail page.",
+            "concept": "Route planning"
+          },
+          {
+            "id": "d2",
+            "ability": "Explains how they would keep a header and footer fixed while the middle content changes per route.",
+            "concept": "Layout composition"
+          },
+          {
+            "id": "d3",
+            "ability": "Describes how they would decide where to place a route guard or redirect for pages that need a login.",
+            "concept": "Route protection"
+          }
+        ],
+        "avoid": [
+          "How to configure a build tool or bundler for routing",
+          "Advanced data loading patterns tied to routing",
+          "Server-side rendering and hydration details",
+          "Deep state management across routes"
+        ],
+        "type": "scenario",
+        "approved": true,
+        "check_issues": []
+      },
+      "Effects and data fetching": {
+        "core": [
+          {
+            "id": "p1",
+            "ability": "Explains what an effect is for and when a component needs one.",
+            "concept": "Purpose of effects"
+          },
+          {
+            "id": "p2",
+            "ability": "Describes how to fetch data when a component first appears on the page.",
+            "concept": "Fetch on mount"
+          },
+          {
+            "id": "p3",
+            "ability": "Explains how to keep loading, success and error states while fetching data.",
+            "concept": "Loading and error states"
+          },
+          {
+            "id": "p4",
+            "ability": "Describes how to stop an effect from updating a component after it is gone.",
+            "concept": "Cleanup on unmount"
+          },
+          {
+            "id": "p5",
+            "ability": "Explains why an effect can run too many times and how to control when it runs.",
+            "concept": "Dependency control"
+          },
+          {
+            "id": "p6",
+            "ability": "Describes how to fetch new data when an input value changes.",
+            "concept": "Refetch on change"
+          },
+          {
+            "id": "p7",
+            "ability": "Explains how to avoid firing a request on every keystroke while searching.",
+            "concept": "Debouncing requests"
+          },
+          {
+            "id": "p8",
+            "ability": "Describes how to show a list of items after the data arrives.",
+            "concept": "Rendering fetched data"
+          }
+        ],
+        "depth": [
+          {
+            "id": "d1",
+            "ability": "Explains why a request may finish after the user leaves the page and how to handle it safely.",
+            "concept": "Stale response handling"
+          },
+          {
+            "id": "d2",
+            "ability": "Compares fetching data inside an effect with fetching it before the page renders, and gives a reason for the choice.",
+            "concept": "Fetch timing tradeoffs"
+          },
+          {
+            "id": "d3",
+            "ability": "Describes how to retry a failed request and tell the user what happened.",
+            "concept": "Failure recovery"
+          }
+        ],
+        "avoid": [
+          "How to set up routing between pages",
+          "How to manage shared state across the app",
+          "How to write TypeScript types for fetched data",
+          "How to style loading spinners with a UI library"
+        ],
+        "type": "scenario",
+        "approved": true,
+        "check_issues": []
+      },
+      "Components, JSX and props": {
+        "core": [
+          {
+            "id": "p1",
+            "ability": "Explains what a component is and why splitting a UI into components helps.",
+            "concept": "Component purpose"
+          },
+          {
+            "id": "p2",
+            "ability": "Describes how JSX differs from plain HTML and why it is used in React.",
+            "concept": "JSX basics"
+          },
+          {
+            "id": "p3",
+            "ability": "Explains how props pass data from a parent component to a child component.",
+            "concept": "Props flow"
+          },
+          {
+            "id": "p4",
+            "ability": "Describes how to reuse one component in several places with different props.",
+            "concept": "Component reuse"
+          },
+          {
+            "id": "p5",
+            "ability": "Explains why props should be treated as read-only inside a component.",
+            "concept": "Props immutability"
+          },
+          {
+            "id": "p6",
+            "ability": "Describes how to render a list of items with a component and give each item a stable key.",
+            "concept": "Lists and keys"
+          },
+          {
+            "id": "p7",
+            "ability": "Explains how to pass a function as a prop so a child can notify its parent.",
+            "concept": "Callback props"
+          },
+          {
+            "id": "p8",
+            "ability": "Describes how to split a large component into smaller child components.",
+            "concept": "Component composition"
+          }
+        ],
+        "depth": [
+          {
+            "id": "d1",
+            "ability": "Explains what happens when a parent re-renders and how child components receive new props.",
+            "concept": "Re-render with props"
+          },
+          {
+            "id": "d2",
+            "ability": "Describes how to handle a prop that is missing or optional with a sensible default.",
+            "concept": "Default props"
+          },
+          {
+            "id": "d3",
+            "ability": "Explains how children passed between component tags are used inside a component.",
+            "concept": "Children prop"
+          }
+        ],
+        "avoid": [
+          "How to manage state with hooks like useState",
+          "How to fetch data inside effects",
+          "How to set up routing between pages",
+          "Advanced memoization and performance tuning"
+        ],
+        "type": "concept",
+        "approved": true,
+        "check_issues": []
+      },
+      "JavaScript fundamentals": {
+        "core": [
+          {
+            "id": "p1",
+            "ability": "Explains the difference between let, const and var and when each is appropriate.",
+            "concept": "Variable declarations"
+          },
+          {
+            "id": "p2",
+            "ability": "Describes what a function is, how arguments are passed, and what a return value is.",
+            "concept": "Functions and arguments"
+          },
+          {
+            "id": "p3",
+            "ability": "Explains how arrays and objects store data and how to read a value from them.",
+            "concept": "Arrays and objects"
+          },
+          {
+            "id": "p4",
+            "ability": "Explains what a callback is and why functions can be passed as values.",
+            "concept": "Callbacks as values"
+          },
+          {
+            "id": "p5",
+            "ability": "Describes how a comparison works with strict equality and why type matters.",
+            "concept": "Equality and types"
+          },
+          {
+            "id": "p6",
+            "ability": "Explains how a loop or array method like map or filter processes a list of items.",
+            "concept": "Iterating over lists"
+          },
+          {
+            "id": "p7",
+            "ability": "Explains what a promise represents and how to handle a result that arrives later.",
+            "concept": "Promises basics"
+          },
+          {
+            "id": "p8",
+            "ability": "Describes what scope means and how a variable is visible inside and outside a function.",
+            "concept": "Scope and visibility"
+          }
+        ],
+        "depth": [
+          {
+            "id": "d1",
+            "ability": "Explains why copying an object or array can still share nested data and how that causes surprises.",
+            "concept": "Reference vs value"
+          },
+          {
+            "id": "d2",
+            "ability": "Explains how the this keyword is decided when a function is called in different ways.",
+            "concept": "this binding"
+          },
+          {
+            "id": "d3",
+            "ability": "Explains what happens step by step when a function runs later through a callback or promise.",
+            "concept": "Async flow order"
+          }
+        ],
+        "avoid": [
+          "How to write or structure React components and JSX",
+          "How to manage state and handle events in React",
+          "How to use effects or fetch data in React",
+          "How to set up routing and app structure in React"
+        ],
+        "type": "concept",
+        "approved": true,
+        "check_issues": []
+      },
+      "State and events": {
+        "core": [
+          {
+            "id": "p1",
+            "ability": "Explains how to add state to a component using the state hook.",
+            "concept": "useState hook"
+          },
+          {
+            "id": "p2",
+            "ability": "Describes how to update state in response to a user event like a click.",
+            "concept": "Event handling"
+          },
+          {
+            "id": "p3",
+            "ability": "Explains why state updates may be asynchronous and how to handle them correctly.",
+            "concept": "Asynchronous state updates"
+          },
+          {
+            "id": "p4",
+            "ability": "Describes how to pass a callback to a child component to update parent state.",
+            "concept": "Lifting state up"
+          },
+          {
+            "id": "p5",
+            "ability": "Explains how to manage form input values using state.",
+            "concept": "Controlled components"
+          },
+          {
+            "id": "p6",
+            "ability": "Describes how to update an object or array in state without mutating it directly.",
+            "concept": "Immutable state updates"
+          },
+          {
+            "id": "p7",
+            "ability": "Explains how to use the functional form of setState when the new state depends on the previous state.",
+            "concept": "Functional updates"
+          }
+        ],
+        "depth": [
+          {
+            "id": "d1",
+            "ability": "Explains why state updates are batched and how that affects multiple updates in one event handler.",
+            "concept": "Batching"
+          },
+          {
+            "id": "d2",
+            "ability": "Describes how to avoid stale state by using the latest state in event handlers.",
+            "concept": "Stale state"
+          }
+        ],
+        "avoid": [
+          "Questions about useEffect or data fetching",
+          "Questions about routing or navigation",
+          "Questions about component composition or props validation",
+          "Questions about performance optimization with useMemo or useCallback"
+        ],
+        "type": "scenario",
+        "approved": true,
+        "check_issues": []
+      }
+    },
+    "junior": {
+      "Rendering and performance basics": {
+        "core": [
+          {
+            "id": "p1",
+            "ability": "Explains why a component re-renders when its parent re-renders, even if its own props did not change.",
+            "concept": "Parent-driven re-renders"
+          },
+          {
+            "id": "p2",
+            "ability": "Describes how to observe unnecessary re-renders using browser dev tools or console logging in a render.",
+            "concept": "Spotting re-renders"
+          },
+          {
+            "id": "p3",
+            "ability": "Explains what the key prop does in a list and why a wrong key causes extra work.",
+            "concept": "List keys"
+          },
+          {
+            "id": "p4",
+            "ability": "Describes how to avoid passing a brand-new object or function as a prop on every render.",
+            "concept": "Stable prop references"
+          },
+          {
+            "id": "p5",
+            "ability": "Explains when memoizing a component or a value is worth it and when it adds cost without benefit.",
+            "concept": "Memoization trade-offs"
+          },
+          {
+            "id": "p6",
+            "ability": "Describes how to keep a fast-changing input value from re-rendering a large sibling list.",
+            "concept": "Isolating fast state"
+          },
+          {
+            "id": "p7",
+            "ability": "Explains how splitting a big component into smaller ones can reduce the work done on each update.",
+            "concept": "Component splitting"
+          },
+          {
+            "id": "p8",
+            "ability": "Describes how to measure whether a change actually made the screen faster rather than guessing.",
+            "concept": "Measuring improvement"
+          }
+        ],
+        "depth": [
+          {
+            "id": "d1",
+            "ability": "Walks through a step-by-step plan to find which component is re-rendering too often in a slow screen.",
+            "concept": "Debug plan"
+          },
+          {
+            "id": "d2",
+            "ability": "Explains why a memoized child still re-renders when a parent passes a new function each time.",
+            "concept": "Broken memoization"
+          },
+          {
+            "id": "d3",
+            "ability": "Compares fixing a slow list by memoizing items versus restructuring state, and gives a reason for the choice.",
+            "concept": "Fix comparison"
+          }
+        ],
+        "avoid": [
+          "How to write custom hooks or manage hook dependencies in detail",
+          "Global state libraries and their setup",
+          "Server-side rendering and data fetching patterns",
+          "Writing or reading actual component code"
+        ],
+        "type": "scenario",
+        "approved": true,
+        "check_issues": []
+      },
+      "State management": {
+        "core": [
+          {
+            "id": "p1",
+            "ability": "Explains where a piece of shared state should live in the component tree and why.",
+            "concept": "State placement"
+          },
+          {
+            "id": "p2",
+            "ability": "Describes how to lift state up so two sibling components stay in sync.",
+            "concept": "Lifting state up"
+          },
+          {
+            "id": "p3",
+            "ability": "Explains the difference between local component state and app-wide state and when each is right.",
+            "concept": "Local versus global"
+          },
+          {
+            "id": "p4",
+            "ability": "Describes how to keep a form's input values in state and update them on change.",
+            "concept": "Controlled inputs"
+          },
+          {
+            "id": "p5",
+            "ability": "Explains how to avoid unnecessary re-renders when state changes in a parent.",
+            "concept": "Re-render awareness"
+          },
+          {
+            "id": "p6",
+            "ability": "Describes how to reset or clear state when a user logs out or switches views.",
+            "concept": "State resetting"
+          },
+          {
+            "id": "p7",
+            "ability": "Explains how to handle loading, error and empty states for data fetched into state.",
+            "concept": "Async state handling"
+          }
+        ],
+        "depth": [
+          {
+            "id": "d1",
+            "ability": "Explains why copying an object or array before updating state matters and what breaks otherwise.",
+            "concept": "Immutable updates"
+          },
+          {
+            "id": "d2",
+            "ability": "Describes how to derive a value from existing state instead of storing it twice.",
+            "concept": "Derived state"
+          },
+          {
+            "id": "d3",
+            "ability": "Explains how to keep state in sync when a prop changes, and why that can be risky.",
+            "concept": "Prop to state sync"
+          }
+        ],
+        "avoid": [
+          "How to set up a global store library with reducers and middleware, too advanced for junior",
+          "What a hook's dependency array does internally, belongs to Hooks in depth",
+          "How to validate form fields and call an API, belongs to Forms and API integration",
+          "What state is in general, too basic for this level"
+        ],
+        "type": "scenario",
+        "approved": true,
+        "check_issues": []
+      },
+      "Hooks in depth": {
+        "core": [
+          {
+            "id": "p1",
+            "ability": "Explains what a hook is and why function components use them instead of class lifecycle methods.",
+            "concept": "Hooks purpose"
+          },
+          {
+            "id": "p2",
+            "ability": "Describes how the dependency array of an effect controls when the effect runs.",
+            "concept": "Effect dependencies"
+          },
+          {
+            "id": "p3",
+            "ability": "Explains how to keep a value stable across renders with a memo hook and when that helps.",
+            "concept": "Memoizing values"
+          },
+          {
+            "id": "p4",
+            "ability": "Describes how to hold and update local component state with a state hook.",
+            "concept": "Local state"
+          },
+          {
+            "id": "p5",
+            "ability": "Explains how to run cleanup logic when a component unmounts or before an effect re-runs.",
+            "concept": "Effect cleanup"
+          },
+          {
+            "id": "p6",
+            "ability": "Describes how to share reusable logic between components by writing a custom hook.",
+            "concept": "Custom hooks"
+          },
+          {
+            "id": "p7",
+            "ability": "Explains why hooks must be called at the top level and not inside conditions or loops.",
+            "concept": "Rules of hooks"
+          }
+        ],
+        "depth": [
+          {
+            "id": "d1",
+            "ability": "Diagnoses an effect that runs on every render and explains the fix using the dependency array.",
+            "concept": "Runaway effects"
+          },
+          {
+            "id": "d2",
+            "ability": "Explains how a stale value captured by an effect or callback can cause wrong behavior and how to avoid it.",
+            "concept": "Stale closures"
+          },
+          {
+            "id": "d3",
+            "ability": "Compares holding derived data in state versus computing it during render, and justifies the choice.",
+            "concept": "Derived state"
+          }
+        ],
+        "avoid": [
+          "How to configure a global store or reducers for app-wide state",
+          "How to write or structure form validation and API calls",
+          "How React reconciles the virtual tree and schedules renders internally",
+          "What a class component lifecycle method does in detail"
+        ],
+        "type": "scenario",
+        "approved": true,
+        "check_issues": []
+      },
+      "Forms and API integration": {
+        "core": [
+          {
+            "id": "p1",
+            "ability": "Explains how to keep form field values in component state and update them as the user types.",
+            "concept": "Controlled inputs"
+          },
+          {
+            "id": "p2",
+            "ability": "Describes how to stop the browser's default submit and handle the form submission in code.",
+            "concept": "Submit handling"
+          },
+          {
+            "id": "p3",
+            "ability": "Explains how to validate fields and show an error message under each field after submit.",
+            "concept": "Field validation"
+          },
+          {
+            "id": "p4",
+            "ability": "Describes how to fetch data from an API when a component first appears and store the result.",
+            "concept": "Data fetching"
+          },
+          {
+            "id": "p5",
+            "ability": "Explains how to show loading and error states while an API request is in progress.",
+            "concept": "Loading and errors"
+          },
+          {
+            "id": "p6",
+            "ability": "Describes how to send form data to an API and handle the response after submit.",
+            "concept": "Submitting to API"
+          },
+          {
+            "id": "p7",
+            "ability": "Explains how to disable the submit button while a request is running to avoid double submits.",
+            "concept": "Preventing double submit"
+          }
+        ],
+        "depth": [
+          {
+            "id": "d1",
+            "ability": "Explains why a form with many fields may re-render too often and how to keep typing smooth.",
+            "concept": "Form re-render cost"
+          },
+          {
+            "id": "d2",
+            "ability": "Describes how to clean up or ignore an API response that arrives after the component is gone.",
+            "concept": "Stale responses"
+          },
+          {
+            "id": "d3",
+            "ability": "Explains how to reset the form and its errors after a successful submit.",
+            "concept": "Form reset"
+          }
+        ],
+        "avoid": [
+          "How to set up a global state store for forms",
+          "How to memoize components with deep hook patterns",
+          "How to configure a test runner for form tests",
+          "How to set up server-side rendering for form pages"
+        ],
+        "type": "scenario",
+        "approved": true,
+        "check_issues": []
+      },
+      "JavaScript in practice": {
+        "core": [
+          {
+            "id": "p1",
+            "ability": "Explains the difference between var, let and const and when to use each.",
+            "concept": "Variable declarations"
+          },
+          {
+            "id": "p2",
+            "ability": "Describes how arrow functions differ from regular functions, especially around this.",
+            "concept": "Function forms and this"
+          },
+          {
+            "id": "p3",
+            "ability": "Explains how to use map, filter and reduce to transform an array and why each is chosen.",
+            "concept": "Array methods"
+          },
+          {
+            "id": "p4",
+            "ability": "Describes how to destructure objects and arrays and why it makes code clearer.",
+            "concept": "Destructuring"
+          },
+          {
+            "id": "p5",
+            "ability": "Explains how promises work and how to handle success and failure with async code.",
+            "concept": "Promises and async"
+          },
+          {
+            "id": "p6",
+            "ability": "Describes how to check for equality of values and why strict comparison is usually preferred.",
+            "concept": "Equality and types"
+          },
+          {
+            "id": "p7",
+            "ability": "Explains how to copy an object or array without mutating the original and why that matters.",
+            "concept": "Immutability basics"
+          },
+          {
+            "id": "p8",
+            "ability": "Describes how to read and use optional chaining and default values safely.",
+            "concept": "Safe property access"
+          }
+        ],
+        "depth": [
+          {
+            "id": "d1",
+            "ability": "Explains how closures keep access to outer variables and gives a practical use case.",
+            "concept": "Closures in practice"
+          },
+          {
+            "id": "d2",
+            "ability": "Describes how the event loop handles async callbacks and why order of logs can surprise people.",
+            "concept": "Event loop order"
+          },
+          {
+            "id": "d3",
+            "ability": "Explains how to avoid shared mutable state bugs when passing objects between functions.",
+            "concept": "Mutation pitfalls"
+          }
+        ],
+        "avoid": [
+          "How to write custom hooks and their dependency rules",
+          "How to design a global state store and its reducers",
+          "How to memoize components to fix re-render performance",
+          "How to set up a test runner and write test cases"
+        ],
+        "type": "concept",
+        "approved": true,
+        "check_issues": []
+      }
+    }
+  },
+  "interview": "React.js",
+  "version": 1
+}

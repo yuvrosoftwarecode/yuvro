@@ -1,0 +1,549 @@
+{
+  "card_version": "1.0",
+  "status": "draft_for_cto_review",
+  "identity": {
+    "id": "SD42",
+    "title": "Design a Distributed Message Queue like Kafka",
+    "category": "senior",
+    "initial_scenario": "Let's design a distributed message queue, in the spirit of Kafka. Many services publish events to named topics, and other services consume them, at company scale. Start by asking me what you need about the requirements.",
+    "disclaimer": "Hypothetical exercise. The learner is not expected to recite Kafka internals; any mechanism that meets the guarantees is acceptable."
+  },
+  "scope": {
+    "functional": [
+      {
+        "id": "F1",
+        "text": "Producers publish messages to a named topic, optionally with a key."
+      },
+      {
+        "id": "F2",
+        "text": "Topics are split into partitions; messages with the same key go to the same partition."
+      },
+      {
+        "id": "F3",
+        "text": "Consumers read messages in order within a partition and can re-read from an earlier position."
+      },
+      {
+        "id": "F4",
+        "text": "Consumer groups share the partitions of a topic; each partition is read by one member of a group at a time."
+      },
+      {
+        "id": "F5",
+        "text": "A group's read position survives consumer restarts."
+      },
+      {
+        "id": "F6",
+        "text": "Messages are kept for a configured retention period, then deleted."
+      }
+    ],
+    "non_functional": [
+      {
+        "id": "N1",
+        "text": "A message acknowledged at the strongest durability setting is not lost if any single broker fails."
+      },
+      {
+        "id": "N2",
+        "text": "Order is preserved within a partition."
+      },
+      {
+        "id": "N3",
+        "text": "At most one leader can commit or acknowledge writes for a partition at the strongest durability setting at any time; a deposed leader may append locally but can never get those writes acknowledged as committed."
+      },
+      {
+        "id": "N4",
+        "text": "Throughput: see workload. Publish latency p99 under about 50 ms within a region at the strongest durability setting."
+      },
+      {
+        "id": "N5",
+        "text": "Default delivery is at least once; duplicates are possible and must be explainable."
+      }
+    ],
+    "out_of_scope": [
+      "Stream processing and joins",
+      "Schema registry",
+      "A UI",
+      "Authentication details beyond naming them"
+    ],
+    "stretch_scope": [
+      "Cross-region replication",
+      "Exactly-once processing within the system",
+      "Tiered storage to object storage",
+      "Multi-tenant quotas"
+    ]
+  },
+  "workload": {
+    "estimation_meaningful": true,
+    "estimation_focus": "Ingress, replication factor and retention drive storage and network; partition count drives metadata and parallelism.",
+    "by_level": {
+      "fresher_junior": "One team's cluster: 20,000 messages per second, 1 KB each, 3 replicas, 3-day retention.",
+      "mid": "200,000 messages per second, 1 KB each, 3 replicas, 7-day retention, 100 topics.",
+      "senior": "2 million messages per second at peak, about 1 KB each (about 2 GB/s ingress), 3 replicas, 7-day retention, 500 topics and about 20,000 partitions; on average each message is read by 3 consumer groups."
+    },
+    "sensible_ranges": "Senior storage is about 2 GB/s x 86,400 s x 7 days x 3 replicas, roughly 3.6 PB. Anything within a factor of about 3 with the right shape is fine."
+  },
+  "pressure_point": {
+    "main": "What an acknowledgement promises, and how a partition keeps ordered, durable data with exactly one committing leader when brokers fail.",
+    "guarantees": [
+      {
+        "id": "G1",
+        "text": "A write acknowledged at the strongest durability setting is not lost when one broker fails."
+      },
+      {
+        "id": "G2",
+        "text": "Messages in one partition are delivered in the order they were appended."
+      },
+      {
+        "id": "G3",
+        "text": "At most one leader can commit writes for a partition at a time; a deposed leader's writes are rejected or never acknowledged (fencing by epoch or term, or leases)."
+      },
+      {
+        "id": "G4",
+        "text": "Consumer group progress survives consumer crashes; with at-least-once delivery, duplicates are possible and bounded."
+      },
+      {
+        "id": "G5",
+        "text": "Retention removes old data without blocking writes."
+      }
+    ]
+  },
+  "hidden_facts": [
+    {
+      "id": "H1",
+      "fact": "Brokers run in 3 availability zones and a whole zone can fail.",
+      "disclose_when": "The learner places replicas, or before Alex judges replica placement.",
+      "wording": "We run across three availability zones, and we have lost a whole zone before."
+    },
+    {
+      "id": "H2",
+      "fact": "Most producers accept at-least-once, but the payments team needs no duplicates from a single producer session.",
+      "disclose_when": "The learner discusses delivery semantics.",
+      "wording": "Most teams are fine with occasional duplicates, but payments wants no duplicates from a single producer."
+    },
+    {
+      "id": "H3",
+      "fact": "One topic carries about 40% of all traffic, and a few keys in it are very hot.",
+      "disclose_when": "The learner discusses partitioning or throughput.",
+      "wording": "One topic is about 40% of all traffic, and a handful of keys in it are extremely hot."
+    },
+    {
+      "id": "H4",
+      "fact": "Some consumer groups fall hours behind and then read old data at full speed.",
+      "disclose_when": "The learner discusses consumer reads, caching or disk performance.",
+      "wording": "Some consumers fall hours behind and then catch up as fast as they can."
+    },
+    {
+      "id": "H5",
+      "fact": "A network partition can cut off the current leader while it still believes it is the leader.",
+      "disclose_when": "The learner discusses leader election or failover, or before Alex judges fencing.",
+      "wording": "We've seen network splits where the old leader is cut off but doesn't know it."
+    }
+  ],
+  "levels": {
+    "fresher_junior": {
+      "baseline": [
+        "Clarifies ordering, durability and retention needs.",
+        "Topics, partitions and keys explained.",
+        "An append-only log per partition on disk.",
+        "Replication to other brokers in some form.",
+        "Consumers track a position (offset)."
+      ],
+      "ceiling": [
+        "Acknowledgement semantics",
+        "Leader election",
+        "Consumer groups and rebalancing"
+      ]
+    },
+    "mid": {
+      "baseline": [
+        "All fresher baseline items",
+        "Leader and followers per partition",
+        "When a write is acknowledged and what that guarantees",
+        "Consumer groups with partition assignment and committed offsets",
+        "At-least-once delivery and where duplicates come from"
+      ],
+      "ceiling": [
+        "Fencing a stale leader",
+        "Replica placement across zones",
+        "Hot partitions"
+      ]
+    },
+    "senior": {
+      "baseline": [
+        "All mid baseline items",
+        "How a new leader is chosen without losing acknowledged writes",
+        "Fencing a stale leader (epochs or terms)",
+        "Where cluster metadata lives and how it stays consistent",
+        "Replica placement across failure domains",
+        "Capacity estimate for storage and network",
+        "Backpressure and slow consumers"
+      ],
+      "ceiling": [
+        "Durability vs availability when replicas fall behind",
+        "Idempotent producers",
+        "Tiered storage",
+        "Cross-region replication"
+      ]
+    },
+    "depth_map": {
+      "1": "Requirements, topics, partitions, producers and consumers.",
+      "2": "Append-only log, offsets, keys and ordering.",
+      "3": "Replication, acknowledgement levels, consumer groups and committed offsets.",
+      "4": "Leader failover, fencing, metadata consensus, zone placement, hot partitions.",
+      "5": "Durability vs availability trade-offs, idempotent producers, exactly-once claims, tiered storage, cross-region."
+    }
+  },
+  "alternatives": {
+    "accepted": [
+      {
+        "id": "A1",
+        "approach": "Leader per partition with a tracked set of caught-up replicas; acknowledge once all caught-up replicas have the write; metadata in a consensus-backed controller.",
+        "valid_when": "Always valid.",
+        "trade_offs": "Flexible replica set; needs a minimum caught-up count to keep durability."
+      },
+      {
+        "id": "A2",
+        "approach": "Raft (or Paxos) per partition: a write is committed when a majority of replicas have it.",
+        "valid_when": "Always valid.",
+        "trade_offs": "Well-understood safety; more consensus groups to operate at 20,000 partitions."
+      },
+      {
+        "id": "A3",
+        "approach": "Quorum writes with majority acknowledgement (for example 2 of 3) and a term or epoch number.",
+        "valid_when": "Valid if leader fencing is addressed AND a new leader is chosen only from replicas that have every committed write (for example Raft's voting rule).",
+        "trade_offs": "Tolerates a slow replica without stalling."
+      },
+      {
+        "id": "A4",
+        "approach": "Chain replication.",
+        "valid_when": "Valid.",
+        "trade_offs": "Strong consistency with simple reads from the tail; latency grows with chain length."
+      },
+      {
+        "id": "A5",
+        "approach": "Separate stateless serving brokers from a replicated storage layer (BookKeeper-style or object storage).",
+        "valid_when": "Valid.",
+        "trade_offs": "Independent scaling; more moving parts and network hops."
+      },
+      {
+        "id": "A6",
+        "approach": "Pull-based consumers; or push with credit-based flow control.",
+        "valid_when": "Both valid if backpressure is handled.",
+        "trade_offs": "Pull handles slow consumers naturally; push can lower latency."
+      }
+    ],
+    "not_defects": [
+      {
+        "id": "ND1",
+        "text": "Not using ZooKeeper specifically; any consensus-backed metadata store is fine."
+      },
+      {
+        "id": "ND2",
+        "text": "Raft per partition instead of an in-sync-replica design."
+      },
+      {
+        "id": "ND3",
+        "text": "Not offering exactly-once delivery. Once H2 is disclosed, de-duplicating a single producer's retries (idempotent producer) becomes a requirement for that team."
+      },
+      {
+        "id": "ND4",
+        "text": "Storing consumer offsets in an internal topic, or in the metadata store."
+      },
+      {
+        "id": "ND5",
+        "text": "Describing a mechanism correctly without Kafka's names (ISR, high watermark, controller)."
+      },
+      {
+        "id": "ND6",
+        "text": "Ordering only within a partition, not across a topic."
+      },
+      {
+        "id": "ND7",
+        "text": "Choosing availability over durability for some topics, if the trade-off is stated."
+      }
+    ]
+  },
+  "failures_and_twists": {
+    "failure_scenarios": [
+      {
+        "id": "FS1",
+        "scenario": "The leader appends a write, acknowledges it, then dies before followers copy it.",
+        "applies_to": "Any replicated design.",
+        "depth": 3,
+        "good_answer_shows": "At the strongest setting, acknowledge only after the required replicas have it; with weaker settings this loss is explained and accepted."
+      },
+      {
+        "id": "FS2",
+        "scenario": "A network split cuts off the leader, a new leader is elected, and the old one still accepts writes.",
+        "applies_to": "Any leader-based design.",
+        "depth": 4,
+        "good_answer_shows": "Epoch or term numbers; followers and clients reject the old epoch; the old leader cannot reach a quorum.",
+        "requires_disclosed": [
+          "H5"
+        ]
+      },
+      {
+        "id": "FS3",
+        "scenario": "A whole availability zone fails.",
+        "applies_to": "Any design, once H1 is known.",
+        "depth": 4,
+        "good_answer_shows": "Replicas spread across zones; enough replicas survive to keep acknowledged data and elect a leader.",
+        "requires_disclosed": [
+          "H1"
+        ]
+      },
+      {
+        "id": "FS4",
+        "scenario": "A follower falls far behind and only one replica is up to date.",
+        "applies_to": "Designs with a caught-up replica set.",
+        "depth": 5,
+        "good_answer_shows": "A minimum number of caught-up replicas for acknowledgement; a clear choice between refusing writes and risking loss."
+      },
+      {
+        "id": "FS5",
+        "scenario": "A consumer processes a batch, then crashes before committing its offset.",
+        "applies_to": "Always.",
+        "depth": 3,
+        "good_answer_shows": "Messages are redelivered; consumers are idempotent or deduplicate; committing before processing would lose data instead."
+      },
+      {
+        "id": "FS6",
+        "scenario": "Consumers keep joining and leaving, causing repeated rebalances.",
+        "applies_to": "Consumer group designs.",
+        "depth": 4,
+        "good_answer_shows": "Rebalance cost understood; sticky or incremental assignment; heartbeat and session settings."
+      },
+      {
+        "id": "FS7",
+        "scenario": "The hot topic's hottest key saturates one partition.",
+        "applies_to": "Once H3 is known.",
+        "depth": 4,
+        "good_answer_shows": "Recognises per-key ordering limits; splits the key if ordering allows, or isolates it; does not promise to fix it by adding partitions alone.",
+        "requires_disclosed": [
+          "H3"
+        ]
+      },
+      {
+        "id": "FS8",
+        "scenario": "Brokers' disks fill up faster than retention frees space.",
+        "applies_to": "Senior.",
+        "depth": 4,
+        "good_answer_shows": "Segment-based deletion, quotas or backpressure, alerts, capacity headroom."
+      }
+    ],
+    "twists": [
+      {
+        "id": "T1",
+        "change": "The payments team needs no duplicates from a single producer (H2).",
+        "depth": 4
+      },
+      {
+        "id": "T2",
+        "change": "Replicate one topic to a second region for disaster recovery.",
+        "depth": 5
+      },
+      {
+        "id": "T3",
+        "change": "Retention for one topic becomes 90 days.",
+        "depth": 4
+      }
+    ]
+  },
+  "red_flags_and_hints": {
+    "concern_tags": [
+      {
+        "tag": "ack_before_replication_claimed_durable",
+        "type": "defect",
+        "meaning": "Acknowledges after a local write only, while claiming acknowledged writes survive a broker failure."
+      },
+      {
+        "tag": "no_leader_fencing",
+        "type": "defect",
+        "meaning": "Nothing stops a deposed leader from accepting writes."
+      },
+      {
+        "tag": "no_consensus_for_metadata",
+        "type": "defect",
+        "meaning": "Leader choice or partition ownership is decided without a consistent authority (for example, first broker to notice)."
+      },
+      {
+        "tag": "replicas_same_failure_domain",
+        "type": "risk",
+        "meaning": "Replica placement ignores zones (defect only once H1 is known and the learner claims zone tolerance)."
+      },
+      {
+        "tag": "offset_commit_order",
+        "type": "risk",
+        "meaning": "Offset commit timing would lose messages (commit before processing) without the learner saying so."
+      },
+      {
+        "tag": "global_ordering_assumed",
+        "type": "risk",
+        "meaning": "Assumes or promises ordering across a whole topic."
+      },
+      {
+        "tag": "exactly_once_claimed",
+        "type": "defect",
+        "meaning": "Claims end-to-end exactly-once delivery without idempotence or transactions."
+      },
+      {
+        "tag": "hot_partition",
+        "type": "risk",
+        "meaning": "No answer for a hot key or partition once H3 is known."
+      },
+      {
+        "tag": "durability_availability_tradeoff_unaddressed",
+        "type": "risk",
+        "meaning": "Does not say what happens when too few replicas are caught up."
+      },
+      {
+        "tag": "no_backpressure",
+        "type": "risk",
+        "meaning": "No handling for slow consumers or producers outpacing brokers."
+      },
+      {
+        "tag": "retention_unaddressed",
+        "type": "risk",
+        "meaning": "Never explains how data is deleted or disks are bounded."
+      },
+      {
+        "tag": "stale_leader_elected",
+        "type": "defect",
+        "meaning": "A replica that lacks committed writes can become leader (unclean election) without the learner choosing that trade-off."
+      },
+      {
+        "tag": "producer_duplicates_unhandled",
+        "type": "risk",
+        "meaning": "No way to stop a single producer's retries creating duplicates, once H2 is disclosed."
+      }
+    ],
+    "red_flags": [
+      {
+        "id": "RF1",
+        "flag": "Claiming exactly-once end to end with no mechanism.",
+        "why": "Not achievable without idempotence or transactions."
+      },
+      {
+        "id": "RF2",
+        "flag": "Promising global ordering across partitions.",
+        "why": "Contradicts horizontal scaling."
+      },
+      {
+        "id": "RF3",
+        "flag": "Acknowledging on local write while claiming no data loss.",
+        "why": "Loses data when the leader dies."
+      },
+      {
+        "id": "RF4",
+        "flag": "Electing a leader by whichever broker notices first.",
+        "why": "Split brain."
+      },
+      {
+        "id": "RF5",
+        "flag": "Storing every message as a row in a relational database.",
+        "why": "Will not meet throughput or retention economics; acceptable only at the fresher workload if justified."
+      },
+      {
+        "id": "RF6",
+        "flag": "A single controller with no failover.",
+        "why": "One failure stops all leadership changes."
+      }
+    ],
+    "hint_ladder": [
+      {
+        "for": "ack_before_replication_claimed_durable",
+        "neutral_prompt": "Walk me through what happens if the leader dies right after acknowledging a write.",
+        "technical_hint": "Think about when the acknowledgement is sent compared with when other replicas have the data.",
+        "reveal": "Acknowledge only after the required replicas have the write; otherwise the data can be lost."
+      },
+      {
+        "for": "no_leader_fencing",
+        "neutral_prompt": "What happens if the old leader is cut off but still thinks it's the leader?",
+        "technical_hint": "Think about how followers and producers can tell an old leader from a new one.",
+        "reveal": "Give each leadership term a number and reject writes from older terms."
+      },
+      {
+        "for": "no_consensus_for_metadata",
+        "neutral_prompt": "Who decides which broker leads a partition, and how do all brokers agree on it?",
+        "technical_hint": "Think about what has to stay consistent when the decider itself fails.",
+        "reveal": "Keep partition leadership in a consensus-backed store or controller quorum."
+      },
+      {
+        "for": "offset_commit_order",
+        "neutral_prompt": "What happens if a consumer crashes in the middle of a batch?",
+        "technical_hint": "Compare committing the offset before processing with committing after.",
+        "reveal": "Commit after processing and make processing idempotent; committing before processing loses messages."
+      }
+    ]
+  },
+  "artifacts_evidence_stopping": {
+    "artifacts": {
+      "primary": [
+        "hld",
+        "sequence"
+      ],
+      "optional": [
+        {
+          "tab": "api",
+          "relevant_when": "The produce, fetch and commit protocol is discussed."
+        },
+        {
+          "tab": "schema",
+          "relevant_when": "The metadata model (topics, partitions, replicas, epochs, offsets) is discussed."
+        }
+      ],
+      "sequence_focus": "A produce request with replication and acknowledgement, and a leader failover.",
+      "design_time_minutes": {
+        "hld": 10,
+        "sequence": 7,
+        "api": 4,
+        "schema": 4
+      }
+    },
+    "competencies": {
+      "requirements": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "Ordering scope, durability level, delivery semantics, retention."
+      },
+      "estimation": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "Storage, network and partition counts from the workload."
+      },
+      "high_level_design": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "Brokers, partitions, replication, metadata authority, clients."
+      },
+      "data_and_apis": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "Log segments and offsets, produce/fetch/commit semantics, metadata model."
+      },
+      "deep_dive": {
+        "relevant": true,
+        "min_evidence": 2,
+        "look_for": "Acknowledgements, failover, fencing, consumer offsets, hot partitions."
+      },
+      "tradeoffs": {
+        "relevant": true,
+        "min_evidence": 2,
+        "look_for": "Durability vs availability vs latency; pull vs push; replication schemes."
+      }
+    },
+    "stopping_conditions": [
+      "Do not quiz Kafka vocabulary; accept any mechanism that meets the guarantees.",
+      "Ask at most two follow-ups on the same point, then move on.",
+      "Once acknowledgement semantics and failover are clear, move to consumers or capacity.",
+      "Enter wrap-up at the closing reserve."
+    ],
+    "strong_answer_outline": [
+      "Clarifies ordering scope (per partition), durability levels, delivery semantics and retention.",
+      "Append-only segmented log per partition; consumers track offsets; keys map to partitions.",
+      "Leader per partition with replicas across zones; acknowledgement only after the required replicas have the write at the strongest setting.",
+      "Leadership kept in a consensus-backed metadata store; epochs or terms fence deposed leaders.",
+      "Consumer groups with assignment and committed offsets; at-least-once with idempotent consumers; explains where duplicates arise.",
+      "States the trade-off when too few replicas are caught up: refuse writes or risk loss.",
+      "Capacity estimate for storage and network; handles hot keys, slow consumers and retention."
+    ]
+  }
+}

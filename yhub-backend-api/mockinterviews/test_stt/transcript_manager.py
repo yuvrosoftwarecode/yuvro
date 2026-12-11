@@ -88,6 +88,17 @@ class TranscriptManager:
             events += self._apply(kind, item_id, text)
         return seq, events
 
+    def is_committed(self, item_id: str) -> bool:
+        """True once the segment's item has its seq (it was committed by the browser)."""
+        return item_id in self._seq_by_item
+
+    def parked_count(self, item_id: str) -> int:
+        return len(self._early_events.get(item_id, []))
+
+    def drop_parked(self, item_id: str) -> int:
+        """The browser cleared this open segment: its parked transcript events are never released."""
+        return len(self._early_events.pop(item_id, []))
+
     def on_commit_rejected(self) -> list[dict]:
         """OpenAI rejected the oldest commit that has no item yet (e.g. empty buffer): release it as failed."""
         if not self._awaiting_item:
@@ -116,8 +127,13 @@ class TranscriptManager:
         if not item_id:
             return []
         if item_id not in self._seq_by_item:
-            # Arrived before its committed event: keep it until we know its seq.
-            self._early_events.setdefault(item_id, []).append((kind, text))
+            # Arrived before its committed event: keep it until we know its seq. Sarvam partials are
+            # cumulative (the whole text so far), so only the newest one is kept: on commit the browser
+            # gets exactly the text it already received live, never older or repeated text.
+            parked = self._early_events.setdefault(item_id, [])
+            if kind == "partial":
+                parked[:] = [event for event in parked if event[0] != "partial"]
+            parked.append((kind, text))
             return []
         return self._apply(kind, item_id, text)
 

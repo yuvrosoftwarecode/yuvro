@@ -1,0 +1,541 @@
+{
+  "card_version": "1.0",
+  "status": "draft_for_cto_review",
+  "identity": {
+    "id": "SD02",
+    "title": "Design BookMyShow",
+    "category": "fresher_junior",
+    "initial_scenario": "Let's design the booking part of a movie ticketing app like BookMyShow. A user picks a show, sees the seat map, chooses seats and pays. Before you design anything, ask me whatever you need about the requirements.",
+    "disclaimer": "Hypothetical exercise. Not a description of BookMyShow's real architecture."
+  },
+  "scope": {
+    "functional": [
+      {
+        "id": "F1",
+        "text": "List the shows for a movie in a city (light; not the focus)."
+      },
+      {
+        "id": "F2",
+        "text": "Show the seat map of a show with current availability."
+      },
+      {
+        "id": "F3",
+        "text": "Select up to 10 seats and hold them while the user pays."
+      },
+      {
+        "id": "F4",
+        "text": "Pay through an external payment gateway."
+      },
+      {
+        "id": "F5",
+        "text": "Confirm the booking and issue a ticket once payment succeeds."
+      },
+      {
+        "id": "F6",
+        "text": "Release held seats if payment is not completed in time."
+      },
+      {
+        "id": "F7",
+        "text": "Cancel a confirmed booking (optional, only if time allows)."
+      }
+    ],
+    "non_functional": [
+      {
+        "id": "N1",
+        "text": "A seat is never confirmed to two bookings for the same show."
+      },
+      {
+        "id": "N2",
+        "text": "The seat map may be a few seconds stale; the confirmation decision must use authoritative data."
+      },
+      {
+        "id": "N3",
+        "text": "Hold and confirm requests respond within about 2 seconds at p95, excluding the payment page."
+      },
+      {
+        "id": "N4",
+        "text": "Booking stays available during popular releases."
+      },
+      {
+        "id": "N5",
+        "text": "No user is charged without getting a ticket or a refund."
+      }
+    ],
+    "out_of_scope": [
+      "Movie catalogue and theatre onboarding",
+      "Recommendations and reviews",
+      "Food and add-ons",
+      "Dynamic pricing",
+      "Search ranking"
+    ],
+    "stretch_scope": [
+      "Blockbuster first-day sales spike and a waiting room",
+      "Partner theatres that own their seat inventory behind their own API",
+      "Multi-region deployment"
+    ]
+  },
+  "workload": {
+    "estimation_meaningful": true,
+    "estimation_focus": "Contention on a single popular show matters more than national totals.",
+    "by_level": {
+      "fresher_junior": "One large city: about 300 screens, 1,500 shows a day, about 250 seats per show. Normal peak about 200 hold attempts per minute.",
+      "mid": "National: about 5,000 screens, 25,000 shows a day. Normal peak about 2,000 hold attempts per minute.",
+      "senior": "National, plus blockbuster openings: 100,000+ users arrive in the first few minutes for a few hundred shows, most aiming at the same middle rows."
+    },
+    "sensible_ranges": "Any estimate within a factor of about 3 is fine. What matters is noticing that contention is concentrated on a few seats of a few shows."
+  },
+  "pressure_point": {
+    "main": "Two users must never end up with confirmed tickets for the same seat, from the first hold through payment and confirmation.",
+    "guarantees": [
+      {
+        "id": "G1",
+        "text": "At most one confirmed booking per (show, seat)."
+      },
+      {
+        "id": "G2",
+        "text": "A hold expires after the hold window and the seat becomes available again, even if the holder's client disappears."
+      },
+      {
+        "id": "G3",
+        "text": "A successful payment ends in exactly one confirmed booking or in a refund. No money without a ticket."
+      },
+      {
+        "id": "G4",
+        "text": "Retried or duplicated requests (double clicks, client retries, duplicate callbacks) do not create a second booking or a second charge."
+      }
+    ]
+  },
+  "hidden_facts": [
+    {
+      "id": "H1",
+      "fact": "The hold window is 8 minutes.",
+      "disclose_when": "The learner asks how long seats are held, or before Alex judges any hold-expiry design.",
+      "wording": "Seats are held for 8 minutes while the user pays."
+    },
+    {
+      "id": "H2",
+      "fact": "The payment gateway reports the result by callback. Callbacks can arrive up to 15 minutes late and sometimes more than once. The gateway can also be queried by order ID.",
+      "disclose_when": "The learner designs the payment step, or before Alex judges payment-result handling.",
+      "wording": "The gateway calls you back with the result. Callbacks can be up to 15 minutes late and can arrive twice. You can also ask the gateway for an order's status."
+    },
+    {
+      "id": "H3",
+      "fact": "Seats in one booking are all-or-nothing.",
+      "disclose_when": "The learner discusses selecting several seats.",
+      "wording": "If someone books four seats, they get all four or none."
+    },
+    {
+      "id": "H4",
+      "fact": "For a blockbuster, about 70% of seats sell in the first 10 minutes and many users target the same middle rows.",
+      "disclose_when": "The learner discusses scale or contention, or the depth reaches level 4.",
+      "wording": "For a big release, most seats go in the first ten minutes, and everyone wants the same middle rows."
+    },
+    {
+      "id": "H5",
+      "fact": "Theatre staff can block seats (broken seat, VIP) at any time.",
+      "disclose_when": "Only as a twist at depth 3 or higher.",
+      "wording": "Theatre staff can block a seat at any moment, even during a sale."
+    }
+  ],
+  "levels": {
+    "fresher_junior": {
+      "baseline": [
+        "Clarifies hold, payment and confirmation requirements before designing.",
+        "APIs for seat map, hold and confirm, with clear inputs and outputs.",
+        "A data model where the state of each seat for each show is explicit.",
+        "One correct mechanism that stops two confirmed bookings for the same seat (unique constraint, conditional update, or a row lock inside a short transaction).",
+        "A way for holds to expire without the client's help.",
+        "Treats the payment gateway as an external system that can fail."
+      ],
+      "ceiling": [
+        "Idempotency keys",
+        "Payment-result edge cases",
+        "Reconciliation",
+        "Seat-map caching with defined staleness",
+        "Hot-show contention"
+      ]
+    },
+    "mid": {
+      "baseline": [
+        "All fresher baseline items",
+        "Idempotent payment-result handling",
+        "A payment arriving after the hold expired, with a refund or re-allocation path",
+        "Seat-map cache with an authoritative check on confirm",
+        "Partitioning by show where needed"
+      ],
+      "ceiling": [
+        "Hot-show contention strategies",
+        "Admission control or a waiting room",
+        "Multi-region trade-offs"
+      ]
+    },
+    "senior": {
+      "baseline": [
+        "All mid baseline items",
+        "Failure analysis across the booking-payment boundary",
+        "A reconciliation process with the gateway",
+        "Capacity reasoning for a blockbuster opening",
+        "What to monitor and alert on"
+      ],
+      "ceiling": [
+        "Partner-owned inventory",
+        "Consistency with external systems",
+        "Graceful degradation under overload"
+      ]
+    },
+    "depth_map": {
+      "1": "Requirements, APIs, basic components.",
+      "2": "Seat-state data model and the two-users-one-seat race.",
+      "3": "Hold expiry, payment callbacks, idempotency, caching staleness.",
+      "4": "Crash between charge and confirm, hot-show contention, partitioning.",
+      "5": "Blockbuster admission control, partner inventory, reconciliation at scale."
+    }
+  },
+  "alternatives": {
+    "accepted": [
+      {
+        "id": "A1",
+        "approach": "One relational database with a uniqueness rule on (show, seat) for active holds and confirmed bookings: a partial unique index (where status is HELD or BOOKED) or a nullable 'active seat' column with a unique constraint.",
+        "valid_when": "Always valid at the stated workload.",
+        "trade_offs": "Simple and strongly correct. A plain unique constraint cannot depend on time, so an expired hold keeps its slot until it is released (sweeper or release-on-conflict); the design must say how."
+      },
+      {
+        "id": "A2",
+        "approach": "Conditional update on a show_seats row: set HELD only where the status is AVAILABLE (or the hold has expired), and check the affected row count.",
+        "valid_when": "Always valid.",
+        "trade_offs": "No lock waits; the multi-seat case needs one transaction or an all-or-nothing update."
+      },
+      {
+        "id": "A3",
+        "approach": "Row locks (SELECT ... FOR UPDATE) inside a short transaction that only covers the hold or confirm step.",
+        "valid_when": "Valid if the transaction never spans the payment page.",
+        "trade_offs": "Lock waits under contention; deadlocks possible for multi-seat bookings without ordered locking."
+      },
+      {
+        "id": "A4",
+        "approach": "Holds in an in-memory store (for example Redis) with a TTL, with the database as the source of truth at confirmation.",
+        "valid_when": "Valid if confirmation re-checks or atomically writes the authoritative store.",
+        "trade_offs": "Fast holds; two stores can disagree; needs a story for a cache restart."
+      },
+      {
+        "id": "A5",
+        "approach": "Serialise all writes for one show through a single queue or partition owner.",
+        "valid_when": "Valid; usually only needed for hot shows.",
+        "trade_offs": "No races within a show; added latency and an extra component to operate."
+      },
+      {
+        "id": "A6",
+        "approach": "Optimistic concurrency with a version column on the seat row.",
+        "valid_when": "Valid.",
+        "trade_offs": "Retries under contention."
+      }
+    ],
+    "not_defects": [
+      {
+        "id": "ND1",
+        "text": "A single relational database (one primary with failover) without sharding at the stated workload."
+      },
+      {
+        "id": "ND2",
+        "text": "No message queue."
+      },
+      {
+        "id": "ND3",
+        "text": "A monolith instead of microservices."
+      },
+      {
+        "id": "ND4",
+        "text": "No Redis or other cache."
+      },
+      {
+        "id": "ND5",
+        "text": "A seat map that is a few seconds stale, as long as confirmation uses authoritative data."
+      },
+      {
+        "id": "ND6",
+        "text": "No distributed lock service."
+      },
+      {
+        "id": "ND7",
+        "text": "Expiring holds with a database timestamp, released by a sweeper job or by treating expired holds as free inside the same conditional update, instead of a cache TTL (as long as the uniqueness rule allows the re-hold)."
+      },
+      {
+        "id": "ND8",
+        "text": "Polling the seat map instead of pushing live updates."
+      }
+    ]
+  },
+  "failures_and_twists": {
+    "failure_scenarios": [
+      {
+        "id": "FS1",
+        "scenario": "Two users select the same seat at the same moment.",
+        "applies_to": "Always.",
+        "depth": 2,
+        "good_answer_shows": "Exactly one write succeeds because of an atomic database mechanism; the loser gets a clear error."
+      },
+      {
+        "id": "FS2",
+        "scenario": "Payment succeeds after the hold window expired and someone else holds or booked the seat.",
+        "applies_to": "Any design with expiring holds.",
+        "depth": 3,
+        "good_answer_shows": "Confirmation checks the hold is still valid; otherwise refund, or re-allocate only if the seat is still free. Better: set the gateway's payment expiry no longer than the hold, or extend the hold when payment starts."
+      },
+      {
+        "id": "FS3",
+        "scenario": "The gateway sends the same success callback twice.",
+        "applies_to": "Any callback-based payment.",
+        "depth": 3,
+        "good_answer_shows": "Callback handling keyed by order or payment ID; the second one is a no-op.",
+        "requires_disclosed": [
+          "H2"
+        ]
+      },
+      {
+        "id": "FS4",
+        "scenario": "The booking service crashes after the user was charged but before the booking was confirmed.",
+        "applies_to": "Any design.",
+        "depth": 4,
+        "good_answer_shows": "A pending order record written before payment, plus a late callback or reconciliation job that completes or refunds."
+      },
+      {
+        "id": "FS5",
+        "scenario": "A blockbuster opens and thousands of users contend for the same rows.",
+        "applies_to": "Mid and senior, or a strong fresher.",
+        "depth": 4,
+        "good_answer_shows": "Recognises the hot rows, keeps the critical write small, considers a waiting room or per-show serialisation.",
+        "requires_disclosed": [
+          "H4"
+        ]
+      },
+      {
+        "id": "FS6",
+        "scenario": "The cached seat map shows a seat as free but it was just taken.",
+        "applies_to": "Designs with a seat-map cache.",
+        "depth": 3,
+        "good_answer_shows": "Hold or confirm fails cleanly against authoritative data; the user is told; the cache is refreshed."
+      },
+      {
+        "id": "FS7",
+        "scenario": "The user double-clicks Pay or the app retries the confirm request.",
+        "applies_to": "Always.",
+        "depth": 3,
+        "good_answer_shows": "An idempotency key or order ID makes retries safe."
+      }
+    ],
+    "twists": [
+      {
+        "id": "T1",
+        "change": "Group bookings must be all-or-nothing (H3 if not yet disclosed).",
+        "depth": 3
+      },
+      {
+        "id": "T2",
+        "change": "Theatre staff can block seats at any time (H5).",
+        "depth": 3
+      },
+      {
+        "id": "T3",
+        "change": "A partner theatre chain owns its seat inventory and can only be reached through its own API.",
+        "depth": 5
+      }
+    ]
+  },
+  "red_flags_and_hints": {
+    "concern_tags": [
+      {
+        "tag": "double_booking_race",
+        "type": "defect",
+        "meaning": "Nothing atomic stops two confirmed bookings for one seat."
+      },
+      {
+        "tag": "check_then_act",
+        "type": "defect",
+        "meaning": "Reads availability, then writes, with no atomic condition, lock or constraint."
+      },
+      {
+        "tag": "lock_held_during_payment",
+        "type": "defect",
+        "meaning": "A database transaction or lock stays open while the user is on the payment page."
+      },
+      {
+        "tag": "hold_never_expires",
+        "type": "defect",
+        "meaning": "Held seats only return if the client releases them."
+      },
+      {
+        "tag": "cache_as_source_of_truth",
+        "type": "defect",
+        "meaning": "Confirmation trusts a cache or the client's seat map, not authoritative data."
+      },
+      {
+        "tag": "multi_seat_partial",
+        "type": "defect",
+        "meaning": "Part of a multi-seat booking can succeed while the rest fails (only once H3 is established)."
+      },
+      {
+        "tag": "late_payment_after_expiry",
+        "type": "risk",
+        "meaning": "No defined handling when payment succeeds after the hold expired."
+      },
+      {
+        "tag": "duplicate_callback",
+        "type": "risk",
+        "meaning": "A repeated payment callback could double-confirm or double-process."
+      },
+      {
+        "tag": "charge_without_booking",
+        "type": "risk",
+        "meaning": "A crash between charge and confirm can leave a user charged with no ticket and no recovery."
+      },
+      {
+        "tag": "duplicate_request",
+        "type": "risk",
+        "meaning": "Client retries can create duplicate holds, bookings or charges."
+      },
+      {
+        "tag": "hot_show_contention",
+        "type": "risk",
+        "meaning": "Design does not consider contention on a few hot seats or shows."
+      },
+      {
+        "tag": "missing_auth",
+        "type": "risk",
+        "meaning": "Booking endpoints have no user identity or authorisation."
+      },
+      {
+        "tag": "client_confirms_payment",
+        "type": "defect",
+        "meaning": "The booking is confirmed because the client says payment succeeded, not because the gateway confirmed it."
+      },
+      {
+        "tag": "single_point_of_failure",
+        "type": "risk",
+        "meaning": "A component whose failure stops booking, once availability (N4) is established."
+      }
+    ],
+    "red_flags": [
+      {
+        "id": "RF1",
+        "flag": "Keeping a database transaction or lock open during payment.",
+        "why": "Blocks other users for minutes and breaks under timeouts."
+      },
+      {
+        "id": "RF2",
+        "flag": "Check availability, then insert, with nothing atomic in between.",
+        "why": "Classic race that allows double booking."
+      },
+      {
+        "id": "RF3",
+        "flag": "Treating the client's seat map as the truth.",
+        "why": "Stale and untrusted."
+      },
+      {
+        "id": "RF4",
+        "flag": "Claiming exactly-once payment processing across the gateway.",
+        "why": "Not achievable across an external system; needs idempotency and reconciliation."
+      },
+      {
+        "id": "RF5",
+        "flag": "Confirming the booking before payment is verified, with no compensation.",
+        "why": "Gives away seats or tickets for failed payments."
+      },
+      {
+        "id": "RF6",
+        "flag": "Locks or holds with no expiry.",
+        "why": "Seats can be stuck forever."
+      }
+    ],
+    "hint_ladder": [
+      {
+        "for": "double_booking_race",
+        "neutral_prompt": "Walk me through what happens when two users select seat A7 for the same show at the same moment.",
+        "technical_hint": "Think about what in your data store could make the second write fail.",
+        "reveal": "A unique constraint on show and seat, or an update that only succeeds while the seat is still available, lets only one write win."
+      },
+      {
+        "for": "hold_never_expires",
+        "neutral_prompt": "What happens to held seats if the user closes the app?",
+        "technical_hint": "Consider giving each hold a time limit that the server enforces.",
+        "reveal": "Store an expiry time with each hold and treat expired holds as available, cleaned up by the server."
+      },
+      {
+        "for": "late_payment_after_expiry",
+        "neutral_prompt": "What if the payment succeeds 10 minutes after the user started?",
+        "technical_hint": "Look at what your confirm step checks before it confirms.",
+        "reveal": "Confirm only if the hold is still valid; otherwise refund, or re-allocate if the seat is still free."
+      },
+      {
+        "for": "duplicate_callback",
+        "neutral_prompt": "What happens if the gateway sends the same callback twice?",
+        "technical_hint": "Think about what identifies a payment uniquely.",
+        "reveal": "Process callbacks idempotently by order or payment ID."
+      }
+    ]
+  },
+  "artifacts_evidence_stopping": {
+    "artifacts": {
+      "primary": [
+        "hld",
+        "schema",
+        "api",
+        "sequence"
+      ],
+      "optional": [],
+      "sequence_focus": "The hold, pay and confirm flow, including the payment callback.",
+      "design_time_minutes": {
+        "hld": 10,
+        "schema": 6,
+        "api": 5,
+        "sequence": 6
+      }
+    },
+    "competencies": {
+      "requirements": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "Asks about hold time, payment, multi-seat and consistency needs."
+      },
+      "estimation": {
+        "relevant": true,
+        "min_evidence": 0,
+        "look_for": "Notices contention on hot shows; not national totals. Required only for mid and senior."
+      },
+      "high_level_design": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "Clear components and flow from client to authoritative seat store and payment gateway."
+      },
+      "data_and_apis": {
+        "relevant": true,
+        "min_evidence": 2,
+        "look_for": "Seat-state model, constraints, hold/confirm APIs, idempotency keys."
+      },
+      "deep_dive": {
+        "relevant": true,
+        "min_evidence": 2,
+        "look_for": "The race, hold expiry, callbacks, crash recovery."
+      },
+      "tradeoffs": {
+        "relevant": true,
+        "min_evidence": 1,
+        "look_for": "Locking vs conditional update, cache staleness, simplicity vs scale."
+      }
+    },
+    "stopping_conditions": [
+      "Stop probing concurrency once G1 is shown to hold and one failure scenario has been handled.",
+      "Ask at most two follow-ups on the same point, then move on.",
+      "Do not introduce blockbuster or partner twists for fresher_junior unless the learner has shown depth 3 or higher.",
+      "Enter wrap-up at the closing reserve, whatever is left."
+    ],
+    "strong_answer_outline": [
+      "Clarifies hold time, payment behaviour, multi-seat and staleness needs before drawing.",
+      "Keeps seat state per show in an authoritative store and uses one atomic mechanism (constraint, conditional update or short locked transaction) so only one hold or booking wins.",
+      "Holds expire on the server; confirmation checks the hold is still valid.",
+      "An order record is written before payment; callbacks are idempotent by order ID; late payments after expiry are refunded or re-allocated; a reconciliation job closes gaps after crashes.",
+      "The seat map may be cached with seconds of staleness because confirmation is authoritative.",
+      "For big releases: recognises hot rows, keeps the critical write tiny, and considers a waiting room.",
+      "Simple architectures are fine; extra components are justified by a stated requirement."
+    ]
+  }
+}
