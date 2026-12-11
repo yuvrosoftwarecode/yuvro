@@ -17,7 +17,6 @@ const primaryLinks = [
   { to: "/student/dashboard", label: "Simulation Labs" },
   { to: "/vitarka-ide", label: "Vitarka IDE" },
   { to: "/system-design-studio", label: "System Design Studio" },
-  { to: "/mock-interviews", label: "Mock Interviews" },
   { to: "/research", label: "AI Research Papers" },
 ];
 
