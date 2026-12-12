@@ -409,6 +409,13 @@ class VibeCodingSession(BaseTimestampedModel):
         ("explain_back", "Explain-Back (AI Disabled)"),
         ("submitted", "Submitted"),
     ]
+    STATUS_CHOICES = [
+        ("STARTED", "Started"),
+        ("ENDING", "Ending"),
+        ("EXPLAIN_BACK", "Explain-Back"),
+        ("SCORING", "Scoring"),
+        ("COMPLETED", "Completed"),
+    ]
     PLAN_STATUS_CHOICES = [
         ("pending", "Pending"),
         ("viewed", "Viewed"),
@@ -437,8 +444,11 @@ class VibeCodingSession(BaseTimestampedModel):
         blank=True,
         related_name="sessions",
     )
+    attempt_number = models.PositiveIntegerField(default=1)
     phase = models.CharField(max_length=20, choices=PHASE_CHOICES, default="build")
-    status = models.CharField(max_length=30, default="active")
+    status = models.CharField(
+        max_length=30, choices=STATUS_CHOICES, default="STARTED", db_index=True
+    )
 
     # Uniform Token Budget & Metering
     token_budget = models.PositiveIntegerField(default=50000)
@@ -464,9 +474,27 @@ class VibeCodingSession(BaseTimestampedModel):
     test_runs = models.JSONField(default=list, blank=True)
     engineering_decisions = models.JSONField(default=list, blank=True)
     self_review_notes = models.JSONField(default=dict, blank=True)
+    cost_efficiency_snapshot = models.JSONField(default=dict, blank=True)
 
+    SCORING_STATUS_CHOICES = [
+        ("PENDING", "Pending"),
+        ("IN_PROGRESS", "In Progress"),
+        ("FAILED", "Failed"),
+        ("COMPLETED", "Completed"),
+    ]
+
+    scoring_status = models.CharField(
+        max_length=20, choices=SCORING_STATUS_CHOICES, default="PENDING", db_index=True
+    )
+    scoring_attempts = models.PositiveIntegerField(default=0)
+    scoring_error = models.TextField(blank=True)
+    scoring_last_attempt_at = models.DateTimeField(null=True, blank=True)
+
+    started_at = models.DateTimeField(null=True, blank=True)
+    ending_at = models.DateTimeField(null=True, blank=True)
     explain_back_started_at = models.DateTimeField(null=True, blank=True)
     explain_back_deadline_at = models.DateTimeField(null=True, blank=True)
+    scoring_started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -505,6 +533,14 @@ class VibeBehaviouralEvent(BaseTimestampedModel):
         on_delete=models.CASCADE,
         related_name="events",
     )
+    vitarka_project = models.ForeignKey(
+        VitarkaProject,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="vibe_events",
+    )
+    project_key = models.CharField(max_length=255, blank=True, db_index=True)
     event_type = models.CharField(max_length=40, choices=EVENT_TYPES, db_index=True)
     phase = models.CharField(max_length=20, default="build")
     metadata = models.JSONField(default=dict, blank=True)
@@ -513,8 +549,16 @@ class VibeBehaviouralEvent(BaseTimestampedModel):
     class Meta:
         ordering = ["created_at"]
 
+    def save(self, *args, **kwargs):
+        if self.session_id:
+            if self.vitarka_project_id is None and self.session.vitarka_project_id is not None:
+                self.vitarka_project_id = self.session.vitarka_project_id
+            if not self.project_key and self.session.project_key:
+                self.project_key = self.session.project_key
+        super().save(*args, **kwargs)
+
     def __str__(self):
-        return f"{self.session_id} · {self.event_type}"
+        return f"{self.project_key or self.session_id} · {self.event_type}"
 
 
 class VibeAIInteraction(BaseTimestampedModel):
@@ -526,6 +570,14 @@ class VibeAIInteraction(BaseTimestampedModel):
         on_delete=models.CASCADE,
         related_name="ai_interactions",
     )
+    vitarka_project = models.ForeignKey(
+        VitarkaProject,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="vibe_interactions",
+    )
+    project_key = models.CharField(max_length=255, blank=True, db_index=True)
     turn_index = models.PositiveIntegerField(default=1)
     mode = models.CharField(max_length=20, default="ask")
     prompt = models.TextField()
@@ -544,6 +596,14 @@ class VibeAIInteraction(BaseTimestampedModel):
     class Meta:
         ordering = ["turn_index", "created_at"]
 
+    def save(self, *args, **kwargs):
+        if self.session_id:
+            if self.vitarka_project_id is None and self.session.vitarka_project_id is not None:
+                self.vitarka_project_id = self.session.vitarka_project_id
+            if not self.project_key and self.session.project_key:
+                self.project_key = self.session.project_key
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Turn {self.turn_index} ({self.mode}) - {self.total_tokens} tok"
 
@@ -558,6 +618,15 @@ class VibeExplainBackSubmission(BaseTimestampedModel):
         on_delete=models.CASCADE,
         related_name="explain_back",
     )
+    vitarka_project = models.ForeignKey(
+        VitarkaProject,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="vibe_explain_backs",
+    )
+    project_key = models.CharField(max_length=255, blank=True, db_index=True)
+    attempt_number = models.PositiveIntegerField(default=1)
     questions = models.JSONField(default=list, blank=True)
     answers = models.JSONField(default=list, blank=True)
     modification_task = models.JSONField(default=dict, blank=True)
@@ -565,26 +634,42 @@ class VibeExplainBackSubmission(BaseTimestampedModel):
     post_modification_files = models.JSONField(default=dict, blank=True)
     modification_diff = models.TextField(blank=True)
     ai_was_disabled = models.BooleanField(default=True)
+    auto_submitted = models.BooleanField(default=False)
     duration_seconds = models.PositiveIntegerField(default=0)
     submitted_at = models.DateTimeField(auto_now_add=True)
 
+    def save(self, *args, **kwargs):
+        if self.session_id:
+            if self.vitarka_project_id is None and self.session.vitarka_project_id is not None:
+                self.vitarka_project_id = self.session.vitarka_project_id
+            if not self.project_key and self.session.project_key:
+                self.project_key = self.session.project_key
+            if self.attempt_number == 1 and getattr(self.session, "attempt_number", 1) > 1:
+                self.attempt_number = self.session.attempt_number
+        super().save(*args, **kwargs)
+
     def __str__(self):
-        return f"ExplainBack({self.session_id})"
+        return f"ExplainBack({self.project_key or self.session_id} #{self.attempt_number})"
 
 
 class VibeEvaluationReport(BaseTimestampedModel):
     """
-    Company-friendly Phase 1 evaluation report generated by the Fixed AI Judge.
+    Project-level evaluation report generated by the Fixed AI Judge for a specific evaluation attempt.
     """
     RISK_CHOICES = [
         ("Low", "Low"),
         ("Medium", "Medium"),
         ("High", "High"),
+        ("Not Assessed", "Not Assessed"),
     ]
     EFFICIENCY_CHOICES = [
         ("Efficient", "Efficient"),
         ("Typical", "Typical"),
         ("Wasteful", "Wasteful"),
+    ]
+    SCORING_METHOD_CHOICES = [
+        ("ai_judge", "Fixed AI Judge"),
+        ("deterministic_fallback", "Deterministic Rubric Fallback"),
     ]
 
     session = models.OneToOneField(
@@ -592,22 +677,112 @@ class VibeEvaluationReport(BaseTimestampedModel):
         on_delete=models.CASCADE,
         related_name="report",
     )
+    vitarka_project = models.ForeignKey(
+        VitarkaProject,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="vibe_reports",
+    )
+    project_key = models.CharField(max_length=255, blank=True, db_index=True)
+    attempt_number = models.PositiveIntegerField(default=1)
     overall_score = models.FloatField(default=0.0)
     criteria_scores = models.JSONField(default=dict, blank=True)
     strengths = models.JSONField(default=list, blank=True)
     areas_for_improvement = models.JSONField(default=list, blank=True)
     evidence = models.JSONField(default=list, blank=True)
-    blind_ai_use_risk = models.CharField(max_length=20, choices=RISK_CHOICES, default="Medium")
+    blind_ai_use_risk = models.CharField(max_length=20, choices=RISK_CHOICES, default="Not Assessed")
     blind_ai_use_reason = models.TextField(blank=True)
     cost_efficiency = models.CharField(max_length=20, choices=EFFICIENCY_CHOICES, default="Typical")
     cost_efficiency_details = models.JSONField(default=dict, blank=True)
+    explain_back_status = models.CharField(max_length=40, default="Not Assessed")
+    feedback_details = models.JSONField(default=dict, blank=True)
+    scoring_method = models.CharField(
+        max_length=32, choices=SCORING_METHOD_CHOICES, default="ai_judge"
+    )
+    judge_failure_reason = models.TextField(blank=True)
+    scoring_job_id = models.UUIDField(null=True, blank=True, db_index=True)
+    evidence_checksum = models.CharField(max_length=64, blank=True, db_index=True)
     judge_model = models.CharField(max_length=120, default="deepseek-chat")
     judge_provider = models.CharField(max_length=60, default="deepseek")
     summary = models.TextField(blank=True)
     blinded_packet_hash = models.CharField(max_length=64, blank=True)
 
+    def save(self, *args, **kwargs):
+        if self.session_id:
+            if self.vitarka_project_id is None and self.session.vitarka_project_id is not None:
+                self.vitarka_project_id = self.session.vitarka_project_id
+            if not self.project_key and self.session.project_key:
+                self.project_key = self.session.project_key
+            if self.attempt_number == 1 and getattr(self.session, "attempt_number", 1) > 1:
+                self.attempt_number = self.session.attempt_number
+        super().save(*args, **kwargs)
+
     def __str__(self):
-        return f"Report({self.session_id}) - {self.overall_score}/100"
+        return f"Report({self.project_key or self.session_id} #{self.attempt_number}) - {self.overall_score}/100"
+
+
+class VibeScoringJob(BaseTimestampedModel):
+    """
+    Persistent, database-backed background scoring job for a single evaluation
+    attempt. Enforces atomic claiming, worker heartbeats/leases, timeout recovery
+    across backend restarts, immutable frozen evidence packets, and retry limits.
+    """
+
+    STATUS_CHOICES = [
+        ("PENDING", "Pending"),
+        ("IN_PROGRESS", "In Progress"),
+        ("FAILED", "Failed"),
+        ("COMPLETED", "Completed"),
+    ]
+
+    session = models.OneToOneField(
+        VibeCodingSession,
+        on_delete=models.CASCADE,
+        related_name="scoring_job",
+    )
+    vitarka_project = models.ForeignKey(
+        VitarkaProject,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="vibe_scoring_jobs",
+    )
+    project_key = models.CharField(max_length=255, blank=True, db_index=True)
+    attempt_number = models.PositiveIntegerField(default=1)
+    status = models.CharField(
+        max_length=20, choices=STATUS_CHOICES, default="PENDING", db_index=True
+    )
+    attempt_count = models.PositiveIntegerField(default=0)
+    max_retries = models.PositiveIntegerField(default=5)
+    worker_id = models.CharField(max_length=120, blank=True)
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
+    lease_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    timeout_seconds = models.PositiveIntegerField(default=90)
+    allow_fallback = models.BooleanField(default=False)
+    evidence_version = models.CharField(max_length=16, default="v1")
+    evidence_checksum = models.CharField(max_length=64, blank=True, db_index=True)
+    frozen_evidence_packet = models.JSONField(default=dict, blank=True)
+    last_error = models.TextField(blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        if self.session_id:
+            if self.vitarka_project_id is None and self.session.vitarka_project_id is not None:
+                self.vitarka_project_id = self.session.vitarka_project_id
+            if not self.project_key and self.session.project_key:
+                self.project_key = self.session.project_key
+            if self.attempt_number == 1 and getattr(self.session, "attempt_number", 1) > 1:
+                self.attempt_number = self.session.attempt_number
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"ScoringJob({self.id} · {self.project_key or self.session_id} #{self.attempt_number} [{self.status}])"
 
 
 # Backward compatibility aliases

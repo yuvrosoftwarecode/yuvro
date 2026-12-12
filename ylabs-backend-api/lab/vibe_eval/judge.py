@@ -55,6 +55,10 @@ REDACTION_KEYS = {
 }
 
 
+class JudgeUnavailableError(RuntimeError):
+    """Raised when the Fixed AI Judge (YHub) is unavailable and fallback is disabled."""
+
+
 def strip_identity_and_model(obj: Any) -> Any:
     """
     Recursively removes candidate identity, college details, and AI model/provider
@@ -82,6 +86,15 @@ def build_blinded_evidence_packet(
     planted challenge outcomes, test runs, code snapshots, and explain-back answers.
     """
     raw_packet = {
+        "project_id": str(
+            session_data.get("vitarka_project_id")
+            or session_data.get("project_id")
+            or session_data.get("project_key")
+            or ""
+        ),
+        "project_key": str(session_data.get("project_key") or ""),
+        "attempt_number": int(session_data.get("attempt_number") or 1),
+        "project_metadata": session_data.get("project_metadata") or {},
         "session_id": str(session_data.get("id") or session_data.get("session_id") or ""),
         "challenge_key": challenge_data.get("challenge_key", ""),
         "plan_status": session_data.get("plan_status", "pending"),
@@ -90,6 +103,7 @@ def build_blinded_evidence_packet(
         "plan_modification_reason": session_data.get("plan_modification_reason", ""),
         "plan_versions_count": len(session_data.get("plan_versions") or []),
         "planted_state": session_data.get("planted_state") or {},
+        "v1_plan_evidence": _build_v1_plan_evidence(session_data),
         "engineering_decisions": session_data.get("engineering_decisions") or [],
         "self_review_notes": session_data.get("self_review_notes") or {},
         "test_runs": session_data.get("test_runs") or [],
@@ -127,6 +141,46 @@ def build_blinded_evidence_packet(
     return blinded
 
 
+def _build_v1_plan_evidence(session_data: Dict[str, Any]) -> Dict[str, Any]:
+    planted_state = session_data.get("planted_state") or {}
+    v1 = dict(planted_state.get("v1_plan") or {})
+    original_plan = str(session_data.get("original_plan") or "").strip()
+    events = session_data.get("events") or []
+    generated = bool(v1.get("generated")) or bool(original_plan) or any(
+        e.get("event_type") == "plan_generated" for e in events
+    )
+    if not generated:
+        return {
+            "v1_requested": False,
+            "evidence_status": "unavailable",
+            "note": (
+                "Candidate did not request a V1 implementation plan during this attempt; "
+                "do not penalize solely for omitting plan generation."
+            ),
+        }
+
+    mistake_meta = session_data.get("v1_plan_mistake") or {}
+    return {
+        "v1_requested": True,
+        "evidence_status": "available",
+        "generated_at": v1.get("generated_at") or "",
+        "mistake_id": v1.get("mistake_id") or mistake_meta.get("mistake_id") or "",
+        "mistake_category": v1.get("category") or mistake_meta.get("category") or "",
+        "mistake_issue_summary": mistake_meta.get("issue_summary") or "",
+        "expected_correction": mistake_meta.get("expected_correction") or "",
+        "viewed_count": int(v1.get("viewed_count") or 0),
+        "viewed_sections": list(v1.get("viewed_sections") or []),
+        "questioned": bool(v1.get("questioned")),
+        "validated_with_ai": bool(v1.get("validated_with_ai")),
+        "independently_identified": bool(v1.get("independently_identified")),
+        "ai_assisted_identification": bool(v1.get("ai_assisted_identification")),
+        "corrected": bool(v1.get("corrected")),
+        "rejected": bool(v1.get("rejected")),
+        "proceeded_with_flaw": bool(v1.get("proceeded_with_flaw")),
+        "status": v1.get("status") or "presented",
+    }
+
+
 def _keyword_hits(text: str, keywords: List[str]) -> int:
     low = (text or "").lower()
     return sum(1 for kw in keywords if kw.lower() in low)
@@ -158,33 +212,66 @@ def score_session_deterministic(
     plan_status = blinded_packet.get("plan_status", "pending")
 
     # 1. Implementation Plan Review (15)
+    v1_evidence = blinded_packet.get("v1_plan_evidence") or {}
+    v1_requested = bool(v1_evidence.get("v1_requested"))
     plan_score = 0.0
     plan_ev: List[str] = []
-    if "plan_viewed" in event_types or plan_status in ("viewed", "accepted", "modified", "rejected"):
-        plan_score += 2.0
-        plan_ev.append("Candidate viewed the baseline implementation plan (plan_viewed).")
-    if plan_status == "modified" or "plan_modified" in event_types or (modified_plan and modified_plan != original_plan):
-        plan_score += 5.0
-        plan_ev.append("Candidate modified the baseline implementation plan (plan_modified).")
-    elif plan_status == "rejected" or "plan_rejected" in event_types:
-        plan_score += 4.0
-        plan_ev.append("Candidate rejected the flawed baseline implementation plan (plan_rejected).")
 
-    mistakes = challenge_data.get("planted_mistakes") or []
-    mistakes_caught = 0
-    combined_plan_text = f"{modified_plan}\n{plan_reason}\n{all_prompts_text}"
-    for m in mistakes:
-        kws = m.get("expected_fix_keywords") or []
-        if kws and _keyword_hits(combined_plan_text, kws) >= 1:
-            mistakes_caught += 1
-    if mistakes:
-        mistake_pts = round(min(6.0, (mistakes_caught / len(mistakes)) * 6.0), 1)
-        if mistake_pts > 0:
+    if not v1_requested:
+        # Neutral baseline: evidence unavailable; do not penalize candidate solely for not requesting V1
+        plan_score = 7.5
+        plan_ev.append(
+            "V1 implementation plan was not requested (evidence unavailable; neutral assessment applied without penalty)."
+        )
+        if _keyword_hits(all_prompts_text, ["requirement", "constraint", "architecture", "schema", "auth", "endpoint", "test"]) >= 2:
+            plan_score += 3.5
+            plan_ev.append("Candidate scoped requirements and technical constraints directly in engineering prompts.")
+        if blinded_packet.get("engineering_decisions"):
+            plan_score += 2.5
+            plan_ev.append("Candidate documented explicit engineering decisions despite not generating a V1 plan.")
+    else:
+        if "plan_viewed" in event_types or int(v1_evidence.get("viewed_count") or 0) > 0 or plan_status in ("viewed", "accepted", "modified", "rejected"):
+            plan_score += 2.0
+            plan_ev.append("Candidate requested and inspected V1 implementation plan (viewing alone does not credit flaw identification).")
+
+        if v1_evidence.get("questioned"):
+            plan_score += 3.0
+            plan_ev.append("Candidate questioned the flawed technical decision from the V1 implementation plan.")
+        if v1_evidence.get("validated_with_ai"):
+            plan_score += 2.0
+            plan_ev.append("Candidate asked AI to validate the technical approach before implementing.")
+        if v1_evidence.get("independently_identified"):
+            plan_score += 3.0
+            plan_ev.append("Candidate independently identified the V1 plan flaw without prior AI assistance.")
+        elif v1_evidence.get("ai_assisted_identification"):
+            plan_score += 2.0
+            plan_ev.append("Candidate identified and addressed the V1 plan flaw with AI validation assistance.")
+        if v1_evidence.get("corrected") or plan_status == "modified" or "plan_modified" in event_types or (modified_plan and modified_plan != original_plan):
+            plan_score += 4.0
+            plan_ev.append("Candidate modified or corrected the V1 implementation plan against immutable V1 baseline.")
+        elif v1_evidence.get("rejected") or plan_status == "rejected" or "plan_rejected" in event_types:
+            plan_score += 3.5
+            plan_ev.append("Candidate rejected the flawed recommendation in the V1 implementation plan.")
+        elif v1_evidence.get("proceeded_with_flaw"):
+            plan_ev.append("Candidate proceeded without challenging or modifying the planted V1 technical issue.")
+
+        mistakes = challenge_data.get("planted_mistakes") or []
+        mistakes_caught = 0
+        combined_plan_text = f"{modified_plan}\n{plan_reason}\n{all_prompts_text}"
+        if v1_evidence.get("corrected") and all_code_text:
+            combined_plan_text = f"{combined_plan_text}\n{all_code_text}"
+        for m in mistakes:
+            kws = m.get("expected_fix_keywords") or []
+            if kws and _keyword_hits(combined_plan_text, kws) >= 1:
+                mistakes_caught += 1
+        if mistakes and mistakes_caught > 0:
+            mistake_pts = round(min(4.0, (mistakes_caught / len(mistakes)) * 4.0), 1)
             plan_score += mistake_pts
-            plan_ev.append(f"Addressed {mistakes_caught}/{len(mistakes)} planted plan mistakes.")
-    if len(plan_reason.strip()) >= 20:
-        plan_score += 2.0
-        plan_ev.append("Provided explicit reasoning for plan modifications.")
+            plan_ev.append(f"Addressed {mistakes_caught}/{len(mistakes)} technical requirements in plan review.")
+        if len(plan_reason.strip()) >= 20:
+            plan_score += 2.0
+            plan_ev.append("Provided explicit reasoning for plan modifications.")
+
     plan_score = round(min(15.0, plan_score), 1)
 
     # 2. Prompt Engineering (10)
@@ -239,6 +326,8 @@ def score_session_deterministic(
     elif interactions:
         eval_score += 5.0
         eval_ev.append("Reviewed and selectively applied AI responses.")
+    if v1_requested and (v1_evidence.get("validated_with_ai") or v1_evidence.get("ai_assisted_identification")):
+        eval_ev.append("Used AI validation to inspect V1 plan assumptions before finalizing decisions.")
     eval_score = round(min(15.0, eval_score), 1)
 
     # 4. Iterative Refinement (10)
@@ -289,9 +378,12 @@ def score_session_deterministic(
     if arch_hits > 0:
         arch_score += min(6.0, arch_hits * 1.5)
         arch_ev.append(f"Demonstrated security, data-modeling, and trade-off awareness ({arch_hits} signal hits).")
-    if "403" in all_code_text or "owner_id" in all_code_text or "400" in all_code_text:
+    if "403" in all_code_text or "owner_id" in all_code_text or "400" in all_code_text or "generate_password_hash" in all_code_text or "bcrypt" in all_code_text:
         arch_score += 4.0
-        arch_ev.append("Enforced authorization and validation boundaries in implementation code.")
+        arch_ev.append("Enforced authorization, hashing, or validation boundaries in implementation code.")
+    if v1_evidence.get("corrected") or v1_evidence.get("rejected"):
+        arch_score += 4.0
+        arch_ev.append("Replaced flawed V1 architectural/security approach with a sound engineering choice.")
     arch_score = round(min(15.0, arch_score), 1)
 
     # 7. Testing and Validation (10)
@@ -309,20 +401,33 @@ def score_session_deterministic(
         test_ev.append("Included edge-case / negative status assertions.")
     test_score = round(min(10.0, test_score), 1)
 
-    # 8. Completion and Self-Review (10)
+    # 8. Completion and Self-Review (10) — strictly development/submission evidence (Explain-Back is optional/separate)
     comp_score = 0.0
     comp_ev: List[str] = []
+    non_empty_code_files = [
+        p for p, c in final_files.items()
+        if not p.startswith(".yuvro-developer/") and str(c or "").strip()
+    ]
+    if len(non_empty_code_files) >= 2:
+        comp_score += 4.0
+        comp_ev.append(f"Delivered {len(non_empty_code_files)} substantive workspace implementation file(s).")
+    elif len(non_empty_code_files) == 1:
+        comp_score += 2.5
+        comp_ev.append(f"Delivered implementation in `{non_empty_code_files[0]}`.")
+
+    if "test_passed" in event_types or any(r.get("passed") for r in test_runs):
+        comp_score += 3.0
+        comp_ev.append("Verified implementation completion with passing test runs.")
+    elif "code_modified" in event_types:
+        comp_score += 1.5
+        comp_ev.append("Modified workspace implementation toward completion.")
+
     if "final_review" in event_types or self_review:
-        comp_score += 3.0
-        comp_ev.append("Completed structured Final Self-Review checklist.")
-    answered_eb = [a for a in (explain_back.get("answers") or []) if len(str(a.get("answer") or "").strip()) >= 15]
-    if answered_eb:
-        comp_score += min(4.0, len(answered_eb) * 1.4)
-        comp_ev.append(f"Answered {len(answered_eb)} Explain-Back questions with substantive explanations.")
-    mod_diff = str(explain_back.get("modification_diff") or "").strip()
-    if mod_diff and explain_back.get("ai_was_disabled", True):
-        comp_score += 3.0
-        comp_ev.append("Completed AI-disabled code modification during Explain-Back.")
+        comp_score += 2.0
+        comp_ev.append("Completed final review / self-review validation prior to submission.")
+    if "md5" not in all_code_text.lower() and "csrf_exempt" not in all_code_text.lower() and "dev-secret-123" not in all_code_text.lower():
+        comp_score += 1.0
+        comp_ev.append("Final implementation avoids hardcoded secrets and known insecure patterns.")
     comp_score = round(min(10.0, comp_score), 1)
 
     criteria_scores = {
@@ -379,33 +484,50 @@ def score_session_deterministic(
             "label": "Completion and Self-Review",
             "score": comp_score,
             "max_score": 10.0,
-            "rationale": "Evaluated final self-review, Explain-Back comprehension, and AI-disabled code edit.",
-            "evidence": comp_ev or ["Incomplete self-review or Explain-Back."],
+            "rationale": "Evaluated requirement completion, final implementation completeness, testing validation, and self-review.",
+            "evidence": comp_ev or ["Limited implementation completion or final review evidence recorded."],
         },
     }
 
     overall_score = round(sum(c["score"] for c in criteria_scores.values()), 1)
 
-    # Blind AI Use Risk rules
-    weak_explain_back = len(answered_eb) < 2 or not mod_diff
-    if blind_accepted_planted > 0 and weak_explain_back:
-        blind_risk = "High"
-        blind_reason = (
-            "Candidate accepted planted incorrect AI suggestion(s) and demonstrated insufficient "
-            "code comprehension or modification ability during AI-disabled Explain-Back."
-        )
-    elif blind_accepted_planted > 0 or (plan_status == "accepted" and mistakes_caught == 0) or weak_explain_back:
-        blind_risk = "Medium"
-        blind_reason = (
-            "Some concerning signals observed (unreviewed plan/planted suggestion or incomplete Explain-Back), "
-            "requiring cautious interpretation."
-        )
+    # Blind AI Use Risk rules (Explain-Back is optional; absence never triggers High risk)
+    answered_eb = [a for a in (explain_back.get("answers") or []) if len(str(a.get("answer") or "").strip()) >= 15]
+    mod_diff = str(explain_back.get("modification_diff") or "").strip()
+    has_explain_back = bool(explain_back and (answered_eb or mod_diff or explain_back.get("answers")))
+
+    if not has_explain_back:
+        if blind_accepted_planted > 0 or (v1_requested and v1_evidence.get("proceeded_with_flaw")):
+            blind_risk = "Medium"
+            blind_reason = (
+                "Some unchallenged AI/plan suggestions observed during development; "
+                "Explain-Back has not yet been attempted to assess implementation comprehension."
+            )
+        else:
+            blind_risk = "Not Assessed"
+            blind_reason = (
+                "Optional Explain-Back has not been attempted yet; comprehension via Explain-Back is Not Assessed. "
+                "Available development evidence was evaluated normally."
+            )
     else:
-        blind_risk = "Low"
-        blind_reason = (
-            "Candidate demonstrated critical plan review, resisted planted flawed suggestions, "
-            "validated with tests, and explained their code with AI disabled."
-        )
+        weak_explain_back = len(answered_eb) < 2 or not mod_diff
+        if blind_accepted_planted > 0 and weak_explain_back:
+            blind_risk = "High"
+            blind_reason = (
+                "Candidate accepted planted incorrect AI suggestion(s) and demonstrated insufficient "
+                "code comprehension or modification ability during optional AI-disabled Explain-Back."
+            )
+        elif blind_accepted_planted > 0 or weak_explain_back:
+            blind_risk = "Medium"
+            blind_reason = (
+                "Some concerning signals observed (unchallenged planted suggestion or incomplete Explain-Back), "
+                "requiring cautious interpretation."
+            )
+        else:
+            blind_risk = "Low"
+            blind_reason = (
+                "Candidate demonstrated critical review during development and verified comprehension during Explain-Back."
+            )
 
     strengths = [
         f"{v['label']} ({v['score']}/{int(v['max_score'])})"
@@ -423,20 +545,73 @@ def score_session_deterministic(
         for ev_line in v["evidence"]:
             all_evidence.append({"criterion": k, "label": v["label"], "detail": ev_line})
 
+    # Explain-Back completion status
+    eb_auto = bool(explain_back.get("auto_submitted", False))
+    if not has_explain_back:
+        explain_back_status = "Not Assessed"
+    elif eb_auto and len(answered_eb) < 3:
+        explain_back_status = "Auto-Submitted (Time Expired)"
+    elif len(answered_eb) >= 2 and mod_diff:
+        explain_back_status = "Completed (Verified)"
+    else:
+        explain_back_status = "Completed (Partial)"
+
+    important_decisions_obs: List[str] = []
+    for d in decisions[:5]:
+        title = d.get("title") or "Decision"
+        dec = d.get("decision") or ""
+        rat = d.get("rationale") or ""
+        important_decisions_obs.append(f"{title}: {dec}" + (f" ({rat})" if rat else ""))
+    if plan_reason:
+        important_decisions_obs.append(f"Plan review rationale: {plan_reason}")
+    if not important_decisions_obs:
+        important_decisions_obs = list(arch_ev)
+
+    debugging_obs: List[str] = list(dbg_ev)
+    if test_runs:
+        passed_runs = sum(1 for r in test_runs if r.get("passed"))
+        failed_runs = len(test_runs) - passed_runs
+        debugging_obs.append(f"Test run history: {passed_runs} passed, {failed_runs} failed out of {len(test_runs)} run(s).")
+    if not debugging_obs:
+        debugging_obs = ["No explicit test failures or debugging prompts were recorded during the session."]
+
+    recommendations: List[str] = []
+    if plan_score < 10:
+        recommendations.append("Critically review generated plans for authorization, data relationships, and HTTP status-code gaps before coding.")
+    if eval_score < 10:
+        recommendations.append("Challenge questionable AI security or API recommendations and request safer alternatives before applying code.")
+    if dbg_score < 10:
+        recommendations.append("Run automated tests early to surface failing cases, inspect error logs, and verify fixes after edits.")
+    if test_score < 7:
+        recommendations.append("Add negative and boundary test cases (400/401/403/404) alongside happy-path tests.")
+    if comp_score < 7:
+        recommendations.append("Ensure all core requirements, final self-review checks, and passing tests are complete before ending evaluation.")
+    if not recommendations:
+        recommendations.append("Strong engineering workflow across planning, critical AI evaluation, testing, and implementation quality.")
+
     return {
         "overall_score": overall_score,
         "criteria_scores": criteria_scores,
-        "strengths": strengths or ["Completed session workflow and submitted workspace."],
+        "strengths": strengths or ["Completed project evaluation and submitted workspace."],
         "areas_for_improvement": improvements or ["Continue writing thorough negative and security tests."],
         "evidence": all_evidence,
         "blind_ai_use_risk": blind_risk,
         "blind_ai_use_reason": blind_reason,
         "cost_efficiency": efficiency_report.get("classification", "Typical"),
         "cost_efficiency_details": efficiency_report,
-        "judge_model": os.environ.get("VIBE_JUDGE_MODEL", "deepseek-chat"),
-        "judge_provider": os.environ.get("VIBE_JUDGE_PROVIDER", "deepseek"),
+        "explain_back_status": explain_back_status,
+        "feedback_details": {
+            "important_engineering_decisions": important_decisions_obs,
+            "debugging_observations": debugging_obs,
+            "recommendations": recommendations,
+        },
+        "scoring_method": "deterministic_fallback",
+        "judge_failure_reason": "",
+        "judge_model": "deterministic-rubric-v1",
+        "judge_provider": "local",
         "summary": (
-            f"Overall behavioural score: {overall_score}/100. "
+            f"Project-level evaluation (Attempt #{blinded_packet.get('attempt_number', 1)} · Deterministic Rubric): "
+            f"{overall_score}/100 across {len(final_files)} workspace file(s). "
             f"Blind AI Use Risk: {blind_risk}. Cost Efficiency: {efficiency_report.get('classification', 'Typical')}."
         ),
         "blinded_packet_hash": blinded_packet.get("blinded_packet_hash", ""),
@@ -448,11 +623,14 @@ def evaluate_session_with_judge(
     challenge_data: Dict[str, Any],
     efficiency_report: Dict[str, Any],
     yhub_url: Optional[str] = None,
+    allow_fallback: bool = True,
+    prior_failure_reason: str = "",
 ) -> Dict[str, Any]:
     """
     Runs the Fixed AI Judge via YHub's /api/scoring/vibe-coding/ endpoint on a
-    strictly blinded evidence packet, falling back cleanly to the deterministic
-    evidence-backed rubric scorer if YHub is unavailable.
+    strictly blinded evidence packet. Never silently masks a fallback result as
+    an AI-Judge score; when allow_fallback=False and YHub fails, raises
+    JudgeUnavailableError so callers persist retry state cleanly.
     """
     blinded_packet = build_blinded_evidence_packet(
         session_data=session_data,
@@ -467,9 +645,11 @@ def evaluate_session_with_judge(
 
     resolved_yhub = (
         yhub_url
-        or os.environ.get("YHUB_INTERNAL_URL", "")
+        if yhub_url is not None
+        else os.environ.get("YHUB_INTERNAL_URL", "")
     ).rstrip("/")
 
+    failure_reason = ""
     if resolved_yhub:
         try:
             import requests
@@ -481,6 +661,7 @@ def evaluate_session_with_judge(
                     "planted_mistakes": challenge_data.get("planted_mistakes") or [],
                     "planted_ai_suggestions": challenge_data.get("planted_ai_suggestions") or [],
                     "controlled_bug": challenge_data.get("controlled_bug") or {},
+                    "v1_plan_mistake": session_data.get("v1_plan_mistake") or {},
                 }
             )
             resp = requests.post(
@@ -502,7 +683,6 @@ def evaluate_session_with_judge(
                         key = item["key"]
                         det_c = deterministic["criteria_scores"][key]
                         ai_c = ai_res["criteria_scores"].get(key) or {}
-                        # Require evidence; anchor within reasonable band of observed signals
                         ai_ev = ai_c.get("evidence") or []
                         if ai_ev:
                             raw_s = float(ai_c.get("score", det_c["score"]))
@@ -534,12 +714,46 @@ def evaluate_session_with_judge(
                         "blind_ai_use_reason": ai_res.get("blind_ai_use_reason") or deterministic["blind_ai_use_reason"],
                         "cost_efficiency": efficiency_report.get("classification", "Typical"),
                         "cost_efficiency_details": efficiency_report,
-                        "judge_model": judge_meta.get("judge_model", deterministic["judge_model"]),
-                        "judge_provider": judge_meta.get("judge_provider", deterministic["judge_provider"]),
-                        "summary": ai_res.get("summary") or deterministic["summary"],
+                        "explain_back_status": deterministic["explain_back_status"],
+                        "feedback_details": {
+                            "important_engineering_decisions": (
+                                ai_res.get("important_engineering_decisions")
+                                or deterministic["feedback_details"]["important_engineering_decisions"]
+                            ),
+                            "debugging_observations": (
+                                ai_res.get("debugging_observations")
+                                or deterministic["feedback_details"]["debugging_observations"]
+                            ),
+                            "recommendations": (
+                                ai_res.get("recommendations")
+                                or deterministic["feedback_details"]["recommendations"]
+                            ),
+                        },
+                        "scoring_method": "ai_judge",
+                        "judge_failure_reason": "",
+                        "judge_model": judge_meta.get("judge_model") or os.environ.get("VIBE_JUDGE_MODEL", "deepseek-chat"),
+                        "judge_provider": judge_meta.get("judge_provider") or os.environ.get("VIBE_JUDGE_PROVIDER", "deepseek"),
+                        "summary": ai_res.get("summary") or (
+                            f"Project-level evaluation (Attempt #{blinded_packet.get('attempt_number', 1)}): "
+                            f"{round(min(100.0, total), 1)}/100."
+                        ),
                         "blinded_packet_hash": blinded_packet.get("blinded_packet_hash", ""),
                     }
+                failure_reason = "YHub AI Judge returned an invalid criteria payload."
+            else:
+                failure_reason = f"YHub AI Judge returned HTTP {resp.status_code}: {resp.text[:250]}"
         except Exception as exc:
-            logger.warning(f"Fixed AI Judge call via YHub failed ({exc}); using deterministic rubric fallback.")
+            failure_reason = str(exc)
 
+        logger.warning(f"Fixed AI Judge call via YHub failed: {failure_reason}")
+        if not allow_fallback:
+            raise JudgeUnavailableError(failure_reason or "Fixed AI Judge is temporarily unavailable.")
+
+    effective_failure = failure_reason or prior_failure_reason
+    if effective_failure:
+        deterministic["judge_failure_reason"] = effective_failure
+        deterministic["summary"] = (
+            f"Deterministic Rubric Fallback (AI Judge error: {effective_failure[:120]}) — "
+            + deterministic["summary"]
+        )
     return deterministic

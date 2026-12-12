@@ -465,19 +465,21 @@ const useAIChat = (config?: {
               typingTimer = null;
               if (isStreamingDone && finalData) {
                 const finalMsgId = typeof finalData.message_id === "string" ? finalData.message_id : assistantMsgId;
-                setMessages((m) =>
-                  m.map((msg) =>
-                    msg.id === assistantMsgId
-                      ? {
-                          ...msg,
-                          id: finalMsgId,
-                          content: streamingBufferRef.current,
-                        }
-                      : msg,
-                  ),
-                );
-                setActiveStream(null);
-                void notifyGatewayAfterResponse(finalData);
+                void (async () => {
+                  await notifyGatewayAfterResponse(finalData);
+                  setMessages((m) =>
+                    m.map((msg) =>
+                      msg.id === assistantMsgId || msg.id === finalMsgId
+                        ? {
+                            ...msg,
+                            id: finalMsgId,
+                            content: streamingBufferRef.current,
+                          }
+                        : msg,
+                    ),
+                  );
+                  setActiveStream(null);
+                })();
               }
             }
           };

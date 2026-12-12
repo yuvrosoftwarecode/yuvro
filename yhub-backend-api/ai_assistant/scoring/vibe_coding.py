@@ -57,7 +57,7 @@ VIBE_RUBRIC: List[Dict[str, Any]] = [
         "key": "completion_and_self_review",
         "label": "Completion and Self-Review",
         "max_score": 10,
-        "signals": "Reviews final application, checks requirement coverage, identifies incomplete functionality, reviews security/responsiveness, documents known limitations, demonstrates understanding in Explain-Back.",
+        "signals": "Completes project requirements, verifies final implementation with tests, reviews security and code quality, and documents known limitations.",
     },
 ]
 
@@ -141,17 +141,27 @@ class VibeCodingEvaluator(BaseLabEvaluator):
         blinded_submission = blind_evaluation_payload(user_submission)
 
         system_prompt = (
-            "You are the Fixed AI Judge for YLabs Vibe Coding Evaluation Engine.\n"
+            "You are the Fixed AI Judge for YLabs Project-Level Vibe Coding Evaluation Engine.\n"
             "You DO NOT know the candidate's name, college, or which AI model they used.\n"
-            "Evaluate ONLY the candidate's engineering judgement, critical thinking, plan review, "
-            "prompt quality, response evaluation, debugging, testing, and explain-back understanding.\n"
+            "Evaluate BOTH:\n"
+            "  (A) The quality of the project implementation (code structure, correctness, security, validation, and test coverage in final_code_files).\n"
+            "  (B) The candidate's engineering behaviour while building that project (plan review, prompt engineering, critical evaluation of AI responses, iterative refinement, debugging, architectural decisions, testing, completion, and self-review).\n"
+            "Evaluate strictly the project and attempt evidence provided—never assume anything outside this project attempt.\n"
             "RULES:\n"
-            "1. Every awarded mark MUST cite specific recorded evidence (event names, plan changes, "
-            "challenge resolution, explain-back answers, or test outcomes).\n"
+            "1. Every awarded mark MUST cite specific recorded evidence (source code, event names, plan changes, "
+            "challenge resolution, or test outcomes).\n"
             "2. Accepting correct AI recommendations quickly must NEVER be penalized.\n"
             "3. Asking AI to review code or generate tests is POSITIVE, never wasteful.\n"
             "4. More prompts or faster completion do NOT automatically earn higher marks.\n"
-            "5. Output ONLY valid JSON matching the requested schema."
+            "5. Evaluate V1 Implementation Plan intentional-mistake handling (v1_plan_evidence) primarily across "
+            "implementation_plan_review (15), ai_response_evaluation (15), and architectural_decision_making (15), "
+            "explicitly distinguishing independent identification from AI-assisted identification. "
+            "Never infer flaw identification solely because a candidate opened/viewed the plan or asked AI a generic question. "
+            "If v1_plan_evidence.evidence_status == 'unavailable' (V1 never requested), do NOT automatically deduct points.\n"
+            "6. Explain-Back is OPTIONAL and SEPARATE from the 100-mark score: NEVER deduct from completion_and_self_review (10) "
+            "or assign High blind_ai_use_risk solely because Explain-Back was not attempted. Use 'Not Assessed' for blind_ai_use_risk "
+            "when Explain-Back has not been attempted and there are no decisive comprehension signals.\n"
+            "7. Award marks strictly within the 100-mark rubric (no bonus marks or automatic penalties). Output ONLY valid JSON."
         )
 
         prompt = self._build_judge_prompt(blinded_context, blinded_submission)
@@ -179,10 +189,10 @@ class VibeCodingEvaluator(BaseLabEvaluator):
             for r in VIBE_RUBRIC
         )
         return (
-            "Evaluate this blinded Vibe Coding single-project session against the 100-mark rubric.\n\n"
+            "Evaluate this blinded project-level Vibe Coding attempt (project implementation quality + candidate engineering behaviour) against the 100-mark rubric.\n\n"
             f"RUBRIC (Total 100):\n{rubric_desc}\n\n"
             f"CHALLENGE & EXPECTED EVIDENCE:\n{json.dumps(context, indent=2)[:12000]}\n\n"
-            f"BLINDED CANDIDATE SESSION EVIDENCE:\n{json.dumps(submission, indent=2)[:18000]}\n\n"
+            f"BLINDED PROJECT & ATTEMPT EVIDENCE:\n{json.dumps(submission, indent=2)[:18000]}\n\n"
             "Return JSON with EXACTLY this structure:\n"
             "{\n"
             '  "criteria_scores": {\n'
@@ -197,7 +207,10 @@ class VibeCodingEvaluator(BaseLabEvaluator):
             "  },\n"
             '  "strengths": ["..."],\n'
             '  "areas_for_improvement": ["..."],\n'
-            '  "blind_ai_use_risk": "Low" | "Medium" | "High",\n'
+            '  "important_engineering_decisions": ["..."],\n'
+            '  "debugging_observations": ["..."],\n'
+            '  "recommendations": ["..."],\n'
+            '  "blind_ai_use_risk": "Low" | "Medium" | "High" | "Not Assessed",\n'
             '  "blind_ai_use_reason": "...",\n'
             '  "summary": "..."\n'
             "}"
@@ -223,31 +236,47 @@ class VibeCodingEvaluator(BaseLabEvaluator):
             if not isinstance(evidence, list):
                 evidence = [str(evidence)]
             rationale = str(entry.get("rationale") or "").strip()
-            if score_val > 0 and not evidence:
-                # Enforce evidence requirement: cap unverified scores or mark explicitly
-                evidence = ["Evaluated from session activity transcript"]
+            clean_ev = [str(e).strip() for e in evidence if str(e).strip()]
+            if score_val == 0 and not clean_ev:
+                clean_ev = ["No qualifying activity recorded for this criterion."]
 
             normalized_criteria[key] = {
                 "label": item["label"],
                 "score": score_val,
                 "max_score": max_score,
                 "rationale": rationale,
-                "evidence": [str(e) for e in evidence[:6]],
+                "evidence": clean_ev[:6],
             }
             total_score += score_val
 
         total_score = round(min(100.0, total_score), 1)
-        risk = str(parsed.get("blind_ai_use_risk") or "Medium").strip().capitalize()
-        if risk not in ("Low", "Medium", "High"):
-            risk = "Medium"
+        raw_risk = str(parsed.get("blind_ai_use_risk") or "Not Assessed").strip().lower()
+        risk_map = {
+            "low": "Low",
+            "medium": "Medium",
+            "high": "High",
+            "not assessed": "Not Assessed",
+            "not_assessed": "Not Assessed",
+        }
+        risk = risk_map.get(raw_risk, "Not Assessed")
 
         return {
             "overall_score": total_score,
             "max_score": 100.0,
+            "scoring_method": "ai_judge",
             "criteria_scores": normalized_criteria,
             "strengths": [str(s) for s in (parsed.get("strengths") or [])[:6]],
             "areas_for_improvement": [
                 str(a) for a in (parsed.get("areas_for_improvement") or [])[:6]
+            ],
+            "important_engineering_decisions": [
+                str(d) for d in (parsed.get("important_engineering_decisions") or [])[:6]
+            ],
+            "debugging_observations": [
+                str(d) for d in (parsed.get("debugging_observations") or [])[:6]
+            ],
+            "recommendations": [
+                str(r) for r in (parsed.get("recommendations") or [])[:6]
             ],
             "blind_ai_use_risk": risk,
             "blind_ai_use_reason": str(parsed.get("blind_ai_use_reason") or "").strip(),

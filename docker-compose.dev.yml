@@ -113,6 +113,21 @@ services:
       sh -c "python manage.py migrate &&
              gunicorn --bind 0.0.0.0:8000 --workers 3 --timeout 120 ylabs-backend-api.wsgi:application"
 
+  ylabs-scoring-worker:
+    depends_on: !override []
+    build:
+      context: ./ylabs-backend-api
+      dockerfile: Dockerfile
+      target: production
+      args:
+        - CACHEBUST=${CACHEBUST:-1}
+    env_file:
+      - ./ylabs-backend-api/.env.dev
+      - path: ./ylabs-backend-api/.env.dev-secrets
+        required: false
+    command: python manage.py process_vibe_scoring_jobs --poll-interval 5
+    restart: always
+
   ylabs-frontend:
     build:
       context: ./ylabs-web
