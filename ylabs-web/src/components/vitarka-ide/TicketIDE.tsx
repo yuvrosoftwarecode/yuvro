@@ -787,6 +787,7 @@ export function TicketIDE({
   const [uiDiffResult, setUiDiffResult] = useState<any>(null);
   const [hintLevel, setHintLevel] = useState(2);
   const [elapsed, setElapsed] = useState(() => {
+    if ((ticket as any)?.isVitarka) return 0;
     try {
       const stored = localStorage.getItem(`elapsed_${ticket.id}`);
       return stored ? parseInt(stored, 10) || 0 : 0;
@@ -811,16 +812,6 @@ export function TicketIDE({
   const [sideWidth, setSideWidth] = useState<number | null>(372);
   const [bottomHeight, setBottomHeight] = useState<number>(260);
   const [bottomCollapsed, setBottomCollapsed] = useState<boolean>(true);
-  const openSidePanel = useCallback((next: null | "preview" | "mentor") => {
-    if (next === "mentor") {
-      setMentorOpenSeq((s) => s + 1);
-    }
-    setSidePanel(next);
-  }, []);
-  const openBottomTab = useCallback((nextTab: BottomTab) => {
-    setBottomTab(nextTab);
-    setBottomCollapsed(false);
-  }, []);
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
   const [quickSearchQuery, setQuickSearchQuery] = useState("");
   const [quickSearchSelectedIndex, setQuickSearchSelectedIndex] = useState(0);
@@ -830,6 +821,30 @@ export function TicketIDE({
   const [bottomPlanViewMode, setBottomPlanViewMode] = useState<"ui" | "markdown">("ui");
   const [activePlanFile, setActivePlanFile] = useState<string>(".yuvro-developer/plan/code/1_plan_initial.md");
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const openSidePanel = useCallback((next: null | "preview" | "mentor") => {
+    if (next === "mentor") {
+      setMentorOpenSeq((s) => s + 1);
+    }
+    setSidePanel(next);
+  }, []);
+  const openBottomTab = useCallback((nextTab: BottomTab) => {
+    setBottomTab(nextTab);
+    setBottomCollapsed(false);
+    if (nextTab === "plan") {
+      const hasGeneratedPlan = Object.entries(files).some(
+        ([p, c]) =>
+          (p.startsWith(".yuvro-developer/plan/") || (p.endsWith(".md") && p.toLowerCase().includes("plan"))) &&
+          String(c || "").trim().length > 0
+      );
+      if (hasGeneratedPlan) {
+        onIdeEvent?.("plan_viewed", {
+          source: "bottom_tab",
+          file_path: activePlanFile,
+          section: activePlanFile || "plan_panel",
+        });
+      }
+    }
+  }, [onIdeEvent, files, activePlanFile]);
 
   const isPlanMarkdownFile = useCallback((p: string): boolean => {
     if (!p) return false;
@@ -842,19 +857,27 @@ export function TicketIDE({
   );
 
   useEffect(() => {
-    if (isPlanMarkdownFile(activeFile)) {
-      onIdeEvent?.("plan_viewed", { file: activeFile });
+    if (isPlanMarkdownFile(activeFile) && String(files[activeFile] || "").trim().length > 0) {
+      onIdeEvent?.("plan_viewed", {
+        file: activeFile,
+        file_path: activeFile,
+        section: activeFile,
+      });
     }
   }, [activeFile, isPlanMarkdownFile, onIdeEvent]);
 
   const codeEditEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const emitDebouncedEditEvent = useCallback(
-    (targetFile: string) => {
+    (targetFile: string, newContent?: string) => {
       if (!onIdeEvent) return;
       if (codeEditEventTimerRef.current) clearTimeout(codeEditEventTimerRef.current);
       codeEditEventTimerRef.current = setTimeout(() => {
         if (isPlanMarkdownFile(targetFile)) {
-          onIdeEvent("plan_modified", { file: targetFile, source: "editor" });
+          onIdeEvent("plan_modified", {
+            file: targetFile,
+            source: "editor",
+            ...(newContent !== undefined ? { plan_content: newContent } : {}),
+          });
         } else {
           onIdeEvent("code_modified", { file: targetFile, source: "editor" });
         }
@@ -1437,14 +1460,16 @@ export function TicketIDE({
     const id = setInterval(() => {
       setElapsed((e) => {
         const next = e + 1;
-        try {
-          localStorage.setItem(`elapsed_${ticket.id}`, String(next));
-        } catch { }
+        if (!isVitarka) {
+          try {
+            localStorage.setItem(`elapsed_${ticket.id}`, String(next));
+          } catch { }
+        }
         return next;
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [ticket.id]);
+  }, [ticket.id, isVitarka]);
 
   const onCodeChangeRef = useRef(onCodeChange);
   useEffect(() => {
@@ -1455,8 +1480,8 @@ export function TicketIDE({
     if (onCodeChangeRef.current) {
       onCodeChangeRef.current(files);
     }
-    // Auto-save uncommitted/unpushed files to localStorage
-    if (typeof window !== "undefined") {
+    // Auto-save uncommitted/unpushed files to localStorage (disabled in Vitarka IDE; backend is source of truth)
+    if (!isVitarka && typeof window !== "undefined") {
       try {
         const unpushedKey = `yuvro_unpushed_code_${ticket.id || slug || "workspace"}`;
         localStorage.setItem(
@@ -3031,7 +3056,7 @@ export function TicketIDE({
     }
     setFiles((f) => ({ ...f, [target]: v }));
     setDirty((d) => ({ ...d, [target]: true }));
-    emitDebouncedEditEvent(target);
+    emitDebouncedEditEvent(target, v);
   }
 
   const handleResetProgress = async () => {
@@ -4377,6 +4402,7 @@ export function TicketIDE({
                           if (isReal && effectiveUserId) {
                             wsWriteFile(effectiveUserId, labId, sprintId, codePlanPath, newContent, evaluationId).catch(console.error);
                           }
+                          emitDebouncedEditEvent(codePlanPath, newContent);
                         }}
                         onStartPlanTask={(task, subtask) => {
                           setPendingTaskExecution({ task, subtask, ts: Date.now() });
@@ -4394,6 +4420,11 @@ export function TicketIDE({
                           if (isReal && effectiveUserId) {
                             wsWriteFile(effectiveUserId, labId, sprintId, codePlanPath, updated, evaluationId).catch(console.error);
                           }
+                          onIdeEvent?.("plan_modified", {
+                            file: codePlanPath,
+                            source: "plan_checkbox",
+                            plan_content: updated,
+                          });
                         }}
                         onRequestGeneratePlan={() => {
                           setRequestedMentorMode("plan");
@@ -4685,14 +4716,22 @@ export function TicketIDE({
                         }
                       }}
                       onOpenBottomPanel={() => {
-                        openBottomTab("plan");
-                        onIdeEvent?.("plan_viewed", { source: "bottom_panel" });
+                        setBottomTab("plan");
+                        setBottomCollapsed(false);
                       }}
                       aiDisabled={aiDisabled}
                       aiDisabledReason={aiDisabledReason}
                       onBeforeAiSend={onBeforeAiSend}
                       onAfterAiResponse={onAfterAiResponse}
                       onPlantedAction={onPlantedAction}
+                      onPlanSaved={(planContent, filePath, isInitial) => {
+                        onIdeEvent?.(isInitial ? "plan_generated" : "plan_modified", {
+                          file: filePath,
+                          file_path: filePath,
+                          is_initial: isInitial,
+                          plan_content: planContent,
+                        });
+                      }}
                       onClose={() => openSidePanel(null)}
                     />}
                 </div>
@@ -6267,6 +6306,8 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
       import("@xterm/xterm"),
       // @ts-ignore
       import("@xterm/addon-fit"),
+      // @ts-ignore
+      import("@xterm/xterm/css/xterm.css"),
     ])
       .then(([xterm, fit]) => {
         setLibs({ Terminal: xterm.Terminal, FitAddon: fit.FitAddon });
@@ -6449,15 +6490,17 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
     wsRef.current = ws;
 
     ws.onopen = () => {
+      if (wsRef.current !== ws) return;
       setConnected(true);
       setError(null);
       try { fitRef.current?.fit(); } catch { /* ignore */ }
+      try { termRef.current?.focus(); } catch { /* ignore */ }
 
       if (startupCommand && !startupCommandRunRef.current) {
         startupCommandRunRef.current = true;
         setTimeout(() => {
-          if (wsRef.current?.readyState === WebSocket.OPEN) {
-            wsRef.current.send(startupCommand + "\r");
+          if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(startupCommand + "\r");
             if (onStartupCommandRun) onStartupCommandRun();
           }
         }, 500);
@@ -6465,7 +6508,7 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
     };
 
     ws.onmessage = (ev) => {
-      if (!termRef.current) return;
+      if (wsRef.current !== ws || !termRef.current) return;
       if (typeof ev.data === "string") {
         termRef.current.write(ev.data);
       } else {
@@ -6476,6 +6519,7 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
     };
 
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       hadError = true;
       const msg = "Terminal connection error — check code executor";
       setError(msg);
@@ -6484,6 +6528,7 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
     };
 
     ws.onclose = () => {
+      if (wsRef.current !== ws) return;
       setConnected(false);
       wsRef.current = null;
       if (!hadError) {
@@ -6497,7 +6542,15 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
     startupCommandRunRef.current = false;
     connect();
     return () => {
-      wsRef.current?.close();
+      const prev = wsRef.current;
+      wsRef.current = null;
+      if (prev) {
+        prev.onopen = null;
+        prev.onmessage = null;
+        prev.onerror = null;
+        prev.onclose = null;
+        prev.close();
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wsUrl, libs]);
@@ -6565,7 +6618,12 @@ function TerminalView({ wsUrl, theme, onCommandRun, startupCommand, onStartupCom
       </div>
 
       {/* Terminal Canvas Container */}
-      <div className="flex-1 w-full h-full min-h-0 relative p-2">
+      <div
+        className="flex-1 w-full h-full min-h-0 relative p-2 cursor-text"
+        onClick={() => {
+          try { termRef.current?.focus(); } catch {}
+        }}
+      >
         <div ref={containerRef} className="absolute inset-2 overflow-hidden" />
       </div>
     </div>

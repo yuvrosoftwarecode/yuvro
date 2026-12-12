@@ -84,6 +84,20 @@ services:
       yuvro-minio:
         condition: service_started
 
+  ylabs-scoring-worker:
+    env_file:
+      - ./ylabs-backend-api/.env.local
+      - path: ./ylabs-backend-api/.env.local-secrets
+        required: false
+    volumes:
+      - ./ylabs-backend-api:/app
+      - /app/venv
+    depends_on:
+      ylabs-db:
+        condition: service_healthy
+      ylabs-backend:
+        condition: service_started
+
   ylabs-frontend:
     env_file:
       - ./ylabs-web/.env.local

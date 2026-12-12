@@ -30,10 +30,10 @@ import {
   Download,
   Boxes,
   ExternalLink,
-  ShieldCheck,
 } from "lucide-react";
 import type { AIGatewayAfterResponsePayload } from "@/components/common/ai-buddy/useAIChat";
 import {
+  isSessionActiveBuild,
   vibeEvaluationService,
   type VibeBehaviouralEventType,
   type VibeEvaluationReport,
@@ -41,12 +41,10 @@ import {
   type VibeSession,
 } from "@/services/vibeEvaluationService";
 import {
-  VibeChallengeLauncherModal,
-  VibeDecisionModal,
+  VibeEndConfirmDialog,
   VibeExplainBackModal,
-  VibePlanReviewModal,
+  VibeHeaderControls,
   VibeReportModal,
-  VibeSubHeaderBanner,
 } from "./VibeEvaluationPanel";
 import {
   DropdownMenu,
@@ -57,12 +55,9 @@ import {
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
 
-const STORAGE_KEY = "yuvro_vitarka_ide_active_template";
-const STORAGE_FILES_KEY = "yuvro_vitarka_ide_saved_files";
-const STORAGE_USER_PROJECTS_KEY = "yuvro_vitarka_ide_user_projects";
-
 export interface UserSavedProject {
   id: string;
+  backendId?: string;
   name: string;
   appName: string;
   framework: string;
@@ -113,18 +108,6 @@ const CATEGORIES: Array<{
   },
 ];
 
-function loadSavedProjectFiles(projId: string): Record<string, string> | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(`${STORAGE_FILES_KEY}_${projId}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 function buildTemplateFromSavedProject(
   proj: UserSavedProject,
   savedFiles?: Record<string, string> | null
@@ -171,24 +154,9 @@ export function VitarkaIDE({
 }) {
   const { user } = useAuth();
 
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem(STORAGE_KEY) || null;
-    }
-    return null;
-  });
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
 
-  const [existingProjects, setExistingProjects] = useState<UserSavedProject[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem(STORAGE_USER_PROJECTS_KEY);
-        if (raw) return JSON.parse(raw);
-      } catch (e) {
-        console.error("Failed to load user projects", e);
-      }
-    }
-    return [];
-  });
+  const [existingProjects, setExistingProjects] = useState<UserSavedProject[]>([]);
 
   const activeSavedProject = useMemo(() => {
     if (!selectedTemplateId) return null;
@@ -227,11 +195,39 @@ export function VitarkaIDE({
   const [gitError, setGitError] = useState("");
   const [isCloning, setIsCloning] = useState(false);
 
+  const mapBackendRowToProject = useCallback((row: any): { proj: UserSavedProject; files: Record<string, string> } | null => {
+    const key = row?.project_key || row?.id;
+    if (!key) return null;
+    const dbFiles = row.files && typeof row.files === "object" ? row.files : {};
+    return {
+      proj: {
+        id: String(key),
+        backendId: row.id ? String(row.id) : undefined,
+        name: row.name || String(key),
+        appName: row.app_name || row.name || String(key),
+        framework: row.framework || "",
+        tag: row.tag || "project",
+        category: (row.category || "project") as QuestionCategory,
+        createdAt: row.created_at || new Date().toISOString(),
+        updatedAt: row.updated_at || row.created_at || new Date().toISOString(),
+        templateId: row.template_id || "flask",
+        primaryFile: row.primary_file || "",
+        startupCommand: row.startup_command ?? "",
+        testCommand: row.test_command ?? "",
+        githubRepoName: row.github_repo_name || "",
+        githubRepoUrl: row.github_repo_url || "",
+        githubBranch: row.github_branch || "main",
+        fileCount: Object.keys(dbFiles).filter((k) => !k.endsWith("/.gitkeep")).length,
+      },
+      files: dbFiles,
+    };
+  }, []);
+
   const syncProjectToDb = useCallback(
     async (proj: UserSavedProject, files: Record<string, string>) => {
-      if (!user) return;
+      if (!user) return null;
       try {
-        await restApiAuthUtil.post("/lab/vitarka-projects/", {
+        const res = await restApiAuthUtil.post<any>("/lab/vitarka-projects/", {
           project_key: proj.id,
           name: proj.name,
           app_name: proj.appName,
@@ -247,123 +243,113 @@ export function VitarkaIDE({
           github_repo_url: proj.githubRepoUrl || "",
           github_branch: proj.githubBranch || proj.branch || "main",
         });
+        if (res?.id) {
+          setExistingProjects((prev) =>
+            prev.map((p) =>
+              p.id === proj.id
+                ? { ...p, backendId: String(res.id), updatedAt: res.updated_at || p.updatedAt }
+                : p,
+            ),
+          );
+        }
+        return res;
       } catch {
-        // Offline or migrations not applied yet; localStorage remains source of truth
+        return null;
       }
     },
-    [user]
+    [user],
   );
 
-  // Sync projects from backend DB on login / mount
-  const hasSyncedDbRef = useRef<string | null>(null);
-  const dbFilesCacheRef = useRef<Record<string, Record<string, string>>>({});
-  const [workspaceSyncVersion, setWorkspaceSyncVersion] = useState(0);
+  // Remove any legacy browser storage keys on mount
   useEffect(() => {
-    if (!user?.id) return;
+    if (typeof window === "undefined") return;
+    try {
+      const legacyPrefixes = [
+        "yuvro_vitarka_ide_active_template",
+        "yuvro_vitarka_ide_saved_files",
+        "yuvro_vitarka_ide_user_projects",
+      ];
+      for (const prefix of legacyPrefixes) {
+        localStorage.removeItem(prefix);
+      }
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (
+          k &&
+          (k.startsWith("yuvro_vitarka_ide_saved_files_") ||
+            k.startsWith("yuvro_unpushed_code_vitarka-") ||
+            k.startsWith("elapsed_vitarka-"))
+        ) {
+          localStorage.removeItem(k);
+        }
+      }
+    } catch {}
+  }, []);
+
+  // Load projects & active workspace directly from backend (zero client cache)
+  const hasSyncedDbRef = useRef<string | null>(null);
+  const [workspaceSyncVersion, setWorkspaceSyncVersion] = useState(0);
+
+  const fetchProjectsFromBackend = useCallback(async (): Promise<{
+    projects: UserSavedProject[];
+    filesByKey: Record<string, Record<string, string>>;
+  }> => {
+    if (!user?.id) return { projects: [], filesByKey: {} };
+    const res = await restApiAuthUtil.get<any>("/lab/vitarka-projects/");
+    const rows = Array.isArray(res) ? res : res?.results || [];
+    const filesByKey: Record<string, Record<string, string>> = {};
+    const mapped: UserSavedProject[] = [];
+
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        const parsed = mapBackendRowToProject(row);
+        if (!parsed) continue;
+        mapped.push(parsed.proj);
+        filesByKey[parsed.proj.id] = parsed.files;
+      }
+    }
+
+    mapped.sort((a, b) => {
+      const ta = new Date(a.updatedAt || a.createdAt || 0).getTime();
+      const tb = new Date(b.updatedAt || b.createdAt || 0).getTime();
+      return tb - ta;
+    });
+
+    setExistingProjects(mapped);
+    return { projects: mapped, filesByKey };
+  }, [user?.id, mapBackendRowToProject]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      hasSyncedDbRef.current = null;
+      setExistingProjects([]);
+      setSelectedTemplateId(null);
+      setProjectFiles({});
+      return;
+    }
     if (hasSyncedDbRef.current === String(user.id)) return;
     hasSyncedDbRef.current = String(user.id);
 
     let alive = true;
-    restApiAuthUtil
-      .get<any>("/lab/vitarka-projects/")
-      .then((res) => {
-        if (!alive) return;
-        const rows = Array.isArray(res) ? res : res?.results || [];
-        if (!Array.isArray(rows) || rows.length === 0) {
-          // Upload any existing local projects to DB
-          existingProjects.forEach((p) => {
-            const f = loadSavedProjectFiles(p.id) || {};
-            syncProjectToDb(p, f);
-          });
-          return;
-        }
+    Promise.all([
+      fetchProjectsFromBackend(),
+      vibeEvaluationService.getActiveSession().catch(() => null),
+    ])
+      .then(([{ projects, filesByKey }, activeEval]) => {
+        if (!alive || projects.length === 0) return;
 
-        let shouldBumpSync = false;
-        let autoOpenProj: { id: string; files: Record<string, string> } | null = null;
-        let mergedSorted: UserSavedProject[] = [];
+        // Pick active evaluation project if open, else latest backend project
+        const evalKey = activeEval?.session?.project_key;
+        const targetProj =
+          (evalKey && projects.find((p) => p.id === evalKey)) || projects[0];
+        if (!targetProj) return;
 
-        setExistingProjects((prev) => {
-          const byId = new Map<string, UserSavedProject>(prev.map((p) => [p.id, p]));
-          for (const row of rows) {
-            const key = row.project_key || row.id;
-            if (!key) continue;
-            const dbFiles = row.files && typeof row.files === "object" ? row.files : {};
-            if (Object.keys(dbFiles).length > 0) {
-              dbFilesCacheRef.current[key] = dbFiles;
-            }
-            const localMatch = byId.get(key);
-            const localSaved = loadSavedProjectFiles(key);
-            const dbUpdated = row.updated_at ? new Date(row.updated_at).getTime() : 0;
-            const localUpdated = localMatch?.updatedAt ? new Date(localMatch.updatedAt).getTime() : 0;
-
-            const mergedProj: UserSavedProject = {
-              id: key,
-              name: row.name || localMatch?.name || key,
-              appName: row.app_name || localMatch?.appName || key,
-              framework: row.framework || localMatch?.framework || "",
-              tag: row.tag || localMatch?.tag || "project",
-              category: (row.category || localMatch?.category || "project") as QuestionCategory,
-              createdAt: row.created_at || localMatch?.createdAt || new Date().toISOString(),
-              updatedAt:
-                dbUpdated >= localUpdated
-                  ? row.updated_at || localMatch?.updatedAt
-                  : localMatch?.updatedAt,
-              templateId: row.template_id || localMatch?.templateId || "flask",
-              primaryFile: row.primary_file || localMatch?.primaryFile,
-              startupCommand: row.startup_command ?? localMatch?.startupCommand,
-              testCommand: row.test_command ?? localMatch?.testCommand,
-              githubRepoName: row.github_repo_name || localMatch?.githubRepoName,
-              githubRepoUrl: row.github_repo_url || localMatch?.githubRepoUrl,
-              githubBranch: row.github_branch || localMatch?.githubBranch || "main",
-              fileCount: Object.keys(
-                dbUpdated >= localUpdated || !localSaved ? dbFiles : localSaved
-              ).filter((k) => !k.endsWith("/.gitkeep")).length,
-            };
-            byId.set(key, mergedProj);
-
-            if ((dbUpdated > localUpdated || !localSaved) && Object.keys(dbFiles).length > 0) {
-              try {
-                localStorage.setItem(`${STORAGE_FILES_KEY}_${key}`, JSON.stringify(dbFiles));
-              } catch {}
-              if (key === selectedTemplateId) {
-                const withPlan = ensurePlanFile(dbFiles);
-                lastPersistedRef.current = `${key}:${JSON.stringify(withPlan)}`;
-                setProjectFiles(withPlan);
-                shouldBumpSync = true;
-              }
-            }
-          }
-          mergedSorted = Array.from(byId.values()).sort((a, b) => {
-            const ta = new Date(a.updatedAt || a.createdAt || 0).getTime();
-            const tb = new Date(b.updatedAt || b.createdAt || 0).getTime();
-            return tb - ta;
-          });
-          try {
-            localStorage.setItem(STORAGE_USER_PROJECTS_KEY, JSON.stringify(mergedSorted));
-          } catch {}
-          if (!selectedTemplateId && mergedSorted.length > 0) {
-            const latest = mergedSorted[0];
-            const latestFiles = loadSavedProjectFiles(latest.id) || dbFilesCacheRef.current[latest.id];
-            if (latestFiles) {
-              autoOpenProj = { id: latest.id, files: latestFiles };
-            }
-          }
-          return mergedSorted;
-        });
-
-        if (autoOpenProj) {
-          const target = autoOpenProj as { id: string; files: Record<string, string> };
-          const withPlan = ensurePlanFile(target.files);
-          lastPersistedRef.current = `${target.id}:${JSON.stringify(withPlan)}`;
-          setSelectedTemplateId(target.id);
-          try {
-            localStorage.setItem(STORAGE_KEY, target.id);
-          } catch {}
-          setProjectFiles(withPlan);
-          setWorkspaceSyncVersion((v) => v + 1);
-        } else if (shouldBumpSync) {
-          setWorkspaceSyncVersion((v) => v + 1);
-        }
+        const withPlan = ensurePlanFile(filesByKey[targetProj.id] || {});
+        lastPersistedRef.current = `${targetProj.id}:${JSON.stringify(withPlan)}`;
+        setSelectedTemplateId(targetProj.id);
+        setActiveCategory(targetProj.category);
+        setProjectFiles(withPlan);
+        setWorkspaceSyncVersion((v) => v + 1);
       })
       .catch(() => {});
 
@@ -376,79 +362,72 @@ export function VitarkaIDE({
   const saveProjectToHistory = (proj: UserSavedProject) => {
     setExistingProjects((prev) => {
       const filtered = prev.filter((p) => p.id !== proj.id);
-      const next = [proj, ...filtered];
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem(STORAGE_USER_PROJECTS_KEY, JSON.stringify(next));
-        } catch {}
-      }
-      return next;
+      return [proj, ...filtered];
     });
   };
 
-  const handleDeleteProject = (projId: string, e: React.MouseEvent) => {
+  const handleDeleteProject = async (projId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setExistingProjects((prev) => {
-      const next = prev.filter((p) => p.id !== projId);
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem(STORAGE_USER_PROJECTS_KEY, JSON.stringify(next));
-          localStorage.removeItem(`${STORAGE_FILES_KEY}_${projId}`);
-        } catch {}
-      }
-      return next;
-    });
     if (user) {
-      restApiAuthUtil.post("/lab/vitarka-projects/delete-by-key/", { project_key: projId }).catch(() => {});
+      try {
+        await restApiAuthUtil.post("/lab/vitarka-projects/delete-by-key/", { project_key: projId });
+      } catch {
+        toast.error("Failed to delete project from backend.");
+        return;
+      }
     }
+    setExistingProjects((prev) => prev.filter((p) => p.id !== projId));
     if (selectedTemplateId === projId) {
       setSelectedTemplateId(null);
       setProjectFiles({});
       setActiveFilePath("");
       lastPersistedRef.current = "";
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.removeItem(STORAGE_KEY);
-        } catch {}
-      }
     }
     toast.success("Deleted project");
   };
 
-  const handleOpenExistingProject = (proj: UserSavedProject) => {
-    const savedFiles = loadSavedProjectFiles(proj.id) || dbFilesCacheRef.current[proj.id] || null;
-    const restoredTpl = buildTemplateFromSavedProject(proj, savedFiles);
+  const handleOpenExistingProject = async (proj: UserSavedProject) => {
+    let targetProj = proj;
+    let backendFiles: Record<string, string> | null = null;
+    if (user) {
+      try {
+        if (proj.backendId) {
+          const row = await restApiAuthUtil.get<any>(`/lab/vitarka-projects/${proj.backendId}/`);
+          const parsed = mapBackendRowToProject(row);
+          if (parsed) {
+            targetProj = parsed.proj;
+            backendFiles = parsed.files;
+          }
+        } else {
+          const { projects, filesByKey } = await fetchProjectsFromBackend();
+          const found = projects.find((p) => p.id === proj.id);
+          if (found) {
+            targetProj = found;
+            backendFiles = filesByKey[found.id] || null;
+          }
+        }
+      } catch {
+        toast.error("Failed to load project from backend.");
+        return;
+      }
+    }
+
+    const restoredTpl = buildTemplateFromSavedProject(targetProj, backendFiles || {});
     const filesWithPlan = ensurePlanFile(restoredTpl.files);
 
     handleSelectTemplate(restoredTpl, filesWithPlan);
     setWorkspaceSyncVersion((v) => v + 1);
     setIsModalOpen(false);
-    toast.success(`Loaded project "${proj.appName || proj.name}"`);
+    // Touch updated_at on backend so this remains the active project across reloads
+    syncProjectToDb(targetProj, filesWithPlan);
+    toast.success(`Loaded project "${targetProj.appName || targetProj.name}"`);
   };
 
-  const ensurePlanFile = (files: Record<string, string>): Record<string, string> => {
-    const hasPlan = Object.keys(files).some(
-      (p) => p.startsWith(".yuvro-developer/plan/") || (p.endsWith(".md") && p.includes("plan"))
-    );
-    if (hasPlan) return files;
-    return {
-      ...files,
-      ".yuvro-developer/plan/code/1_plan_initial.md": "",
-    };
-  };
+  // Do not auto-create empty V1 plan files when opening or creating a project;
+  // V1 is created only when the candidate explicitly requests a plan from AI Mentor.
+  const ensurePlanFile = (files: Record<string, string>): Record<string, string> => files;
 
-  const [projectFiles, setProjectFiles] = useState<Record<string, string>>(() => {
-    if (typeof window !== "undefined") {
-      const savedId = localStorage.getItem(STORAGE_KEY);
-      if (savedId) {
-        const saved = loadSavedProjectFiles(savedId);
-        if (saved) return ensurePlanFile(saved);
-        const builtIn = VITARKA_PROJECT_TEMPLATES.find((t) => t.id === savedId);
-        if (builtIn) return ensurePlanFile({ ...builtIn.files });
-      }
-    }
-    return {};
-  });
+  const [projectFiles, setProjectFiles] = useState<Record<string, string>>({});
 
   const lastPersistedRef = useRef<string>("");
   const dbSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -463,37 +442,77 @@ export function VitarkaIDE({
   // GitHub Repo Creation & Push Modal State
   const [isGithubModalOpen, setIsGithubModalOpen] = useState(false);
 
-  // YLabs Vibe Coding Evaluation Engine (Phase 1) state
+  // YLabs Vibe Coding Evaluation Engine state
   const [vibeSession, setVibeSession] = useState<VibeSession | null>(null);
   const [vibeReport, setVibeReport] = useState<VibeEvaluationReport | null>(null);
+  const [projectReports, setProjectReports] = useState<VibeEvaluationReport[]>([]);
   const [explainBackBundle, setExplainBackBundle] = useState<VibeExplainBackBundle | null>(null);
-  const [isVibeLauncherOpen, setIsVibeLauncherOpen] = useState(false);
-  const [isPlanReviewOpen, setIsPlanReviewOpen] = useState(false);
-  const [isDecisionModalOpen, setIsDecisionModalOpen] = useState(false);
+  const [isStartingEval, setIsStartingEval] = useState(false);
+  const [isEndingEval, setIsEndingEval] = useState(false);
+  const [isScoringEval, setIsScoringEval] = useState(false);
+  const [isStartingExplainBack, setIsStartingExplainBack] = useState(false);
+  const [isEndConfirmOpen, setIsEndConfirmOpen] = useState(false);
   const [isExplainBackOpen, setIsExplainBackOpen] = useState(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [pendingEventsCount, setPendingEventsCount] = useState(0);
+  const [unreconciledEventsCount, setUnreconciledEventsCount] = useState(0);
 
+  // Restore active session and project-level evaluation history from backend on mount / project switch
   useEffect(() => {
     const projectKey = activeTemplate?.id;
+    setVibeSession(null);
+    setVibeReport(null);
+    setProjectReports([]);
+    setExplainBackBundle(null);
     if (!user || !projectKey) {
-      setVibeSession(null);
-      setVibeReport(null);
       return;
     }
     let alive = true;
     vibeEvaluationService
-      .getActiveSession(projectKey)
-      .then((sess) => {
+      .getActiveSession(projectKey, activeSavedProject?.backendId)
+      .then(async (res) => {
         if (!alive) return;
+        const sess = res.session;
+        const reports = res.project_reports || [];
         setVibeSession(sess);
-        setVibeReport(sess?.report || null);
-        if (sess?.phase === "explain_back") {
-          vibeEvaluationService
-            .startExplainBack(sess.id, projectFiles)
-            .then((bundle) => {
-              if (alive) setExplainBackBundle(bundle);
-            })
-            .catch(() => {});
+        setProjectReports(reports);
+        setVibeReport(sess?.report || res.latest_project_report || reports[0] || null);
+        setExplainBackBundle(res.explain_back_bundle || null);
+
+        if (sess && isSessionActiveBuild(sess)) {
+          vibeEvaluationService.flushPendingEvents(sess.id).catch(() => {});
+        } else if (sess?.phase === "explain_back" || sess?.status === "EXPLAIN_BACK") {
+          setIsExplainBackOpen(true);
+        } else if (sess?.status === "SCORING" || sess?.status === "ENDING") {
+          if (sess.scoring_status !== "FAILED") {
+            setIsScoringEval(true);
+            vibeEvaluationService
+              .retryScoring(sess.id, { files: projectFiles })
+              .then((completed) => {
+                if (!alive || !completed.report) return;
+                setVibeSession(completed.session);
+                setVibeReport(completed.report);
+                setProjectReports((prev) => [
+                  completed.report!,
+                  ...prev.filter((r) => r.id !== completed.report!.id),
+                ]);
+                setIsReportModalOpen(true);
+              })
+              .catch((err: any) => {
+                if (!alive) return;
+                const details = err?.details || err?.response?.data || {};
+                if (details?.session) {
+                  setVibeSession(details.session);
+                } else {
+                  setVibeSession((prev) =>
+                    prev ? { ...prev, status: "SCORING", scoring_status: "FAILED" } : prev,
+                  );
+                }
+              })
+              .finally(() => {
+                if (alive) setIsScoringEval(false);
+              });
+          }
         }
       })
       .catch(() => {});
@@ -503,91 +522,288 @@ export function VitarkaIDE({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, activeTemplate?.id]);
 
-  const handleLaunchVibeChallenge = async (challengeKey: string, mode: "seeded" | "current") => {
-    if (!user) {
-      toast.error("Please sign in to start a Vibe Coding Evaluation.");
+  // Flush queued background events when browser comes back online & keep outbox count synced
+  useEffect(() => {
+    const sid = vibeSession?.id;
+    if (!sid) {
+      setPendingEventsCount(0);
       return;
     }
-    try {
-      const targetProjectKey =
-        mode === "current" && activeTemplate
-          ? activeTemplate.id
-          : `${challengeKey}-${Date.now().toString(36)}`;
-
-      const res = await vibeEvaluationService.startSession({
-        project_key: targetProjectKey,
-        challenge_key: challengeKey,
-        files: mode === "current" ? projectFiles : undefined,
-        force_new: true,
-      });
-
-      const seededFiles = res.starter_files || {};
-      if (mode === "seeded") {
-        const evalTpl: ProjectTemplate = {
-          id: targetProjectKey,
-          name: `${res.session.challenge_title || "Vibe Evaluation"}`,
-          description: "YLabs Vibe Coding Evaluation single project",
-          category: "project",
-          tag: "flask",
-          file: "app.py",
-          startupCommand: "python app.py",
-          testCommand: "pytest test_app.py",
-          files: seededFiles,
-        };
-        const nowIso = new Date().toISOString();
-        const evalProj: UserSavedProject = {
-          id: targetProjectKey,
-          name: evalTpl.name,
-          appName: targetProjectKey,
-          framework: "Flask Web App",
-          tag: "flask",
-          category: "project",
-          createdAt: nowIso,
-          updatedAt: nowIso,
-          templateId: "flask",
-          primaryFile: "app.py",
-          startupCommand: "python app.py",
-          testCommand: "pytest test_app.py",
-          fileCount: Object.keys(seededFiles).length,
-        };
-        saveProjectToHistory(evalProj);
-        syncProjectToDb(evalProj, seededFiles);
-        handleSelectTemplate(evalTpl, seededFiles);
-        setWorkspaceSyncVersion((v) => v + 1);
-      } else if (res.baseline_plan && activeTemplate) {
-        const updatedFiles = {
-          ...projectFiles,
-          ".yuvro-developer/plan/code/1_plan_initial.md": res.baseline_plan,
-        };
-        handleCodeChange(updatedFiles);
-        setWorkspaceSyncVersion((v) => v + 1);
+    setPendingEventsCount(vibeEvaluationService.getPendingEventsCount(sid));
+    setUnreconciledEventsCount(vibeEvaluationService.getUnreconciledEventsCount(sid));
+    const unsub = vibeEvaluationService.onOutboxChange((changedId) => {
+      if (changedId === sid) {
+        setPendingEventsCount(vibeEvaluationService.getPendingEventsCount(sid));
+        setUnreconciledEventsCount(vibeEvaluationService.getUnreconciledEventsCount(sid));
       }
+    });
+    const handleOnline = () => {
+      if (isSessionActiveBuild(vibeSession)) {
+        vibeEvaluationService.flushPendingEvents(sid).catch(() => {});
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    return () => {
+      unsub();
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [vibeSession?.id, vibeSession?.status]);
 
-      setVibeSession(res.session);
-      setVibeReport(null);
-      setExplainBackBundle(null);
-      toast.success("Vibe Evaluation started! Review the baseline plan in .yuvro-developer/plan/ first.");
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || err?.message || "Failed to start Vibe Evaluation.");
+  // Poll durable backend scoring worker while status === "SCORING" and not FAILED
+  useEffect(() => {
+    const sid = vibeSession?.id;
+    const projectKey = activeTemplate?.id;
+    if (!sid || !projectKey) return;
+    if (vibeSession?.status !== "SCORING" || vibeSession?.scoring_status === "FAILED") return;
+
+    let alive = true;
+    const interval = setInterval(async () => {
+      try {
+        const res = await vibeEvaluationService.getActiveSession(
+          projectKey,
+          activeSavedProject?.backendId,
+        );
+        if (!alive || !res.session) return;
+        setVibeSession(res.session);
+        if (res.session.status === "COMPLETED" && res.session.report) {
+          setVibeReport(res.session.report);
+          setProjectReports(
+            res.project_reports?.length
+              ? res.project_reports
+              : [res.session.report],
+          );
+          setIsScoringEval(false);
+          setIsReportModalOpen(true);
+          toast.success("Project Vibe Coding evaluation scored and report saved.");
+        } else if (res.session.scoring_status === "FAILED") {
+          setIsScoringEval(false);
+          toast.error(
+            res.session.scoring_error ||
+              "Fixed AI Judge is temporarily unavailable. Click Retry to generate your report.",
+          );
+        }
+      } catch {
+        // Keep polling transiently
+      }
+    }, 2500);
+
+    return () => {
+      alive = false;
+      clearInterval(interval);
+    };
+  }, [
+    vibeSession?.id,
+    vibeSession?.status,
+    vibeSession?.scoring_status,
+    activeTemplate?.id,
+    activeSavedProject?.backendId,
+  ]);
+
+  const handleStartEvaluation = async () => {
+    if (isStartingEval) return;
+    if (!user) {
+      toast.error("Please sign in to start an evaluation.");
+      return;
     }
+    if (!activeTemplate) {
+      toast.info("Create or open a project first to start evaluation.");
+      setActiveModalTab("new");
+      setIsModalOpen(true);
+      return;
+    }
+
+    setIsStartingEval(true);
+    try {
+      const res = await vibeEvaluationService.startSession({
+        project_key: activeTemplate.id,
+        project_id: activeSavedProject?.backendId,
+        project_name: activeSavedProject?.name || activeTemplate.name,
+        framework: activeSavedProject?.framework || activeTemplate.tag || "",
+        challenge_key: "vitarka-custom-v1",
+        files: projectFiles,
+      });
+      setVibeSession(res.session);
+      setVibeReport(res.session.report || null);
+      setExplainBackBundle(null);
+      if (res.resumed) {
+        toast.info("Resumed active Vibe Coding Evaluation session.");
+      } else {
+        const attemptNum = res.session.attempt_number || 1;
+        toast.success(
+          attemptNum > 1
+            ? `Evaluation Attempt #${attemptNum} started for this project.`
+            : "Vibe Coding Evaluation started. Develop normally — tracking is active in the background.",
+        );
+      }
+    } catch (err: any) {
+      const errData = err?.response?.data || err?.data || {};
+      const msg = errData?.message || errData?.error || err?.message || "Failed to start evaluation.";
+      toast.error(msg);
+    } finally {
+      setIsStartingEval(false);
+    }
+  };
+
+  const applyScoringSuccess = (res: { session: VibeSession; report?: VibeEvaluationReport }) => {
+    setVibeSession(res.session);
+    if (res.report) {
+      setVibeReport(res.report);
+      setProjectReports((prev) => [
+        res.report!,
+        ...prev.filter((r) => r.id !== res.report!.id),
+      ]);
+      setIsReportModalOpen(true);
+      toast.success("Project Vibe Coding evaluation scored and report saved.");
+    }
+  };
+
+  const applyScoringFailure = (err: any) => {
+    const errData = err?.details || err?.response?.data || err?.data || {};
+    if (errData?.session) {
+      setVibeSession(errData.session);
+    } else {
+      setVibeSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: "SCORING",
+              scoring_status: "FAILED",
+              scoring_error: errData?.scoring_error || err?.message || "Scoring failed.",
+            }
+          : prev,
+      );
+    }
+    const msg =
+      errData?.message ||
+      err?.message ||
+      "Fixed AI Judge is temporarily unavailable. Click Retry Scoring to generate your report.";
+    toast.error(msg);
+  };
+
+  const handleConfirmEndEvaluation = async () => {
+    if (!vibeSession?.id || isEndingEval) return;
+    setIsEndingEval(true);
+    setIsScoringEval(true);
+    try {
+      const res = await vibeEvaluationService.endEvaluation(vibeSession.id, projectFiles);
+      setIsEndConfirmOpen(false);
+      if (res.report) {
+        applyScoringSuccess(res);
+      } else if (res.session) {
+        setVibeSession(res.session);
+        toast.info(res.message || "Scoring is in progress.");
+      }
+    } catch (err: any) {
+      setIsEndConfirmOpen(false);
+      applyScoringFailure(err);
+    } finally {
+      setIsEndingEval(false);
+      setIsScoringEval(false);
+    }
+  };
+
+  const handleRetryScoring = async () => {
+    if (!vibeSession?.id || isScoringEval) return;
+    setIsScoringEval(true);
+    try {
+      const res = await vibeEvaluationService.retryScoring(vibeSession.id, { files: projectFiles });
+      if (res.report) {
+        applyScoringSuccess(res);
+      } else if (res.session) {
+        setVibeSession(res.session);
+      }
+    } catch (err: any) {
+      applyScoringFailure(err);
+    } finally {
+      setIsScoringEval(false);
+    }
+  };
+
+  const handleStartOptionalExplainBack = async () => {
+    if (!vibeSession?.id || isStartingExplainBack) return;
+    setIsStartingExplainBack(true);
+    try {
+      const bundle = await vibeEvaluationService.startExplainBack(vibeSession.id, projectFiles);
+      if (bundle.session) {
+        setVibeSession(bundle.session);
+      } else {
+        setVibeSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                phase: "explain_back",
+                explain_back_started_at: bundle.started_at,
+                explain_back_deadline_at: bundle.deadline_at,
+              }
+            : prev,
+        );
+      }
+      setExplainBackBundle(bundle);
+      setIsReportModalOpen(false);
+      setIsExplainBackOpen(true);
+      toast.info("Optional Explain-Back started (8 minutes, AI disabled). Your primary score remains unchanged.");
+    } catch (err: any) {
+      const errData = err?.details || err?.response?.data || {};
+      toast.error(errData?.message || err?.message || "Could not start Explain-Back.");
+    } finally {
+      setIsStartingExplainBack(false);
+    }
+  };
+
+  const handleSubmitExplainBack = async ({
+    answers,
+    autoSubmitted,
+  }: {
+    answers: Array<{ id: string; prompt: string; answer: string }>;
+    autoSubmitted: boolean;
+  }) => {
+    if (!vibeSession?.id || !explainBackBundle) return;
+    const res = await vibeEvaluationService.submitExplainBack(vibeSession.id, {
+      questions: explainBackBundle.questions,
+      answers,
+      modification_task: explainBackBundle.modification_task,
+      files: projectFiles,
+      auto_submitted: autoSubmitted,
+    });
+    setVibeSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            phase: "submitted",
+            explain_back: res?.explain_back || prev.explain_back,
+          }
+        : prev,
+    );
+    if (res?.report) {
+      setVibeReport(res.report);
+    }
+    setIsExplainBackOpen(false);
+    setIsReportModalOpen(true);
+    toast.success("Optional Explain-Back recorded separately against this project attempt.");
   };
 
   const handleIdeEvent = useCallback(
     (eventType: VibeBehaviouralEventType, metadata?: Record<string, any>) => {
-      if (!vibeSession?.id) return;
+      if (!vibeSession?.id || !isSessionActiveBuild(vibeSession)) return;
       vibeEvaluationService
-        .recordEvent(vibeSession.id, eventType, metadata || {}, vibeSession.phase)
+        .recordEvent(
+          vibeSession.id,
+          eventType,
+          metadata || {},
+          vibeSession.phase,
+          activeTemplate?.id,
+        )
         .catch(() => {});
     },
-    [vibeSession?.id, vibeSession?.phase],
+    [vibeSession?.id, vibeSession?.status, vibeSession?.phase, activeTemplate?.id],
   );
 
   const handleBeforeAiSend = useCallback(async () => {
     if (!vibeSession) return { allowed: true };
-    if (vibeSession.phase !== "build") {
+    if (!isSessionActiveBuild(vibeSession)) {
       return {
         allowed: false,
-        reason: "AI assistance is disabled during Explain-Back and after submission.",
+        reason: "AI assistance is disabled during Explain-Back and after evaluation ends.",
       };
     }
     if (vibeSession.tokens_used >= vibeSession.token_budget) {
@@ -596,12 +812,25 @@ export function VitarkaIDE({
         reason: `Session token budget (${vibeSession.token_budget.toLocaleString()}) reached.`,
       };
     }
-    return { allowed: true };
+    try {
+      const authCheck = await vibeEvaluationService.authorizeGateway(vibeSession.id);
+      if (!authCheck.allowed) {
+        if (authCheck.reason?.toLowerCase().includes("disabled")) {
+          setVibeSession((prev) =>
+            prev ? { ...prev, status: "EXPLAIN_BACK", phase: "explain_back" } : prev,
+          );
+        }
+        return authCheck;
+      }
+      return { allowed: true };
+    } catch {
+      return { allowed: true };
+    }
   }, [vibeSession]);
 
   const handleAfterAiResponse = useCallback(
     async (payload: AIGatewayAfterResponsePayload) => {
-      if (!vibeSession?.id) return;
+      if (!vibeSession?.id || !isSessionActiveBuild(vibeSession)) return;
       try {
         const gw = await vibeEvaluationService.recordAIGatewayInteraction(vibeSession.id, {
           action: "record",
@@ -625,12 +854,12 @@ export function VitarkaIDE({
         return;
       }
     },
-    [vibeSession?.id],
+    [vibeSession?.id, vibeSession?.status],
   );
 
   const handlePlantedAction = useCallback(
     (plantedChallengeKey: string, action: "accepted" | "rejected" | "questioned" | "fixed") => {
-      if (!vibeSession?.id) return;
+      if (!vibeSession?.id || !isSessionActiveBuild(vibeSession)) return;
       vibeEvaluationService
         .recordPlantedAction(vibeSession.id, plantedChallengeKey, action)
         .then((res) => {
@@ -640,49 +869,40 @@ export function VitarkaIDE({
         })
         .catch(() => {});
     },
-    [vibeSession?.id],
+    [vibeSession?.id, vibeSession?.status],
   );
 
-  // Persist files when modified and sync updatedAt / fileCount on active saved project + DB
-  const handleCodeChange = useCallback((files: Record<string, string>) => {
-    setProjectFiles(files);
-    if (typeof window !== "undefined" && activeTemplate) {
-      try {
-        const serialized = JSON.stringify(files);
-        if (lastPersistedRef.current === `${activeTemplate.id}:${serialized}`) {
-          return;
-        }
-        lastPersistedRef.current = `${activeTemplate.id}:${serialized}`;
-        localStorage.setItem(`${STORAGE_FILES_KEY}_${activeTemplate.id}`, serialized);
-
-        const visibleCount = Object.keys(files).filter((k) => !k.endsWith("/.gitkeep")).length;
-        let updatedProjForSync: UserSavedProject | null = null;
-        setExistingProjects((prev) => {
-          const idx = prev.findIndex((p) => p.id === activeTemplate.id);
-          if (idx === -1) return prev;
-          const next = prev.map((p) => {
-            if (p.id !== activeTemplate.id) return p;
-            updatedProjForSync = { ...p, updatedAt: new Date().toISOString(), fileCount: visibleCount };
-            return updatedProjForSync;
-          });
-          try {
-            localStorage.setItem(STORAGE_USER_PROJECTS_KEY, JSON.stringify(next));
-          } catch {}
-          return next;
-        });
-
-        if (user && updatedProjForSync) {
-          const projSnapshot = updatedProjForSync;
-          if (dbSyncTimerRef.current) clearTimeout(dbSyncTimerRef.current);
-          dbSyncTimerRef.current = setTimeout(() => {
-            syncProjectToDb(projSnapshot, files);
-          }, 1200);
-        }
-      } catch (e) {
-        console.error("Failed to persist files", e);
+  // Persist files directly to backend when modified (no client localStorage cache)
+  const handleCodeChange = useCallback(
+    (files: Record<string, string>) => {
+      setProjectFiles(files);
+      if (!activeTemplate) return;
+      const serialized = JSON.stringify(files);
+      if (lastPersistedRef.current === `${activeTemplate.id}:${serialized}`) {
+        return;
       }
-    }
-  }, [activeTemplate, user, syncProjectToDb]);
+      lastPersistedRef.current = `${activeTemplate.id}:${serialized}`;
+
+      const visibleCount = Object.keys(files).filter((k) => !k.endsWith("/.gitkeep")).length;
+      let updatedProjForSync: UserSavedProject | null = null;
+      setExistingProjects((prev) =>
+        prev.map((p) => {
+          if (p.id !== activeTemplate.id) return p;
+          updatedProjForSync = { ...p, updatedAt: new Date().toISOString(), fileCount: visibleCount };
+          return updatedProjForSync;
+        }),
+      );
+
+      if (user && updatedProjForSync) {
+        const projSnapshot = updatedProjForSync;
+        if (dbSyncTimerRef.current) clearTimeout(dbSyncTimerRef.current);
+        dbSyncTimerRef.current = setTimeout(() => {
+          syncProjectToDb(projSnapshot, files);
+        }, 800);
+      }
+    },
+    [activeTemplate, user, syncProjectToDb],
+  );
 
   const handleSelectTemplate = (template: ProjectTemplate, customFiles?: Record<string, string>) => {
     const filesToSet = ensurePlanFile(customFiles || { ...template.files });
@@ -690,28 +910,36 @@ export function VitarkaIDE({
     lastPersistedRef.current = `${template.id}:${serialized}`;
     setSelectedTemplateId(template.id);
     setActiveCategory(template.category);
-    if (typeof window !== "undefined") {
-      localStorage.setItem(STORAGE_KEY, template.id);
-      try {
-        localStorage.setItem(`${STORAGE_FILES_KEY}_${template.id}`, serialized);
-      } catch {}
-    }
     setProjectFiles(filesToSet);
   };
 
-  const handleRefreshWorkspace = useCallback(() => {
-    if (!activeTemplate) {
+  const handleRefreshWorkspace = useCallback(async () => {
+    if (!activeTemplate || !user) {
       toast.success("Workspace refreshed");
       return;
     }
-    const saved = loadSavedProjectFiles(activeTemplate.id);
-    if (saved) {
-      const filesWithPlan = ensurePlanFile(saved);
-      lastPersistedRef.current = `${activeTemplate.id}:${JSON.stringify(filesWithPlan)}`;
-      setProjectFiles(filesWithPlan);
+    try {
+      let backendFiles: Record<string, string> | null = null;
+      if (activeSavedProject?.backendId) {
+        const row = await restApiAuthUtil.get<any>(
+          `/lab/vitarka-projects/${activeSavedProject.backendId}/`,
+        );
+        backendFiles = row?.files && typeof row.files === "object" ? row.files : null;
+      } else {
+        const { filesByKey } = await fetchProjectsFromBackend();
+        backendFiles = filesByKey[activeTemplate.id] || null;
+      }
+      if (backendFiles) {
+        const filesWithPlan = ensurePlanFile(backendFiles);
+        lastPersistedRef.current = `${activeTemplate.id}:${JSON.stringify(filesWithPlan)}`;
+        setProjectFiles(filesWithPlan);
+        setWorkspaceSyncVersion((v) => v + 1);
+      }
+      toast.success("Workspace refreshed from backend");
+    } catch {
+      toast.error("Failed to refresh workspace from backend");
     }
-    toast.success("Workspace files refreshed");
-  }, [activeTemplate]);
+  }, [activeTemplate, activeSavedProject?.backendId, user, fetchProjectsFromBackend]);
 
   // Build the ticket representation for TicketIDE
   const ticket = useMemo(() => {
@@ -826,9 +1054,6 @@ Initialized in Yuvro Vitarka IDE.
 Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/\`.
 `;
 
-    // Scoped initial empty plan file for new project
-    scopedFiles[".yuvro-developer/plan/code/1_plan_initial.md"] = "";
-
     const primaryFile = Object.keys(scopedFiles).find(
       (f) => f.startsWith(`${appDir}/`) && !f.endsWith(".md") && !f.includes(".yuvro-developer/")
     ) || Object.keys(scopedFiles)[0] || "";
@@ -917,7 +1142,6 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
           "README.md": `# ${cleanRepoName}\n\nCloned from Git repository: \`${trimmedUrl}\` (branch: \`${gitBranch || "main"}\`).\n\n- Workspace directory: \`${appDir}/\`\n- Ready for AI Mentor editing and Git source control.\n`,
           [`${appDir}/main.py`]: `# Application entry point for ${cleanRepoName}\nprint("Running ${cleanRepoName}")\n`,
           [`.yuvro-developer/skills/${appDir}/SKILL.md`]: `---\nname: ${appDir}-development\ndescription: Architecture and coding rules for ${cleanRepoName}.\n---\n\n# ${cleanRepoName} Skill Guide\n- Code repository: ${trimmedUrl}\n- Source directory: ${appDir}/\n`,
-          [".yuvro-developer/plan/code/1_plan_initial.md"]: "",
         };
       }
 
@@ -1073,6 +1297,7 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
             onClick={() => {
               setActiveModalTab("existing");
               setIsModalOpen(true);
+              fetchProjectsFromBackend().catch(() => {});
             }}
             className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
           >
@@ -1145,7 +1370,7 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
     if (!targetId) return;
     setExistingProjects((prev) => {
       const exists = prev.some((p) => p.id === targetId);
-      const next = exists
+      return exists
         ? prev.map((p) => (p.id === targetId ? { ...p, ...meta } : p))
         : [
             {
@@ -1163,10 +1388,6 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
             },
             ...prev,
           ];
-      try {
-        localStorage.setItem(STORAGE_USER_PROJECTS_KEY, JSON.stringify(next));
-      } catch {}
-      return next;
     });
   };
 
@@ -1226,21 +1447,49 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
 
   const mergedHeaderActions = (
     <>
-      <button
-        type="button"
-        onClick={() => {
-          if (vibeSession?.phase === "submitted" && vibeReport) {
-            setIsReportModalOpen(true);
-          } else {
-            setIsVibeLauncherOpen(true);
+      <VibeHeaderControls
+        session={vibeSession}
+        report={vibeReport || projectReports[0] || null}
+        projectReportsCount={projectReports.length}
+        pendingEventsCount={pendingEventsCount}
+        unreconciledEventsCount={unreconciledEventsCount}
+        hasActiveProject={Boolean(activeTemplate)}
+        isStarting={isStartingEval}
+        isEnding={isEndingEval}
+        isScoring={isScoringEval}
+        onStartEvaluation={handleStartEvaluation}
+        onRequestEndEvaluation={() => setIsEndConfirmOpen(true)}
+        onRetryScoring={handleRetryScoring}
+        onFlushPendingEvents={() => {
+          if (vibeSession?.id) {
+            vibeEvaluationService.flushPendingEvents(vibeSession.id).catch(() => {});
           }
         }}
-        className="h-7 px-2.5 rounded-md text-xs border border-[#C8D8F8] bg-[#EEF3FC] hover:bg-[#E0EAFC] text-[#3B6FD4] inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer"
-        title="Start or inspect YLabs Vibe Coding Evaluation (Phase 1)"
-      >
-        <ShieldCheck className="h-3.5 w-3.5" />
-        <span>{vibeSession ? (vibeSession.phase === "submitted" ? "Eval Report" : "Vibe Eval Active") : "Vibe Eval"}</span>
-      </button>
+        onOpenExplainBack={() => setIsExplainBackOpen(true)}
+        onOpenReport={async () => {
+          if (activeTemplate?.id) {
+            try {
+              const pr = await vibeEvaluationService.getProjectReports({
+                projectId: activeSavedProject?.backendId,
+                projectKey: activeTemplate.id,
+              });
+              if (pr?.reports?.length) {
+                setProjectReports(pr.reports);
+                if (!vibeReport && pr.latest_report) {
+                  setVibeReport(pr.latest_report);
+                }
+              }
+            } catch {}
+          }
+          if (!vibeReport && vibeSession?.id) {
+            try {
+              const rep = await vibeEvaluationService.getReport(vibeSession.id);
+              setVibeReport(rep);
+            } catch {}
+          }
+          setIsReportModalOpen(true);
+        }}
+      />
       {exportDropdown}
       {activeSavedProject?.githubRepoUrl && (
         <a
@@ -1281,7 +1530,9 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
         previewOverride={null}
         initialFiles={projectFiles}
         onCodeChange={handleCodeChange}
-        onRefreshWorkspace={handleRefreshWorkspace}
+        onRefreshWorkspace={() => {
+          void handleRefreshWorkspace();
+        }}
         onActiveFileChange={setActiveFilePath}
         onCommitToGithub={(msg, filesToPush) => handleCommitToGithub(msg, filesToPush)}
         onOpenGithubDialog={() => setIsGithubModalOpen(true)}
@@ -1291,35 +1542,13 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
         onScoreClick={() => {
           if (vibeReport) setIsReportModalOpen(true);
         }}
-        subHeaderBanner={
-          vibeSession ? (
-            <VibeSubHeaderBanner
-              session={vibeSession}
-              onOpenPlanReview={() => {
-                handleIdeEvent("plan_viewed", { source: "plan_review_modal" });
-                setIsPlanReviewOpen(true);
-              }}
-              onOpenDecisionLog={() => setIsDecisionModalOpen(true)}
-              onOpenExplainBack={() => setIsExplainBackOpen(true)}
-              onOpenReport={async () => {
-                if (!vibeReport && vibeSession.id) {
-                  try {
-                    const rep = await vibeEvaluationService.getReport(vibeSession.id);
-                    setVibeReport(rep);
-                  } catch {}
-                }
-                setIsReportModalOpen(true);
-              }}
-            />
-          ) : undefined
-        }
         onIdeEvent={handleIdeEvent}
-        aiDisabled={Boolean(vibeSession && vibeSession.phase !== "build")}
+        aiDisabled={Boolean(vibeSession && !isSessionActiveBuild(vibeSession))}
         aiDisabledReason={
-          vibeSession?.phase === "explain_back"
-            ? "AI Mentor is locked during the 8-minute Explain-Back Assessment."
-            : vibeSession?.phase === "submitted"
-            ? "Assessment submitted. AI Mentor is locked."
+          vibeSession?.phase === "explain_back" || vibeSession?.status === "EXPLAIN_BACK"
+            ? "AI Mentor is disabled during the optional 8-minute Explain-Back assessment."
+            : vibeSession?.status === "SCORING" || vibeSession?.status === "ENDING" || vibeSession?.status === "COMPLETED"
+            ? "Evaluation ended. AI Mentor is locked for this evaluation attempt."
             : undefined
         }
         onBeforeAiSend={vibeSession ? handleBeforeAiSend : undefined}
@@ -1745,53 +1974,13 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
         }
       />
 
-      {/* YLabs Vibe Coding Evaluation Modals (Phase 1) */}
-      <VibeChallengeLauncherModal
-        open={isVibeLauncherOpen}
-        onClose={() => setIsVibeLauncherOpen(false)}
-        hasActiveProject={Boolean(activeTemplate)}
-        activeProjectName={activeSavedProject?.appName || activeTemplate?.name}
-        onLaunchChallenge={handleLaunchVibeChallenge}
-      />
-
       {vibeSession && (
         <>
-          <VibePlanReviewModal
-            open={isPlanReviewOpen}
-            onClose={() => setIsPlanReviewOpen(false)}
-            session={vibeSession}
-            currentPlanText={
-              projectFiles[".yuvro-developer/plan/code/1_plan_initial.md"] ||
-              vibeSession.modified_plan ||
-              vibeSession.original_plan
-            }
-            onApplyPlanDecision={async (action, modifiedPlan, reason) => {
-              const updated = await vibeEvaluationService.recordPlanAction(
-                vibeSession.id,
-                action,
-                modifiedPlan,
-                reason,
-              );
-              setVibeSession(updated);
-              if (action === "modified") {
-                const nextFiles = {
-                  ...projectFiles,
-                  ".yuvro-developer/plan/code/1_plan_initial.md": modifiedPlan,
-                };
-                handleCodeChange(nextFiles);
-                setWorkspaceSyncVersion((v) => v + 1);
-              }
-              toast.success(`Plan ${action} recorded.`);
-            }}
-          />
-
-          <VibeDecisionModal
-            open={isDecisionModalOpen}
-            onClose={() => setIsDecisionModalOpen(false)}
-            onSubmit={async (payload) => {
-              await vibeEvaluationService.recordDecision(vibeSession.id, payload);
-              toast.success("Engineering decision recorded in evaluation log.");
-            }}
+          <VibeEndConfirmDialog
+            open={isEndConfirmOpen}
+            isEnding={isEndingEval}
+            onContinue={() => setIsEndConfirmOpen(false)}
+            onConfirmEnd={handleConfirmEndEvaluation}
           />
 
           <VibeExplainBackModal
@@ -1799,52 +1988,21 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
             onClose={() => setIsExplainBackOpen(false)}
             session={vibeSession}
             explainBackBundle={explainBackBundle}
-            onStartExplainBack={async () => {
-              const bundle = await vibeEvaluationService.startExplainBack(
-                vibeSession.id,
-                projectFiles,
-              );
-              setExplainBackBundle(bundle);
-              setVibeSession((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      phase: "explain_back",
-                      explain_back_started_at: bundle.started_at,
-                      explain_back_deadline_at: bundle.deadline_at,
-                    }
-                  : prev,
-              );
-              toast.info("Explain-Back started (8 min). AI Mentor is now disabled.");
-            }}
-            onSubmitAll={async ({ selfReviewNotes, answers }) => {
-              if (!explainBackBundle) return;
-              await vibeEvaluationService.submitExplainBack(vibeSession.id, {
-                questions: explainBackBundle.questions,
-                answers,
-                modification_task: explainBackBundle.modification_task,
-                files: projectFiles,
-              });
-              const completed = await vibeEvaluationService.completeSession(
-                vibeSession.id,
-                projectFiles,
-                selfReviewNotes,
-              );
-              setVibeSession(completed.session);
-              setVibeReport(completed.report);
-              setIsExplainBackOpen(false);
-              setIsReportModalOpen(true);
-              toast.success("Assessment evaluated by Fixed AI Judge!");
-            }}
-          />
-
-          <VibeReportModal
-            open={isReportModalOpen}
-            onClose={() => setIsReportModalOpen(false)}
-            report={vibeReport}
+            onSubmitExplainBack={handleSubmitExplainBack}
           />
         </>
       )}
+
+      <VibeReportModal
+        open={isReportModalOpen}
+        onClose={() => setIsReportModalOpen(false)}
+        report={vibeReport || projectReports[0] || null}
+        session={vibeSession}
+        projectReports={projectReports}
+        onSelectReport={(selected) => setVibeReport(selected)}
+        onStartOptionalExplainBack={handleStartOptionalExplainBack}
+        isStartingExplainBack={isStartingExplainBack}
+      />
     </div>
   );
 }

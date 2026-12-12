@@ -358,6 +358,7 @@ export interface AIMentorProps {
     payload: AIGatewayAfterResponsePayload,
   ) => Promise<{ injected_note?: string; planted_challenge_key?: string } | void>;
   onPlantedAction?: (plantedChallengeKey: string, action: "accepted" | "rejected" | "questioned" | "fixed") => void;
+  onPlanSaved?: (planContent: string, filePath: string, isInitial: boolean) => void;
   themeVariant?: "default" | "studio";
   beamKey?: number;
 }
@@ -398,6 +399,7 @@ export function AIMentor({
   onBeforeAiSend,
   onAfterAiResponse,
   onPlantedAction,
+  onPlanSaved,
   themeVariant = "default",
   beamKey = 0,
 }: AIMentorProps) {
@@ -977,6 +979,7 @@ export function AIMentor({
         if (onSaveFile) {
           onSaveFile(filePath, planMarkdown);
         }
+        onPlanSaved?.(planMarkdown, filePath, true);
         // Auto-open AI Mentor bottom panel so user immediately sees the plan tasks
         if (onOpenBottomPanel) {
           onOpenBottomPanel();
@@ -1055,6 +1058,7 @@ export function AIMentor({
       if (activePlanFilePath && onSaveFile) {
         const md = buildPlanMarkdown(chatTitle || "Implementation Plan", updated);
         onSaveFile(activePlanFilePath, md);
+        onPlanSaved?.(md, activePlanFilePath, false);
       }
       return updated;
     });
@@ -1064,6 +1068,26 @@ export function AIMentor({
   // - Main task: Creates NEW session named after the task.
   // - Subtask: Executes WITHIN the parent task's session unless a fresh session is created.
   const handleStartTask = async (task: PlanTask, subtask?: PlanSubtask) => {
+    if (aiDisabled) {
+      toast.error(aiDisabledReason || "AI assistance is disabled during Explain-Back.");
+      return;
+    }
+
+    const promptPreview = subtask
+      ? `Implement Subtask ${subtask.number}: "${subtask.text}" for Task "${task.title}".`
+      : `Implement Task ${task.number}: "${task.title}".`;
+    if (onBeforeAiSend) {
+      try {
+        const check = await onBeforeAiSend(promptPreview, "agent");
+        if (check && !check.allowed) {
+          toast.error(check.reason || "AI request blocked by evaluation policy or token budget.");
+          return;
+        }
+      } catch (err) {
+        console.warn("onBeforeAiSend failed in handleStartTask", err);
+      }
+    }
+
     const targetId = subtask ? subtask.id : task.id;
     const targetTitle = subtask
       ? `${task.number}.${subtask.number}: ${subtask.text}`
@@ -1207,6 +1231,7 @@ export function AIMentor({
       const reader = response.body?.getReader();
       const decoder = new TextDecoder();
       let fullContent = "";
+      let doneMeta: Record<string, any> | null = null;
 
       if (reader) {
         let buffer = "";
@@ -1223,6 +1248,9 @@ export function AIMentor({
                 const dataStr = rawMessage.replace(/^data:\s*/, "").trim();
                 if (dataStr === "[DONE]") continue;
                 const data = JSON.parse(dataStr);
+                if (data.done) {
+                  doneMeta = data;
+                }
                 const delta = data.chunk || data.delta || data.text || data.content || "";
                 if (delta) {
                   fullContent += delta;
@@ -1247,6 +1275,40 @@ export function AIMentor({
         }
       }
       setActiveStream(null);
+
+      if (onAfterAiResponse && fullContent) {
+        try {
+          const gwRes = await onAfterAiResponse({
+            prompt: promptMessage,
+            response: fullContent,
+            mode: "agent",
+            provider: typeof doneMeta?.provider === "string" ? doneMeta.provider : activeAgent?.provider,
+            model_name: typeof doneMeta?.model_name === "string" ? doneMeta.model_name : activeAgent?.model_name,
+            is_byok: typeof doneMeta?.is_byok === "boolean" ? doneMeta.is_byok : byokEnabled,
+            prompt_tokens: typeof doneMeta?.prompt_tokens === "number" ? doneMeta.prompt_tokens : undefined,
+            completion_tokens: typeof doneMeta?.completion_tokens === "number" ? doneMeta.completion_tokens : undefined,
+            total_tokens: typeof doneMeta?.tokens_used === "number" ? doneMeta.tokens_used : undefined,
+            response_time_ms: typeof doneMeta?.response_time_ms === "number" ? doneMeta.response_time_ms : undefined,
+            context_chars: getModeContext("agent").length,
+          });
+          if (gwRes?.injected_note) {
+            fullContent = `${fullContent}${gwRes.injected_note}`;
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMsgId
+                  ? {
+                      ...msg,
+                      content: fullContent,
+                      ...(gwRes.planted_challenge_key
+                        ? { planted_challenge_key: gwRes.planted_challenge_key }
+                        : {}),
+                    }
+                  : msg
+              )
+            );
+          }
+        } catch {}
+      }
 
       // Parse multi-file changes and apply
       const { files: parsedFiles, hasCode } = parseMultiFileAgentResponse(fullContent, activeFile, files);
@@ -2447,7 +2509,7 @@ export function AIMentor({
                             : "Analyze the current code and test failures, explain the bug, and provide the diff to fix it.";
                           sendMessage(prompt);
                         }}
-                        disabled={isExecutingRun || isLoading}
+                        disabled={isExecutingRun || isLoading || aiDisabled}
                         className="px-3.5 py-1.5 text-[11px] font-semibold bg-[#5E7DD5] hover:bg-[#4F6CC4] text-white rounded-lg flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
                       >
                         <Bug size={12} />
@@ -2465,7 +2527,7 @@ export function AIMentor({
                         onClick={() => {
                           setInput(s);
                         }}
-                        disabled={isLoading}
+                        disabled={isLoading || aiDisabled}
                         className="px-2.5 py-1 text-[11px] font-medium text-[#3B6FD4] bg-[#EEF3FC] border border-[#C8D8F8] rounded-full hover:bg-[#E0EAFC] transition-colors disabled:opacity-40 cursor-pointer"
                       >
                         {s}

@@ -20,6 +20,7 @@ from .models import (
     VibeAIInteraction,
     VibeExplainBackSubmission,
     VibeEvaluationReport,
+    VibeScoringJob,
 )
 from .system_design_utils import normalize_system_design
 
@@ -487,17 +488,32 @@ class VitarkaProjectSerializer(serializers.ModelSerializer):
 
 
 class VibeBehaviouralEventSerializer(serializers.ModelSerializer):
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+
     class Meta:
         model = VibeBehaviouralEvent
-        fields = ('id', 'event_type', 'phase', 'metadata', 'client_timestamp', 'created_at')
+        fields = (
+            'id',
+            'vitarka_project_id',
+            'project_key',
+            'event_type',
+            'phase',
+            'metadata',
+            'client_timestamp',
+            'created_at',
+        )
         read_only_fields = ('id', 'created_at')
 
 
 class VibeAIInteractionSerializer(serializers.ModelSerializer):
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+
     class Meta:
         model = VibeAIInteraction
         fields = (
             'id',
+            'vitarka_project_id',
+            'project_key',
             'turn_index',
             'mode',
             'prompt',
@@ -517,15 +533,21 @@ class VibeAIInteractionSerializer(serializers.ModelSerializer):
 
 
 class VibeExplainBackSubmissionSerializer(serializers.ModelSerializer):
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+
     class Meta:
         model = VibeExplainBackSubmission
         fields = (
             'id',
+            'vitarka_project_id',
+            'project_key',
+            'attempt_number',
             'questions',
             'answers',
             'modification_task',
             'modification_diff',
             'ai_was_disabled',
+            'auto_submitted',
             'duration_seconds',
             'submitted_at',
         )
@@ -533,10 +555,19 @@ class VibeExplainBackSubmissionSerializer(serializers.ModelSerializer):
 
 
 class VibeEvaluationReportSerializer(serializers.ModelSerializer):
+    session_id = serializers.UUIDField(read_only=True)
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+    project_name = serializers.SerializerMethodField()
+
     class Meta:
         model = VibeEvaluationReport
         fields = (
             'id',
+            'session_id',
+            'vitarka_project_id',
+            'project_key',
+            'project_name',
+            'attempt_number',
             'overall_score',
             'criteria_scores',
             'strengths',
@@ -546,6 +577,12 @@ class VibeEvaluationReportSerializer(serializers.ModelSerializer):
             'blind_ai_use_reason',
             'cost_efficiency',
             'cost_efficiency_details',
+            'explain_back_status',
+            'feedback_details',
+            'scoring_method',
+            'judge_failure_reason',
+            'scoring_job_id',
+            'evidence_checksum',
             'judge_model',
             'judge_provider',
             'summary',
@@ -554,8 +591,47 @@ class VibeEvaluationReportSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ('id', 'created_at')
 
+    def get_project_name(self, obj):
+        if obj.vitarka_project:
+            return obj.vitarka_project.name
+        if obj.session and obj.session.vitarka_project:
+            return obj.session.vitarka_project.name
+        return obj.project_key or ""
+
+
+class VibeScoringJobSerializer(serializers.ModelSerializer):
+    session_id = serializers.UUIDField(read_only=True)
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = VibeScoringJob
+        fields = (
+            'id',
+            'session_id',
+            'vitarka_project_id',
+            'project_key',
+            'attempt_number',
+            'status',
+            'attempt_count',
+            'max_retries',
+            'worker_id',
+            'claimed_at',
+            'heartbeat_at',
+            'lease_expires_at',
+            'timeout_seconds',
+            'allow_fallback',
+            'evidence_version',
+            'evidence_checksum',
+            'last_error',
+            'started_at',
+            'completed_at',
+        )
+        read_only_fields = fields
+
 
 class VibeCodingSessionSerializer(serializers.ModelSerializer):
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+    project_name = serializers.SerializerMethodField()
     challenge_key = serializers.SerializerMethodField()
     challenge_title = serializers.SerializerMethodField()
     events_count = serializers.SerializerMethodField()
@@ -563,16 +639,24 @@ class VibeCodingSessionSerializer(serializers.ModelSerializer):
     tokens_remaining = serializers.SerializerMethodField()
     explain_back = VibeExplainBackSubmissionSerializer(read_only=True)
     report = VibeEvaluationReportSerializer(read_only=True)
+    scoring_job = VibeScoringJobSerializer(read_only=True)
 
     class Meta:
         model = VibeCodingSession
         fields = (
             'id',
+            'vitarka_project_id',
             'project_key',
+            'project_name',
+            'attempt_number',
             'challenge_key',
             'challenge_title',
             'phase',
             'status',
+            'scoring_status',
+            'scoring_attempts',
+            'scoring_error',
+            'scoring_last_attempt_at',
             'token_budget',
             'tokens_used',
             'tokens_remaining',
@@ -590,17 +674,38 @@ class VibeCodingSessionSerializer(serializers.ModelSerializer):
             'test_runs',
             'engineering_decisions',
             'self_review_notes',
+            'cost_efficiency_snapshot',
+            'started_at',
+            'ending_at',
             'explain_back_started_at',
             'explain_back_deadline_at',
+            'scoring_started_at',
             'completed_at',
             'events_count',
             'interactions_count',
+            'elapsed_seconds',
             'explain_back',
             'report',
+            'scoring_job',
             'created_at',
             'updated_at',
         )
         read_only_fields = ('id', 'created_at', 'updated_at')
+
+    elapsed_seconds = serializers.SerializerMethodField()
+
+    def get_elapsed_seconds(self, obj):
+        from django.utils import timezone
+        start = obj.started_at or obj.created_at
+        if not start:
+            return 0
+        end = obj.completed_at or obj.ending_at or obj.explain_back_started_at or timezone.now()
+        return max(0, int((end - start).total_seconds()))
+
+    def get_project_name(self, obj):
+        if obj.vitarka_project:
+            return obj.vitarka_project.name
+        return obj.project_key or ""
 
     def get_challenge_key(self, obj):
         return obj.challenge.challenge_key if obj.challenge else None
