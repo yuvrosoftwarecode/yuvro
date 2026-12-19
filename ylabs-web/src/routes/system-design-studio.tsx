@@ -12,6 +12,7 @@ import {
   ArrowRight,
   Boxes,
   BookOpen,
+  ChevronDown,
   Clock,
   Code2,
   Copy,
@@ -25,7 +26,9 @@ import {
   FolderKanban,
   FolderPlus,
   GitBranch,
+  GitCompare,
   Github,
+  Globe,
   Key,
   Lightbulb,
   Loader2,
@@ -33,9 +36,11 @@ import {
   PanelLeftClose,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
+  Upload,
   Wand2,
   X,
   AlertTriangle,
@@ -52,6 +57,7 @@ import {
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/hooks/use-theme";
 import { GitHubRepoModal, type GitHubRepoMeta } from "@/components/common/GitHubRepoModal";
+import { DiffViewer } from "@/components/recruiter/wizard/DiffViewer";
 import { BYOKModal } from "@/components/common/ai-buddy/BYOKModal";
 import { userKeysService, type UserAIKeyItem, BYOK_KEYS_UPDATED_EVENT } from "@/services/userKeysService";
 import {
@@ -505,7 +511,7 @@ function ExamplesDialog({ tab, scenario, subject, onClose, onUseTab, onLoadAll }
 
 
 function Studio() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const { wallet, refreshWallet } = useCreditWallet();
   const [solutionNotesMode, setSolutionNotesMode] = useState<"write" | "preview">("write");
   const isAdmin = user && (user.roles?.ylabs === "admin" || user.role === "admin");
@@ -676,7 +682,7 @@ export function SystemDesignStudio({
   const [realLabTitle, setRealLabTitle] = useState<string | null>(null);
   const [realLabId, setRealLabId] = useState<string | null>(null);
 
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const { wallet, refreshWallet } = useCreditWallet();
   const [solutionNotesMode, setSolutionNotesMode] = useState<"write" | "preview">("write");
   const isFromWeeklyTask =
@@ -943,10 +949,89 @@ export function SystemDesignStudio({
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [projectModalTab, setProjectModalTab] = useState<"new" | "existing" | "git">("new");
   const [newProjectName, setNewProjectName] = useState("");
+  const [newRepoIsPrivate, setNewRepoIsPrivate] = useState(true);
+  const [isCreatingRepoProject, setIsCreatingRepoProject] = useState(false);
   const [gitStudioRepoUrl, setGitStudioRepoUrl] = useState("");
   const [gitStudioBranch, setGitStudioBranch] = useState("main");
   const [projectError, setProjectError] = useState("");
   const [isGitCloning, setIsGitCloning] = useState(false);
+  const isGithubConnected = Boolean(user && (user.github_username || (user as any).github_connected));
+  const [connectedGithubRepos, setConnectedGithubRepos] = useState<Array<{
+    id: number;
+    name: string;
+    full_name: string;
+    url: string;
+    clone_url?: string;
+    default_branch: string;
+    private: boolean;
+    owner?: string;
+  }>>([]);
+  const [isLoadingGithubRepos, setIsLoadingGithubRepos] = useState(false);
+  const [githubReposError, setGithubReposError] = useState("");
+  const [gitRepoInputMode, setGitRepoInputMode] = useState<"select" | "url">("select");
+  const fetchConnectedGithubRepos = useCallback(async () => {
+    if (!user || !isGithubConnected) return;
+    setIsLoadingGithubRepos(true);
+    setGithubReposError("");
+    try {
+      const res: any = await restApiAuthUtil.get("/lab/system-designs/github-repos/");
+      const repos = Array.isArray(res?.repos) ? res.repos : [];
+      setConnectedGithubRepos(repos);
+      if (repos.length > 0) {
+        setGitStudioRepoUrl((prev) => {
+          if (prev && repos.some((r: any) => r.url === prev || r.full_name === prev)) return prev;
+          return repos[0].url;
+        });
+        setGitStudioBranch((prev) => prev || repos[0].default_branch || "main");
+      } else {
+        setGitStudioRepoUrl("");
+      }
+    } catch (e: any) {
+      setGithubReposError(e?.response?.data?.error || e?.message || "Failed to load GitHub repositories.");
+      setConnectedGithubRepos([]);
+    } finally {
+      setIsLoadingGithubRepos(false);
+    }
+  }, [user, isGithubConnected]);
+  useEffect(() => {
+    if (isProjectModalOpen && projectModalTab === "git" && user && isGithubConnected) {
+      void fetchConnectedGithubRepos();
+    }
+  }, [isProjectModalOpen, projectModalTab, user, isGithubConnected, fetchConnectedGithubRepos]);
+  const [baselineFiles, setBaselineFiles] = useState<Record<string, string>>({});
+  const [activeDiffFile, setActiveDiffFile] = useState<string | null>(null);
+
+  const buildFilesSnapshotFromDesign = useCallback((d: any): Record<string, string> => {
+    return {
+      "high_level_design.json": JSON.stringify(
+        {
+          nodes: Array.isArray(d?.nodes) ? d.nodes : [],
+          edges: Array.isArray(d?.edges) ? d.edges : [],
+        },
+        null,
+        2
+      ),
+      "sequence_diagram.mmd": typeof d?.seq === "string" ? d.seq : "",
+      "db_schema.dbml": typeof d?.schema === "string" ? d.schema : "",
+      "rest_api.json": JSON.stringify(Array.isArray(d?.apis) ? d.apis : [], null, 2),
+      ...(d?.plans && typeof d.plans === "object" ? d.plans : {}),
+      ...(d?.customFiles && typeof d.customFiles === "object" ? d.customFiles : {}),
+    };
+  }, []);
+
+  const handleConnectGithubForProject = async () => {
+    try {
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem("github_oauth_redirect", window.location.pathname + window.location.search);
+      }
+      const data = await yhubApiAuthUtil.get<{ authorization_url: string }>("/auth/github/connect/");
+      if (data?.authorization_url) {
+        window.location.href = data.authorization_url;
+      }
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to initiate GitHub connection");
+    }
+  };
   type StudioProjectItem = {
     id: string;
     name: string;
@@ -962,12 +1047,38 @@ export function SystemDesignStudio({
     lastCommittedAt?: string;
   };
   const [savedProjects, setSavedProjects] = useState<StudioProjectItem[]>([]);
+  const savedProjectsRef = useRef<StudioProjectItem[]>([]);
+  savedProjectsRef.current = savedProjects;
   const [standaloneRepoMeta, setStandaloneRepoMeta] = useState<GitHubRepoMeta>({
     githubRepoName: "",
     githubRepoUrl: "",
     githubBranch: "main",
   });
-  const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
+  const [currentProjectId, setCurrentProjectId] = useState<string | null>(() => {
+    if (typeof window !== "undefined" && isStandaloneStudio && !isLandingPage) {
+      return new URLSearchParams(window.location.search).get("project") || null;
+    }
+    return null;
+  });
+  const standaloneProjectsLoadedRef = useRef<boolean>(false);
+
+  const selectProjectId = useCallback(
+    (projId: string | null) => {
+      setCurrentProjectId(projId);
+      if (typeof window !== "undefined" && isStandaloneStudio && !isLandingPage) {
+        const url = new URL(window.location.href);
+        if (projId) {
+          url.searchParams.set("project", projId);
+        } else {
+          url.searchParams.delete("project");
+        }
+        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+      }
+    },
+    [isStandaloneStudio, isLandingPage]
+  );
+
+  const needsProjectSelection = isStandaloneStudio && !isLandingPage && Boolean(user) && !currentProjectId;
 
   const activeSavedProject = useMemo(
     () => (isPureStudio && currentProjectId ? savedProjects.find((p) => p.id === currentProjectId) || null : null),
@@ -976,19 +1087,31 @@ export function SystemDesignStudio({
 
   const activeRepoUrl = !isPureStudio
     ? userEnrollment?.github_repo_url || ""
-    : activeSavedProject?.githubRepoUrl || activeSavedProject?.gitUrl || standaloneRepoMeta.githubRepoUrl || "";
+    : currentProjectId
+      ? activeSavedProject?.githubRepoUrl || activeSavedProject?.gitUrl || ""
+      : standaloneRepoMeta.githubRepoUrl || "";
   const activeRepoName = !isPureStudio
     ? userEnrollment?.github_repo_name || ""
-    : activeSavedProject?.githubRepoName || standaloneRepoMeta.githubRepoName || "";
+    : currentProjectId
+      ? activeSavedProject?.githubRepoName || ""
+      : standaloneRepoMeta.githubRepoName || "";
   const activeRepoBranch = !isPureStudio
     ? userEnrollment?.github_branch || "main"
-    : activeSavedProject?.githubBranch || activeSavedProject?.branch || standaloneRepoMeta.githubBranch || "main";
+    : currentProjectId
+      ? activeSavedProject?.githubBranch || activeSavedProject?.branch || "main"
+      : standaloneRepoMeta.githubBranch || "main";
 
   const currentProjectName = useMemo(() => {
+    if (isStandaloneStudio && !isLandingPage) {
+      if (!user) return "System Design";
+      if (activeSavedProject?.name) return activeSavedProject.name;
+      if (currentProjectId) return "Loading project...";
+      return "No project selected";
+    }
     if (activeSavedProject?.name) return activeSavedProject.name;
     if (taskTitle && taskTitle !== "Design System Design") return taskTitle;
     return "project";
-  }, [activeSavedProject, taskTitle]);
+  }, [isStandaloneStudio, isLandingPage, user, activeSavedProject, currentProjectId, taskTitle]);
 
   const parseGitHubRepoMetaFromUrl = (rawUrl: string, branch = "main"): GitHubRepoMeta => {
     const cleanUrl = rawUrl.trim().replace(/\.git$/, "");
@@ -1030,26 +1153,36 @@ export function SystemDesignStudio({
     }
 
     if (currentProjectId) {
-      let updatedProj: StudioProjectItem | null = null;
-      setSavedProjects((prev) => {
-        const next = prev.map((p) => {
-          if (p.id !== currentProjectId) return p;
-          updatedProj = {
-            ...p,
+      const existing = savedProjectsRef.current.find((p) => p.id === currentProjectId);
+      const updatedProj: StudioProjectItem = existing
+        ? {
+            ...existing,
             githubRepoName: meta.githubRepoName,
             githubRepoUrl: meta.githubRepoUrl,
             githubBranch: meta.githubBranch || "main",
             gitUrl: meta.githubRepoUrl,
             branch: meta.githubBranch || "main",
             updatedAt: new Date().toISOString(),
+          }
+        : {
+            id: currentProjectId,
+            name: currentProjectName,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            design: { ...designRef.current, plans: sessionPlanFiles, customFiles },
+            notes: designRef.current.notes || {},
+            githubRepoName: meta.githubRepoName,
+            githubRepoUrl: meta.githubRepoUrl,
+            githubBranch: meta.githubBranch || "main",
+            gitUrl: meta.githubRepoUrl,
+            branch: meta.githubBranch || "main",
           };
-          return updatedProj;
-        });
-        return next;
-      });
-      if (updatedProj) {
-        void syncSystemDesignProjectToDb(updatedProj);
-      }
+      setSavedProjects((prev) =>
+        prev.some((p) => p.id === currentProjectId)
+          ? prev.map((p) => (p.id === currentProjectId ? updatedProj : p))
+          : [updatedProj, ...prev]
+      );
+      void syncSystemDesignProjectToDb(updatedProj);
       return;
     }
 
@@ -1064,6 +1197,19 @@ export function SystemDesignStudio({
       ...meta,
     });
   };
+
+  useEffect(() => {
+    if (
+      !authLoading &&
+      !user &&
+      isStandaloneStudio &&
+      !isLandingPage &&
+      currentProjectId &&
+      !savedProjectsRef.current.some((p) => p.id === currentProjectId)
+    ) {
+      selectProjectId(null);
+    }
+  }, [authLoading, user, isStandaloneStudio, isLandingPage, currentProjectId, selectProjectId]);
 
   useEffect(() => {
     if (!user || !isPureStudio || isLandingPage) return;
@@ -1113,40 +1259,16 @@ export function SystemDesignStudio({
         const sortedRemote = [...remoteProjects].sort(
           (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
         );
-        if (sortedRemote.length > 0) {
-          setSavedProjects(sortedRemote);
-        }
-
-        const hasLocalCanvasWork =
-          nodes.length > 0 ||
-          edges.length > 0 ||
-          Boolean(seq) ||
-          Boolean(schema) ||
-          apis.length > 0 ||
-          Object.values(notes).some((v) => typeof v === "string" && v.trim().length > 0) ||
-          Object.values(sessionPlanFiles).some((v) => typeof v === "string" && v.trim().length > 0) ||
-          Object.keys(customFiles).length > 0;
-
-        const hasRemoteDesignWork = (d: any) =>
-          Boolean(
-            d?.nodes?.length ||
-            d?.edges?.length ||
-            d?.seq ||
-            d?.schema ||
-            d?.apis?.length ||
-            Object.values(d?.notes || {}).some((v: any) => typeof v === "string" && v.trim().length > 0) ||
-            Object.values(d?.plans || {}).some((v: any) => typeof v === "string" && v.trim().length > 0) ||
-            Object.keys(d?.customFiles || {}).length > 0
-          );
+        setSavedProjects(sortedRemote);
 
         const applyRemoteDesignToCanvas = (d: any) => {
-          setNodes(d.nodes || []);
-          setEdges(d.edges || []);
-          setSeq(d.seq || "");
-          setSchema(d.schema || "");
-          setApis(d.apis || []);
-          if (d.notes) setNotes(d.notes);
-          if (d.plans && typeof d.plans === "object") {
+          setNodes(d?.nodes || []);
+          setEdges(d?.edges || []);
+          setSeq(d?.seq || "");
+          setSchema(d?.schema || "");
+          setApis(d?.apis || []);
+          setNotes(d?.notes && typeof d.notes === "object" ? d.notes : {});
+          if (d?.plans && typeof d.plans === "object") {
             const migratedPlans: Record<string, string> = {};
             for (const [k, v] of Object.entries(d.plans as Record<string, string>)) {
               const newKey = k.replace(/^\.yuvro-developer\/plan\/hld\b/, ".yuvro-developer/plan/high-level-design");
@@ -1154,42 +1276,80 @@ export function SystemDesignStudio({
             }
             setSessionPlanFiles(migratedPlans);
             const remotePlan = sanitizeTicketPlan(loadPlanFromFiles(migratedPlans));
-            if (remotePlan && !planRef.current) setLoadedPlan(remotePlan);
+            setLoadedPlan(remotePlan);
+            planRef.current = remotePlan;
+          } else {
+            setSessionPlanFiles({});
+            setLoadedPlan(null);
+            planRef.current = null;
           }
-          if (d.customFiles && typeof d.customFiles === "object") {
-            setCustomFiles(d.customFiles);
-          }
+          setCustomFiles(d?.customFiles && typeof d.customFiles === "object" ? d.customFiles : {});
+          setBaselineFiles(buildFilesSnapshotFromDesign(d));
+          setActiveDiffFile(null);
         };
 
-        // Hydrate active or latest DB project when in-memory canvas is empty
-        if (!hasLocalCanvasWork) {
-          if (currentProjectId) {
-            const activeRemote = remoteProjects.find((p) => p.id === currentProjectId);
-            if (activeRemote && hasRemoteDesignWork(activeRemote.design)) {
-              applyRemoteDesignToCanvas(activeRemote.design);
-            }
-          } else if (sortedRemote.length > 0 && hasRemoteDesignWork(sortedRemote[0].design)) {
-            const topProj = sortedRemote[0];
-            setCurrentProjectId(topProj.id);
-            applyRemoteDesignToCanvas(topProj.design);
-          } else if (defaultRow?.design && hasRemoteDesignWork(defaultRow.design)) {
-            applyRemoteDesignToCanvas(defaultRow.design);
-          }
+        // Hydrate ONLY the explicitly selected project (?project=<id>) strictly scoped to this user (IDOR safe)
+        const requestedProjectId =
+          (typeof window !== "undefined" && isStandaloneStudio && !isLandingPage
+            ? new URLSearchParams(window.location.search).get("project")
+            : null) || currentProjectId;
+
+        if (requestedProjectId) {
+          return restApiAuthUtil
+            .get<any>(`/lab/system-designs/by-key/`, {
+              params: { project_key: requestedProjectId },
+            })
+            .then((ownedRow) => {
+              if (!active) return;
+              const activeRemote = remoteProjects.find((p) => p.id === (ownedRow?.project_key || requestedProjectId));
+              if (activeRemote && ownedRow?.project_key) {
+                selectProjectId(activeRemote.id);
+                applyRemoteDesignToCanvas(activeRemote.design);
+              } else {
+                selectProjectId(null);
+                apply(EMPTY);
+                setSessionPlanFiles({});
+                setCustomFiles({});
+                setLoadedPlan(null);
+                planRef.current = null;
+                toast.error("Project not found or you do not have access to it.");
+              }
+            })
+            .catch(() => {
+              if (!active) return;
+              if (isStandaloneStudio && !isLandingPage) {
+                selectProjectId(null);
+                apply(EMPTY);
+                setSessionPlanFiles({});
+                setCustomFiles({});
+                setLoadedPlan(null);
+                planRef.current = null;
+                toast.error("Project not found or you do not have access to it.");
+              }
+            });
         }
       })
-      .catch(() => { });
+      .catch(() => { })
+      .finally(() => {
+        if (active) standaloneProjectsLoadedRef.current = true;
+      });
     return () => {
       active = false;
     };
   }, [user, isPureStudio, isLandingPage]);
 
-  const handleCreateNewStudioProject = () => {
+  const handleCreateNewStudioProject = async () => {
     const trimmed = newProjectName.trim();
     if (!trimmed) {
-      setProjectError("Project name is required.");
+      setProjectError("Project / repository name is required.");
+      return;
+    }
+    if (user && !isGithubConnected) {
+      setProjectError("Please connect your GitHub account first.");
       return;
     }
     setProjectError("");
+    setIsCreatingRepoProject(true);
     const projId = `sd_proj_${Date.now()}`;
     const initialPlans: Record<string, string> = {
       ".yuvro-developer/plan/high-level-design/1_plan_initial.md": "",
@@ -1197,37 +1357,90 @@ export function SystemDesignStudio({
       ".yuvro-developer/plan/db-schema/1_plan_initial.md": "",
       ".yuvro-developer/plan/rest-api/1_plan_initial.md": "",
     };
-    const newProj: StudioProjectItem = {
-      id: projId,
-      name: trimmed,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      design: { nodes: [], edges: [], seq: "", schema: "", apis: [], notes: {}, plans: initialPlans, customFiles: {} },
+    const emptyDesign: Design = {
+      nodes: [],
+      edges: [],
+      seq: "",
+      schema: "",
+      apis: [],
       notes: {},
+      plans: initialPlans,
+      customFiles: {},
     };
 
-    setSavedProjects((prev) => [newProj, ...prev]);
+    try {
+      let createdMeta: GitHubRepoMeta = {
+        githubRepoName: "",
+        githubRepoUrl: "",
+        githubBranch: "main",
+      };
+      if (user) {
+        const res: any = await restApiAuthUtil.post("/lab/system-designs/create-github-repo/", {
+          repo_name: trimmed,
+          private: newRepoIsPrivate,
+          project_key: projId,
+          title: trimmed,
+          design: emptyDesign,
+        });
+        createdMeta = {
+          githubRepoName: res?.github_repo_name || trimmed,
+          githubRepoUrl: res?.github_repo_url || "",
+          githubBranch: res?.default_branch || "main",
+        };
+      }
 
-    setCurrentProjectId(projId);
-    setNodes([]);
-    setEdges([]);
-    setSeq("");
-    setSchema("");
-    setApis([]);
-    setNotes({});
-    setPlanContent("");
-    setSessionPlanFiles(initialPlans);
-    setCustomFiles({});
-    setIsProjectModalOpen(false);
-    setNewProjectName("");
-    void syncSystemDesignProjectToDb(newProj);
-    toast.success(`Created project "${trimmed}"`);
+      const newProj: StudioProjectItem = {
+        id: projId,
+        name: trimmed,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        design: emptyDesign,
+        notes: {},
+        ...createdMeta,
+      };
+
+      standaloneProjectsLoadedRef.current = true;
+      setSavedProjects((prev) => [newProj, ...prev]);
+
+      selectProjectId(projId);
+      setActiveStudioFile(null);
+      setActiveDiffFile(null);
+      setOpenStudioTabs([]);
+      setNodes([]);
+      setEdges([]);
+      setSeq("");
+      setSchema("");
+      setApis([]);
+      setNotes({});
+      setPlanContent("");
+      setSessionPlanFiles(initialPlans);
+      setLoadedPlan(null);
+      planRef.current = null;
+      setCustomFiles({});
+      setBaselineFiles(buildFilesSnapshotFromDesign(emptyDesign));
+      setIsProjectModalOpen(false);
+      setNewProjectName("");
+      void syncSystemDesignProjectToDb(newProj);
+      toast.success(
+        createdMeta.githubRepoName
+          ? `Created GitHub repo "${createdMeta.githubRepoName}" and opened project`
+          : `Created project "${trimmed}"`
+      );
+    } catch (e: any) {
+      setProjectError(e?.response?.data?.error || e?.message || "Failed to create GitHub repository.");
+    } finally {
+      setIsCreatingRepoProject(false);
+    }
   };
 
   const handleCreateGitStudioProject = async () => {
     const trimmedUrl = gitStudioRepoUrl.trim();
     if (!trimmedUrl) {
-      setProjectError("Git repository URL is required.");
+      setProjectError(
+        gitRepoInputMode === "url"
+          ? "Git repository URL is required."
+          : "Please select a repository from your connected GitHub account."
+      );
       return;
     }
     setProjectError("");
@@ -1292,9 +1505,12 @@ export function SystemDesignStudio({
         notes: importedDesign.notes || {},
       };
 
+      standaloneProjectsLoadedRef.current = true;
       setSavedProjects((prev) => [newProj, ...prev]);
 
-      setCurrentProjectId(projId);
+      selectProjectId(projId);
+      setActiveStudioFile(null);
+      setOpenStudioTabs([]);
       setNodes(importedDesign.nodes || []);
       setEdges(importedDesign.edges || []);
       setSeq(importedDesign.seq || "");
@@ -1304,6 +1520,8 @@ export function SystemDesignStudio({
       setPlanContent("");
       setSessionPlanFiles(importedDesign.plans || initialPlans);
       setCustomFiles(importedDesign.customFiles || {});
+      setBaselineFiles(buildFilesSnapshotFromDesign(importedDesign));
+      setActiveDiffFile(null);
       setIsProjectModalOpen(false);
       setGitStudioRepoUrl("");
       void syncSystemDesignProjectToDb(newProj);
@@ -1316,7 +1534,10 @@ export function SystemDesignStudio({
   };
 
   const handleOpenStudioProject = (proj: any) => {
-    setCurrentProjectId(proj.id);
+    standaloneProjectsLoadedRef.current = true;
+    selectProjectId(proj.id);
+    setActiveStudioFile(null);
+    setOpenStudioTabs([]);
     if (proj.design) {
       setNodes(proj.design.nodes || []);
       setEdges(proj.design.edges || []);
@@ -1336,12 +1557,19 @@ export function SystemDesignStudio({
           migratedPlans[newKey] = v;
         }
         setSessionPlanFiles({ ...initialPlans, ...migratedPlans });
+        const remotePlan = sanitizeTicketPlan(loadPlanFromFiles(migratedPlans));
+        setLoadedPlan(remotePlan);
+        planRef.current = remotePlan;
       } else {
         setSessionPlanFiles(initialPlans);
+        setLoadedPlan(null);
+        planRef.current = null;
       }
       setCustomFiles(proj.design.customFiles || {});
     }
     if (proj.notes) setNotes(proj.notes);
+    setBaselineFiles(buildFilesSnapshotFromDesign(proj.design || {}));
+    setActiveDiffFile(null);
     setIsProjectModalOpen(false);
     toast.success(`Loaded project "${proj.name}"`);
   };
@@ -1350,7 +1578,14 @@ export function SystemDesignStudio({
     e.stopPropagation();
     setSavedProjects((prev) => prev.filter((p) => p.id !== projId));
     if (currentProjectId === projId) {
-      setCurrentProjectId(null);
+      selectProjectId(null);
+      apply(EMPTY);
+      setSessionPlanFiles({});
+      setCustomFiles({});
+      setLoadedPlan(null);
+      planRef.current = null;
+      setOpenStudioTabs([]);
+      setActiveStudioFile(null);
     }
     if (user && isPureStudio && !isLandingPage) {
       restApiAuthUtil.post("/lab/system-designs/delete-project/", { project_key: projId }).catch(() => { });
@@ -1446,6 +1681,23 @@ export function SystemDesignStudio({
       ...customFiles,
     };
   }, [nodes, edges, seq, schema, apis, sessionPlanFiles, customFiles]);
+
+  const changedFiles = useMemo<Array<{ path: string; status: "A" | "M" | "D" }>>(() => {
+    const keys = new Set([...Object.keys(baselineFiles), ...Object.keys(designFiles)]);
+    const list: Array<{ path: string; status: "A" | "M" | "D" }> = [];
+    for (const k of Array.from(keys).sort()) {
+      const hasBase = Object.prototype.hasOwnProperty.call(baselineFiles, k);
+      const hasCurr = Object.prototype.hasOwnProperty.call(designFiles, k);
+      if (!hasBase && hasCurr) {
+        if ((designFiles[k] || "").trim().length > 0) list.push({ path: k, status: "A" });
+      } else if (hasBase && !hasCurr) {
+        if ((baselineFiles[k] || "").trim().length > 0) list.push({ path: k, status: "D" });
+      } else if (baselineFiles[k] !== designFiles[k]) {
+        list.push({ path: k, status: "M" });
+      }
+    }
+    return list;
+  }, [baselineFiles, designFiles]);
 
   const activeDesignFile = useMemo(() => {
     return tab === "hld"
@@ -2121,6 +2373,8 @@ export function SystemDesignStudio({
             githubBranch: res.github_branch || overrideRepo?.githubBranch || activeRepoBranch || "main",
           });
         }
+        setBaselineFiles(buildFilesSnapshotFromDesign(designPayload));
+        setActiveDiffFile(null);
         return true;
       }
       throw new Error(res?.error || "Commit failed");
@@ -2234,21 +2488,22 @@ export function SystemDesignStudio({
   // Debounced auto-save to backend
   useEffect(() => {
     if (!hasInitialized) return;
+    if (isStandaloneStudio && !isLandingPage && !currentProjectId) return;
+    if (isStandaloneStudio && !isLandingPage && user && !standaloneProjectsLoadedRef.current) return;
     const t = setTimeout(() => {
       const designPayload = { nodes, edges, seq, schema, apis, notes, plans: sessionPlanFiles, customFiles };
 
       // Also persist to current saved project if one is selected
       if (currentProjectId) {
-        let updatedProj: StudioProjectItem | null = null;
-        setSavedProjects((prev) =>
-          prev.map((p) => {
-            if (p.id !== currentProjectId) return p;
-            updatedProj = { ...p, updatedAt: new Date().toISOString(), design: designPayload, notes };
-            return updatedProj;
-          })
-        );
-        if (updatedProj && isPureStudio && user && !isLandingPage) {
-          void syncSystemDesignProjectToDb(updatedProj);
+        const existing = savedProjectsRef.current.find((p) => p.id === currentProjectId);
+        const updatedProj: StudioProjectItem | null = existing
+          ? { ...existing, updatedAt: new Date().toISOString(), design: designPayload, notes }
+          : null;
+        if (updatedProj) {
+          setSavedProjects((prev) => prev.map((p) => (p.id === currentProjectId ? updatedProj : p)));
+          if (isPureStudio && user && !isLandingPage) {
+            void syncSystemDesignProjectToDb(updatedProj);
+          }
         }
       } else if (
         isPureStudio &&
@@ -2342,33 +2597,60 @@ export function SystemDesignStudio({
     const targetMode = importTargetRef.current;
     const effectiveTarget = targetMode === "current" ? tab : targetMode;
 
+    const createProjectForImportIfNeeded = (partialDesign: Partial<Design>) => {
+      if (!needsProjectSelection) return;
+      const baseName = file.name.replace(/\.[^.]+$/, "").trim() || "imported-design";
+      const projId = `sd_proj_${Date.now()}`;
+      const newProj: StudioProjectItem = {
+        id: projId,
+        name: baseName,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        design: {
+          nodes: partialDesign.nodes ?? nodes,
+          edges: partialDesign.edges ?? edges,
+          seq: partialDesign.seq ?? seq,
+          schema: partialDesign.schema ?? schema,
+          apis: partialDesign.apis ?? apis,
+          notes: partialDesign.notes ?? notes,
+          plans: sessionPlanFiles,
+          customFiles,
+        },
+        notes: partialDesign.notes ?? notes,
+      };
+      standaloneProjectsLoadedRef.current = true;
+      setSavedProjects((prev) => [newProj, ...prev]);
+      selectProjectId(projId);
+      void syncSystemDesignProjectToDb(newProj);
+    };
+
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
         const text = (event.target?.result as string) || "";
 
         if (effectiveTarget === "sequence") {
+          let finalSeq = text;
           try {
             const parsed = JSON.parse(text);
             const raw = parsed.tabs?.sequence?.code || parsed.sequence?.code || parsed.seq || parsed.sequence || text;
-            const finalSeq = typeof raw === "string" ? raw : text;
-            setSeq(finalSeq);
-          } catch {
-            setSeq(text);
-          }
+            finalSeq = typeof raw === "string" ? raw : text;
+          } catch { }
+          setSeq(finalSeq);
+          createProjectForImportIfNeeded({ seq: finalSeq });
           toast.success("Sequence diagram imported successfully into active tab");
           return;
         }
 
         if (effectiveTarget === "schema") {
+          let finalSchema = text;
           try {
             const parsed = JSON.parse(text);
             const raw = parsed.tabs?.schema?.dbml || parsed.schema?.dbml || parsed.schema || parsed.db_schema || text;
-            const finalSchema = typeof raw === "string" ? raw : text;
-            setSchema(finalSchema);
-          } catch {
-            setSchema(text);
-          }
+            finalSchema = typeof raw === "string" ? raw : text;
+          } catch { }
+          setSchema(finalSchema);
+          createProjectForImportIfNeeded({ schema: finalSchema });
           toast.success("DBML schema imported successfully into active tab");
           return;
         }
@@ -2380,6 +2662,7 @@ export function SystemDesignStudio({
             : parsed.tabs?.api?.endpoints || parsed.api?.endpoints || parsed.apis || parsed.api_endpoints || parsed.endpoints || [];
           if (Array.isArray(raw)) {
             setApis(raw);
+            createProjectForImportIfNeeded({ apis: raw });
             toast.success(`Imported ${raw.length} REST API endpoints into active tab`);
           } else {
             toast.error("Invalid API format in JSON");
@@ -2394,6 +2677,7 @@ export function SystemDesignStudio({
           const newEdges: SDEdge[] = Array.isArray(raw.edges) ? raw.edges : Array.isArray(parsed.edges) ? parsed.edges : [];
           setNodes(newNodes);
           setEdges(newEdges);
+          createProjectForImportIfNeeded({ nodes: newNodes, edges: newEdges });
           toast.success(`Imported HLD Architecture (${newNodes.length} nodes, ${newEdges.length} connections)`);
           return;
         }
@@ -2478,6 +2762,7 @@ export function SystemDesignStudio({
         };
 
         apply(importedDesign);
+        createProjectForImportIfNeeded(importedDesign);
         toast.success(
           `Imported all 4 tabs at once: HLD (${importedNodes.length} nodes), Sequence, DBML Schema & REST APIs (${importedApis.length} endpoints)`
         );
@@ -2490,13 +2775,40 @@ export function SystemDesignStudio({
     e.target.value = "";
   };
 
+  const getExportFilename = (suffix: string) => {
+    const rawName = isPureStudio
+      ? activeSavedProject?.name || (taskTitle !== "Design System Design" ? taskTitle : "") || "system-design"
+      : ticketData?.ticket_slug ||
+        ticketData?.title ||
+        (taskTitle !== "Design System Design" ? taskTitle : "") ||
+        slug ||
+        "system-design";
+    const baseSlug =
+      rawName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "system-design";
+    return `${baseSlug}-${suffix}`;
+  };
+
+  const triggerBlobDownload = (content: string, mimeType: string, filename: string) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   // Export All 4 Tabs at Once
   const exportAll4 = () => {
     const payload = {
       version: "1.0",
       exported_at: new Date().toISOString(),
-      slug,
-      title: taskTitle || "System Design",
+      project: currentProjectName,
+      slug: isPureStudio ? (activeSavedProject?.name || slug) : (ticketData?.ticket_slug || slug),
+      title: activeSavedProject?.name || taskTitle || "System Design",
       tabs: {
         hld: { nodes, edges, notes: notes.hld ?? "" },
         sequence: { code: seq, notes: notes.sequence ?? "" },
@@ -2510,56 +2822,29 @@ export function SystemDesignStudio({
       apis,
       notes,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: "application/json",
-    });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${slug || "system-design"}-complete-all-4-tabs.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    triggerBlobDownload(JSON.stringify(payload, null, 2), "application/json", getExportFilename("complete-all-4-tabs.json"));
     toast.success("Exported all 4 tabs at once (HLD, Sequence, DB Schema, REST APIs) as JSON");
   };
 
   const exportHld = () => {
     const payload = { nodes, edges, notes: notes.hld ?? "" };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${slug || "system-design"}-hld-architecture.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    triggerBlobDownload(JSON.stringify(payload, null, 2), "application/json", getExportFilename("hld-architecture.json"));
     toast.success("Exported HLD Architecture as JSON");
   };
 
   const exportSequence = () => {
-    const blob = new Blob([seq || "// No sequence diagram defined"], { type: "text/plain" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${slug || "system-design"}-sequence.mmd`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    triggerBlobDownload(seq || "// No sequence diagram defined", "text/plain", getExportFilename("sequence.mmd"));
     toast.success("Exported Mermaid Sequence Diagram (.mmd)");
   };
 
   const exportSchema = () => {
-    const blob = new Blob([schema || "// No DBML schema defined"], { type: "text/plain" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${slug || "system-design"}-schema.dbml`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    triggerBlobDownload(schema || "// No DBML schema defined", "text/plain", getExportFilename("schema.dbml"));
     toast.success("Exported DBML Schema (.dbml)");
   };
 
   const exportApis = () => {
     const payload = { endpoints: apis, notes: notes.api ?? "" };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${slug || "system-design"}-apis.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    triggerBlobDownload(JSON.stringify(payload, null, 2), "application/json", getExportFilename("apis.json"));
     toast.success("Exported REST API endpoints as JSON");
   };
 
@@ -2856,18 +3141,20 @@ export function SystemDesignStudio({
       >
         <Search className="h-4 w-4" />
       </button>
-      <button
-        type="button"
-        onClick={() => setActiveSidebarView((v) => (v === "git" ? null : "git"))}
-        title={activeSidebarView === "git" ? "Hide Source Control" : "Source Control"}
-        className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
-          activeSidebarView === "git"
-            ? "bg-[#EEF3FC] text-[#3B6FD4]"
-            : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
-        }`}
-      >
-        <GitBranch className="h-4 w-4" />
-      </button>
+      {(!isPureStudio || Boolean(user)) && (
+        <button
+          type="button"
+          onClick={() => setActiveSidebarView((v) => (v === "git" ? null : "git"))}
+          title={activeSidebarView === "git" ? "Hide Source Control" : "Source Control"}
+          className={`grid h-8 w-8 place-items-center rounded-lg transition-colors cursor-pointer ${
+            activeSidebarView === "git"
+              ? "bg-[#EEF3FC] text-[#3B6FD4]"
+              : "text-slate-500 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+          }`}
+        >
+          <GitBranch className="h-4 w-4" />
+        </button>
+      )}
     </div>
   );
 
@@ -2919,29 +3206,71 @@ export function SystemDesignStudio({
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-1.5 py-1.5 text-xs">
-        <SystemDesignFileTree
-          accent="blue"
-          rootLabel={currentProjectName || "project"}
-          paths={Object.keys(designFiles)}
-          activeFile={activeStudioFile || ""}
-          dirty={{}}
-          inlineAction={inlineTreeAction}
-          setInlineAction={setInlineTreeAction}
-          onOpenFile={(path) => handleOpenStudioFile(path)}
-          onCreateFile={(path, contents) => handleCreateStudioFile(path, contents)}
-          onRenameFile={(oldP, newP) => handleRenameStudioFile(oldP, newP)}
-          onDeleteFile={(p) => handleDeleteStudioFile(p)}
-          onDeleteFolder={(p) => handleDeleteStudioFolder(p)}
-          onFormatFile={(p) => handleFormatStudioFile(p)}
-          onCopyFilePath={(p) => {
-            if (navigator?.clipboard?.writeText) {
-              navigator.clipboard.writeText(p);
-              toast.success(`Copied file path: ${p}`);
-            }
-          }}
-          isFolderOpen={isExplorerFolderOpen}
-          toggleFolder={toggleExplorerFolder}
-        />
+        {needsProjectSelection ? (
+          <div className="flex h-full flex-col items-center justify-center p-4 text-center space-y-3">
+            <div className="w-9 h-9 rounded-lg border border-slate-200 bg-slate-50 text-slate-400 flex items-center justify-center">
+              <FolderKanban className="w-4 h-4" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-slate-800">No project selected</p>
+              <p className="text-[11px] text-slate-500">
+                Create a new project or open an existing one to view files.
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5 w-full max-w-[180px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectModalTab("new");
+                  setNewProjectName("");
+                  setProjectError("");
+                  setIsProjectModalOpen(true);
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#5E7DD5] hover:bg-[#4F6CC4] px-3 py-1.5 text-xs font-medium text-white cursor-pointer transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create New Project</span>
+              </button>
+              {savedProjects.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectModalTab("existing");
+                    setIsProjectModalOpen(true);
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#EEF3FC] hover:text-[#3B6FD4] px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer transition-colors"
+                >
+                  <FolderKanban className="w-3.5 h-3.5" />
+                  <span>Existing Projects ({savedProjects.length})</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <SystemDesignFileTree
+            accent="blue"
+            rootLabel={currentProjectName || "project"}
+            paths={Object.keys(designFiles)}
+            activeFile={activeStudioFile || ""}
+            dirty={{}}
+            inlineAction={inlineTreeAction}
+            setInlineAction={setInlineTreeAction}
+            onOpenFile={(path) => handleOpenStudioFile(path)}
+            onCreateFile={(path, contents) => handleCreateStudioFile(path, contents)}
+            onRenameFile={(oldP, newP) => handleRenameStudioFile(oldP, newP)}
+            onDeleteFile={(p) => handleDeleteStudioFile(p)}
+            onDeleteFolder={(p) => handleDeleteStudioFolder(p)}
+            onFormatFile={(p) => handleFormatStudioFile(p)}
+            onCopyFilePath={(p) => {
+              if (navigator?.clipboard?.writeText) {
+                navigator.clipboard.writeText(p);
+                toast.success(`Copied file path: ${p}`);
+              }
+            }}
+            isFolderOpen={isExplorerFolderOpen}
+            toggleFolder={toggleExplorerFolder}
+          />
+        )}
       </div>
     </div>
   ) : activeSidebarView === "search" ? (
@@ -3031,36 +3360,77 @@ export function SystemDesignStudio({
         )}
         <button
           type="button"
-          onClick={() => setIsCommitDialogOpen(true)}
+          onClick={() => {
+            if (needsProjectSelection) {
+              toast.info("Create or select a project first.");
+              setProjectModalTab("new");
+              setNewProjectName("");
+              setProjectError("");
+              setIsProjectModalOpen(true);
+              return;
+            }
+            setIsCommitDialogOpen(true);
+          }}
           className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#3B6FD4] py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#2E5BC0] cursor-pointer"
         >
           <Github className="h-3.5 w-3.5" />
           {activeRepoUrl ? "Commit & Push to GitHub" : "Connect & Push to GitHub"}
         </button>
       </div>
-      <div className="flex-1 space-y-1.5 overflow-y-auto p-3 text-xs">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-          Workspace Files
+      <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs">
+        <div className="flex items-center justify-between">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+            Changes {changedFiles.length > 0 ? `(${changedFiles.length})` : ""}
+          </div>
+          {changedFiles.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveStudioFile(null);
+                setActiveDiffFile(changedFiles[0].path);
+              }}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-[#3B6FD4] hover:bg-[#EEF3FC] cursor-pointer"
+            >
+              <GitCompare className="h-3 w-3" />
+              View diff
+            </button>
+          )}
         </div>
-        {[
-          { file: "high_level_design.json", label: `${nodes.length} nodes` },
-          { file: "sequence_diagram.mmd", label: "Mermaid" },
-          { file: "db_schema.dbml", label: "DBML" },
-          { file: "rest_api.json", label: `${apis.length} endpoints` },
-        ].map((item) => (
-          <button
-            key={item.file}
-            type="button"
-            onClick={() => handleOpenStudioFile(item.file)}
-            className="flex w-full items-center justify-between rounded-md p-1.5 text-left text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
-          >
-            <span className="truncate font-mono text-[11px]">{item.file}</span>
-            <span className="flex items-center gap-1.5 shrink-0">
-              <span className="text-[10px] text-slate-400">{item.label}</span>
-              <span className="font-mono text-[10px] font-bold text-[#3B6FD4]">M</span>
-            </span>
-          </button>
-        ))}
+        {changedFiles.length === 0 ? (
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-4 text-center text-[11px] text-slate-500">
+            No uncommitted changes
+          </div>
+        ) : (
+          changedFiles.map((item) => (
+            <button
+              key={item.path}
+              type="button"
+              onClick={() => {
+                setActiveStudioFile(null);
+                setActiveDiffFile(item.path);
+              }}
+              className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors cursor-pointer ${
+                activeDiffFile === item.path
+                  ? "bg-[#EEF3FC] text-[#3B6FD4]"
+                  : "text-slate-700 hover:bg-[#EEF3FC] hover:text-[#3B6FD4]"
+              }`}
+              title={`Open git diff for ${item.path}`}
+            >
+              <span className="truncate font-mono text-[11px]">{item.path}</span>
+              <span
+                className={`ml-2 shrink-0 font-mono text-[10px] font-bold ${
+                  item.status === "A"
+                    ? "text-emerald-600"
+                    : item.status === "D"
+                      ? "text-red-600"
+                      : "text-[#3B6FD4]"
+                }`}
+              >
+                {item.status}
+              </span>
+            </button>
+          ))
+        )}
       </div>
     </div>
   );
@@ -3226,7 +3596,45 @@ export function SystemDesignStudio({
     </div>
   ) : null;
 
-  const activeFileViewerNode = activeStudioFile ? (
+  const activeFileViewerNode = activeDiffFile ? (
+    <div className="flex h-full min-h-0 flex-col bg-white overflow-hidden">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-slate-200 bg-slate-50 px-3 text-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <GitCompare className="h-3.5 w-3.5 shrink-0 text-[#3B6FD4]" />
+          <span className="font-medium text-slate-900">Git Diff</span>
+          <span className="truncate font-mono text-[11px] text-slate-600">{activeDiffFile}</span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              const fileToOpen = activeDiffFile;
+              setActiveDiffFile(null);
+              handleOpenStudioFile(fileToOpen);
+            }}
+            className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
+          >
+            Open File
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDiffFile(null)}
+            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
+          >
+            <X className="h-3 w-3" />
+            Close Diff
+          </button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto p-3">
+        <DiffViewer
+          filename={activeDiffFile}
+          oldContent={baselineFiles[activeDiffFile] ?? ""}
+          newContent={designFiles[activeDiffFile] ?? ""}
+        />
+      </div>
+    </div>
+  ) : activeStudioFile ? (
     <div className="flex h-full min-h-0 flex-col bg-white overflow-hidden">
       <div className="min-h-0 flex-1 overflow-auto">
         {activeStudioFile.endsWith(".md") && fileViewMode === "preview" ? (
@@ -3291,6 +3699,64 @@ export function SystemDesignStudio({
   );
 
   const renderCanvas = (activeTab: DesignView) => {
+    if (needsProjectSelection) {
+      return (
+        <div className="flex h-full w-full items-center justify-center bg-slate-50/50 p-6">
+          <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-xl border border-slate-200 bg-white p-8 text-center shadow-xs">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#BFD0F2] bg-[#EEF3FC] text-[#4F6CC4]">
+              <Boxes className="h-5 w-5" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-base font-semibold text-slate-900">Create new project</h2>
+              <p className="text-xs leading-relaxed text-slate-500">
+                No project is currently selected. Create a new project to start designing your architecture, database schema, sequence diagrams, and REST APIs.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectModalTab("new");
+                  setNewProjectName("");
+                  setProjectError("");
+                  setIsProjectModalOpen(true);
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#5E7DD5] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#4F6CC4] cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Create New Project</span>
+              </button>
+              {savedProjects.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectModalTab("existing");
+                    setIsProjectModalOpen(true);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
+                >
+                  <FolderKanban className="h-3.5 w-3.5" />
+                  <span>Existing Projects ({savedProjects.length})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectModalTab("git");
+                  setGitStudioRepoUrl("");
+                  setProjectError("");
+                  setIsProjectModalOpen(true);
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
+              >
+                <Github className="h-3.5 w-3.5" />
+                <span>Clone Git Project</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
     if (activeTab === "hld") {
       return (
         <DiagramBoard
@@ -3431,6 +3897,7 @@ export function SystemDesignStudio({
   const [isBYOKModalOpen, setIsBYOKModalOpen] = useState(false);
   const [historyItems, setHistoryItems] = useState<MentorHistoryItem[]>([]);
   const chatSessionIdsRef = useRef<Partial<Record<MentorMode, string | null>>>({});
+  const lastAgentSessionIdRef = useRef<string | null>(null);
 
   // Session viewer state
   const [sessionViewer, setSessionViewer] = useState<{
@@ -3608,6 +4075,9 @@ export function SystemDesignStudio({
     });
     if (res.sessionId) {
       chatSessionIdsRef.current[activeMode] = res.sessionId;
+      if (activeMode === "agent") {
+        lastAgentSessionIdRef.current = res.sessionId;
+      }
     }
     if (activeMode === "agent" || activeMode === "fix") {
       applyAgentResponseBlocks(res.content, tab);
@@ -3702,22 +4172,7 @@ export function SystemDesignStudio({
           <FolderPlus className="w-3.5 h-3.5 text-slate-600" />
           <div className="flex flex-col">
             <span className="font-medium text-slate-900">New Project</span>
-            <span className="text-[10px] text-slate-500">Blank architecture design</span>
-          </div>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => {
-            setProjectModalTab("git");
-            setGitStudioRepoUrl("");
-            setProjectError("");
-            setIsProjectModalOpen(true);
-          }}
-          className="cursor-pointer text-xs flex items-center gap-2 py-1.5"
-        >
-          <Github className="w-3.5 h-3.5 text-slate-600" />
-          <div className="flex flex-col">
-            <span className="font-medium text-slate-900">New Git Project</span>
-            <span className="text-[10px] text-slate-500">Clone or link GitHub architecture</span>
+            <span className="text-[10px] text-slate-500">Create or clone a GitHub repo</span>
           </div>
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -3744,6 +4199,62 @@ export function SystemDesignStudio({
         >
           <RotateCcw className="w-3.5 h-3.5 text-slate-600" />
           <span>Reset Progress</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const importMenuNode = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#EEF3FC] hover:text-[#3B6FD4] cursor-pointer"
+          title="Import system design files"
+        >
+          <Upload className="h-3.5 w-3.5 text-slate-500" />
+          <span>Import ▾</span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="studio-theme w-72 border-slate-200 bg-white shadow-sm">
+        <DropdownMenuLabel className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+          Import Options
+        </DropdownMenuLabel>
+        <DropdownMenuItem onClick={() => triggerImport("all")} className="cursor-pointer flex flex-col items-start py-2">
+          <span className="font-semibold text-xs flex items-center gap-1.5 text-slate-900">
+            <Boxes className="h-3.5 w-3.5 text-slate-600" />
+            Import All 4 Tabs at Once
+          </span>
+          <span className="text-[11px] text-slate-500 mt-0.5">
+            Loads HLD, Sequence, DBML & REST APIs simultaneously from a full design JSON
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => triggerImport("current")} className="cursor-pointer flex flex-col items-start py-2">
+          <span className="font-medium text-xs flex items-center gap-1.5 text-slate-900">
+            <FileCode2 className="h-3.5 w-3.5 text-slate-600" />
+            Import Active Tab Only ({tabLabel(tab)})
+          </span>
+          <span className="text-[11px] text-slate-500 mt-0.5">
+            Updates only {tabLabel(tab)}, leaves other 3 tabs untouched
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => triggerImport("hld")} className="text-xs cursor-pointer py-1.5 text-slate-700">
+          <Boxes className="h-3.5 w-3.5 mr-2 text-slate-600" />
+          Import HLD Architecture (.json)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => triggerImport("sequence")} className="text-xs cursor-pointer py-1.5 text-slate-700">
+          <GitBranch className="h-3.5 w-3.5 mr-2 text-slate-600" />
+          Import Sequence Diagram (.mmd, .txt)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => triggerImport("schema")} className="text-xs cursor-pointer py-1.5 text-slate-700">
+          <Database className="h-3.5 w-3.5 mr-2 text-slate-600" />
+          Import DB Schema (.dbml, .sql, .txt)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => triggerImport("api")} className="text-xs cursor-pointer py-1.5 text-slate-700">
+          <FileText className="h-3.5 w-3.5 mr-2 text-slate-600" />
+          Import REST APIs (.json)
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -3802,6 +4313,12 @@ export function SystemDesignStudio({
 
   return (
     <div className={isLandingPage ? "studio-theme h-full w-full overflow-hidden" : "studio-theme h-screen w-full overflow-hidden"}>
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileImport}
+        className="hidden"
+      />
       <NewSystemDesignStudio
         className="h-full"
         renderMentorMarkdown={(md) => (
@@ -3813,7 +4330,7 @@ export function SystemDesignStudio({
         sidePanel={sidePanelNode}
         problemPanel={isPureStudio ? undefined : problemPanelNode}
         componentPalette={componentPaletteNode}
-        showPalette={!activeStudioFile}
+        showPalette={!activeStudioFile && !needsProjectSelection}
         fileTabsSlot={fileTabsNode}
         activeFileViewer={activeFileViewerNode}
         renderCanvas={renderCanvas}
@@ -3821,7 +4338,7 @@ export function SystemDesignStudio({
         initialPlan={loadedPlan}
         api={studioApi}
         status={{
-          activeFile: activeStudioFile || activeDesignFile,
+          activeFile: activeStudioFile || (needsProjectSelection ? "No project selected" : activeDesignFile),
           activeTabLabel: tabLabel(tab),
           components: nodes.length,
           connections: edges.length,
@@ -3853,6 +4370,7 @@ export function SystemDesignStudio({
         onLoadHistory={handleLoadChatHistory}
         onSelectHistory={handleSelectChatHistory}
         onViewSession={handleOpenStepSession}
+        getLastAgentSessionId={() => lastAgentSessionIdRef.current}
         models={agents.length ? agents.map((a) => a.name) : undefined}
         model={selectedModelName}
         onModelChange={setSelectedModelName}
@@ -3860,20 +4378,21 @@ export function SystemDesignStudio({
         onByokToggle={handleByokToggle}
         tagFiles={Object.keys(designFiles)}
         fileMenuSlot={fileMenuNode}
+        importMenuSlot={importMenuNode}
         exportMenuSlot={exportMenuNode}
         headerBadgesSlot={headerBadgesNode}
         repoBadge={repoBadgeNode}
         headerExtraRightSlot={headerExtraRightNode}
         showExit={!isLandingPage}
-        showFileMenu={isPureStudio}
+        showFileMenu={isPureStudio && Boolean(user)}
         showScore={!isPureStudio}
-        showCommit={!isLandingPage}
+        showCommit={!isLandingPage && (!isPureStudio || Boolean(user))}
         commitLabel={activeRepoUrl ? "Commit & Push" : "Commit"}
         showRun={!isPureStudio}
         showSubmit={!isPureStudio}
         showLayoutControls={!isLandingPage}
-        showMentorPanel={!isLandingPage}
-        showBottomPanel={!isLandingPage}
+        showMentorPanel={!isLandingPage && Boolean(user) && !needsProjectSelection}
+        showBottomPanel={!isLandingPage && Boolean(user) && !needsProjectSelection}
         aiCreditsSlot={
           <WalletBalanceBadge
             variant="minimal"
@@ -3881,7 +4400,17 @@ export function SystemDesignStudio({
             className="!text-[11px] font-mono cursor-pointer"
           />
         }
-        onCommit={() => setIsCommitDialogOpen(true)}
+        onCommit={() => {
+          if (needsProjectSelection) {
+            toast.info("Create or select a project first.");
+            setProjectModalTab("new");
+            setNewProjectName("");
+            setProjectError("");
+            setIsProjectModalOpen(true);
+            return;
+          }
+          setIsCommitDialogOpen(true);
+        }}
         committing={isCommitting}
         onRun={handleRun}
         running={running}
@@ -4044,6 +4573,11 @@ export function SystemDesignStudio({
         repoUrl={activeRepoUrl}
         repoName={activeRepoName}
         branch={activeRepoBranch}
+        redirectPath={
+          typeof window !== "undefined"
+            ? window.location.pathname + window.location.search
+            : "/system-design-studio"
+        }
         defaultCommitMessage={
           !isPureStudio
             ? `Update ${tabLabel(tab)} architecture for ${ticketData?.title || "system design"}`
@@ -4169,76 +4703,262 @@ export function SystemDesignStudio({
               </button>
             </div>
 
-            {projectModalTab === "git" ? (
+            {(projectModalTab === "new" || projectModalTab === "git") && user && !isGithubConnected ? (
               <div className="p-6 space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-900 flex items-center justify-between">
-                    <span className="flex items-center gap-1">
-                      <span>Git Repository URL</span>
-                      <span className="text-red-500 font-bold">*</span>
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-normal">
-                      GitHub repository containing system architecture
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    value={gitStudioRepoUrl}
-                    onChange={(e) => {
-                      setGitStudioRepoUrl(e.target.value);
-                      if (e.target.value.trim()) setProjectError("");
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleCreateGitStudioProject();
-                      }
-                    }}
-                    placeholder="https://github.com/organization/my-architecture.git"
-                    className={`w-full px-3 py-2 text-xs bg-white border rounded-lg focus:outline-none focus:ring-1 text-slate-900 placeholder:text-slate-400 transition-all font-mono ${projectError
-                      ? "border-red-500 focus:ring-red-500 bg-red-50"
-                      : "border-slate-200 focus:ring-[#3B6FD4] focus:border-[#3B6FD4]"
-                      }`}
-                    autoFocus
-                  />
-                  {projectError && (
-                    <span className="text-[11px] text-red-500 font-medium">
-                      {projectError}
-                    </span>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-900 flex items-center justify-between">
-                    <span>Default Branch</span>
-                    <span className="text-[10px] text-slate-500 font-normal">
-                      Branch name
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    value={gitStudioBranch}
-                    onChange={(e) => setGitStudioBranch(e.target.value)}
-                    placeholder="main"
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#3B6FD4] focus:border-[#3B6FD4] text-slate-900 font-mono"
-                  />
-                </div>
-
-                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs space-y-1 text-slate-600">
-                  <div className="flex items-center gap-1.5 font-medium text-slate-900">
-                    <Github className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Link Git System Architecture</span>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center shrink-0">
+                      <Github className="w-4 h-4" />
+                    </div>
+                    <div className="text-xs space-y-1">
+                      <p className="font-semibold text-slate-900">Connect GitHub to create or clone projects</p>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        Every System Design Studio project is backed by a GitHub repository. Connect your GitHub account first to create a new repository or clone an existing one.
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-[11px]">
-                    Creates a dedicated architecture project linked to this Git repository for version control, commits, and diagram syncing.
-                  </p>
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200/80">
+                    <button
+                      type="button"
+                      onClick={() => setIsProjectModalOpen(false)}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConnectGithubForProject}
+                      className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Github className="w-3.5 h-3.5" />
+                      <span>Connect GitHub</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : projectModalTab === "git" ? (
+              <div className="flex flex-col">
+                <div className="p-6 space-y-5">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex p-1 rounded-lg bg-slate-100 border border-slate-200/70">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjectModalTab("new");
+                            setProjectError("");
+                          }}
+                          className="px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+                        >
+                          Create New
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjectModalTab("git");
+                            setProjectError("");
+                          }}
+                          className="px-3 py-1.5 rounded-md text-xs font-semibold bg-white text-[#3B6FD4] shadow-xs border border-slate-200/80 cursor-pointer"
+                        >
+                          Clone Existing
+                        </button>
+                      </div>
+                      {user && isGithubConnected && (
+                        <span className="px-2 py-1 rounded-md bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-600 truncate max-w-[160px]">
+                          @{user?.github_username || (user as any)?.username}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-800 flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1">
+                        <span>{gitRepoInputMode === "url" ? "Git Repository URL" : "Repository"}</span>
+                        <span className="text-red-500 font-bold">*</span>
+                        {gitRepoInputMode === "select" && connectedGithubRepos.length > 0 && (
+                          <span className="ml-1 text-[10px] font-normal text-slate-400">
+                            ({connectedGithubRepos.length})
+                          </span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGitRepoInputMode((m) => (m === "select" ? "url" : "select"));
+                          setProjectError("");
+                          if (gitRepoInputMode === "select") {
+                            setGitStudioRepoUrl("");
+                          } else if (connectedGithubRepos.length > 0) {
+                            setGitStudioRepoUrl(connectedGithubRepos[0].url);
+                            setGitStudioBranch(connectedGithubRepos[0].default_branch || "main");
+                          }
+                        }}
+                        className="text-[11px] text-[#3B6FD4] hover:text-[#2E5BC0] hover:underline font-medium cursor-pointer"
+                      >
+                        {gitRepoInputMode === "select" ? "Or enter URL" : "Choose from account"}
+                      </button>
+                    </label>
+
+                    {gitRepoInputMode === "url" ? (
+                      <input
+                        type="text"
+                        value={gitStudioRepoUrl}
+                        onChange={(e) => {
+                          setGitStudioRepoUrl(e.target.value);
+                          if (e.target.value.trim()) setProjectError("");
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleCreateGitStudioProject();
+                          }
+                        }}
+                        placeholder="https://github.com/organization/my-architecture.git"
+                        className={`w-full h-9 px-3 text-xs bg-white border rounded-lg focus:outline-none focus:ring-2 text-slate-900 placeholder:text-slate-400 transition-all font-mono ${projectError
+                          ? "border-red-400 focus:ring-red-100 bg-red-50/40"
+                          : "border-slate-200 focus:ring-[#3B6FD4]/20 focus:border-[#3B6FD4]"
+                          }`}
+                        autoFocus
+                      />
+                    ) : isLoadingGithubRepos ? (
+                      <div className="w-full h-9 px-3 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-500 flex items-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3B6FD4]" />
+                        <span>Loading repositories...</span>
+                      </div>
+                    ) : githubReposError ? (
+                      <div className="w-full px-3 py-2.5 text-xs bg-red-50 border border-red-200 rounded-lg text-red-600 flex items-center justify-between gap-2">
+                        <span className="truncate">{githubReposError}</span>
+                        <button
+                          type="button"
+                          onClick={() => void fetchConnectedGithubRepos()}
+                          className="shrink-0 text-[11px] font-medium text-red-700 hover:underline cursor-pointer"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : connectedGithubRepos.length === 0 ? (
+                      <div className="w-full px-3 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-500 leading-relaxed">
+                        No repositories found on your connected GitHub account.{" "}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjectModalTab("new");
+                            setProjectError("");
+                          }}
+                          className="text-[#3B6FD4] font-medium hover:underline cursor-pointer"
+                        >
+                          Create a new repo
+                        </button>{" "}
+                        or{" "}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGitRepoInputMode("url");
+                            setGitStudioRepoUrl("");
+                            setProjectError("");
+                          }}
+                          className="text-[#3B6FD4] font-medium hover:underline cursor-pointer"
+                        >
+                          enter a URL
+                        </button>
+                        .
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1 min-w-0">
+                          <select
+                            value={gitStudioRepoUrl}
+                            onChange={(e) => {
+                              const selectedUrl = e.target.value;
+                              if (selectedUrl === "__custom_url__") {
+                                setGitRepoInputMode("url");
+                                setGitStudioRepoUrl("");
+                                setProjectError("");
+                                return;
+                              }
+                              setGitStudioRepoUrl(selectedUrl);
+                              if (selectedUrl.trim()) setProjectError("");
+                              const matched = connectedGithubRepos.find((r) => r.url === selectedUrl);
+                              if (matched?.default_branch) {
+                                setGitStudioBranch(matched.default_branch);
+                              }
+                            }}
+                            className={`w-full h-9 pl-3 pr-9 appearance-none text-xs bg-white border rounded-lg focus:outline-none focus:ring-2 text-slate-900 transition-all font-mono cursor-pointer truncate ${projectError
+                              ? "border-red-400 focus:ring-red-100 bg-red-50/40"
+                              : "border-slate-200 focus:ring-[#3B6FD4]/20 focus:border-[#3B6FD4]"
+                              }`}
+                            autoFocus
+                          >
+                            <option value="">Select a repository...</option>
+                            {connectedGithubRepos.map((repo) => (
+                              <option key={repo.id || repo.full_name} value={repo.url}>
+                                {repo.full_name} ({repo.private ? "Private" : "Public"})
+                              </option>
+                            ))}
+                            <option value="__custom_url__">+ Enter custom GitHub URL...</option>
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void fetchConnectedGithubRepos()}
+                          disabled={isLoadingGithubRepos}
+                          title="Refresh repositories"
+                          aria-label="Refresh repositories"
+                          className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-[#3B6FD4]/60 text-slate-500 hover:text-[#3B6FD4] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isLoadingGithubRepos ? "animate-spin" : ""}`} />
+                        </button>
+                      </div>
+                    )}
+
+                    {projectError && (
+                      <p className="text-[11px] text-red-500 font-medium">{projectError}</p>
+                    )}
+
+                    {gitRepoInputMode === "select" && (() => {
+                      const selectedRepo = connectedGithubRepos.find((r) => r.url === gitStudioRepoUrl);
+                      if (!selectedRepo) return null;
+                      return (
+                        <div className="flex items-center gap-2 pt-0.5 text-[11px] text-slate-500">
+                          <span className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-600 font-medium">
+                            {selectedRepo.private ? "Private" : "Public"}
+                          </span>
+                          <span className="truncate font-mono text-[10px] text-slate-400">
+                            {selectedRepo.full_name}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-800 flex items-center justify-between">
+                      <span>Default Branch</span>
+                      <span className="text-[10px] text-slate-400 font-normal">
+                        Auto-detected from repo
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      value={gitStudioBranch}
+                      onChange={(e) => setGitStudioBranch(e.target.value)}
+                      placeholder="main"
+                      className="w-full h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#3B6FD4]/20 focus:border-[#3B6FD4] text-slate-900 font-mono transition-all"
+                    />
+                  </div>
+
+                  <div className="rounded-lg bg-[#EEF3FC]/60 border border-[#3B6FD4]/20 px-3.5 py-2.5 text-[11px] text-slate-600">
+                    Links this repository for version control, diffs, commits, and diagram syncing.
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                <div className="px-6 py-3.5 bg-slate-50/70 border-t border-slate-200 flex items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setIsProjectModalOpen(false)}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
+                    className="h-8 px-3.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
                   >
                     Cancel
                   </button>
@@ -4246,10 +4966,10 @@ export function SystemDesignStudio({
                     type="button"
                     onClick={handleCreateGitStudioProject}
                     disabled={isGitCloning}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
+                    className="h-8 px-4 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
                   >
-                    {isGitCloning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Github className="w-3.5 h-3.5" />}
-                    <span>{isGitCloning ? "Cloning..." : "Clone & Open Project"}</span>
+                    {isGitCloning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{isGitCloning ? "Cloning..." : "Clone & Open"}</span>
                   </button>
                 </div>
               </div>
@@ -4336,58 +5056,124 @@ export function SystemDesignStudio({
                 )}
               </div>
             ) : (
-              <div className="p-6 space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-900 flex items-center justify-between">
-                    <span className="flex items-center gap-1">
-                      <span>Project Name</span>
-                      <span className="text-red-500 font-bold">*</span>
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-normal">
-                      Name of the system design architecture
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    value={newProjectName}
-                    onChange={(e) => {
-                      setNewProjectName(e.target.value);
-                      if (e.target.value.trim()) setProjectError("");
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleCreateNewStudioProject();
-                      }
-                    }}
-                    placeholder="e.g. ecommerce_order_platform, ride_sharing_system..."
-                    className={`w-full px-3 py-2 text-xs bg-white border rounded-lg focus:outline-none focus:ring-1 text-slate-900 placeholder:text-slate-400 transition-all ${projectError
-                      ? "border-red-500 focus:ring-red-500 bg-red-50"
-                      : "border-slate-200 focus:ring-[#3B6FD4] focus:border-[#3B6FD4]"
-                      }`}
-                    autoFocus
-                  />
-                  {projectError && (
-                    <span className="text-[11px] text-red-500 font-medium">
-                      {projectError}
-                    </span>
+              <div className="flex flex-col">
+                <div className="p-6 space-y-5">
+                  {user && isGithubConnected && (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex p-1 rounded-lg bg-slate-100 border border-slate-200/70">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjectModalTab("new");
+                            setProjectError("");
+                          }}
+                          className="px-3 py-1.5 rounded-md text-xs font-semibold bg-white text-[#3B6FD4] shadow-xs border border-slate-200/80 cursor-pointer"
+                        >
+                          Create New
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjectModalTab("git");
+                            setProjectError("");
+                          }}
+                          className="px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+                        >
+                          Clone Existing
+                        </button>
+                      </div>
+                      <span className="px-2 py-1 rounded-md bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-600 truncate max-w-[160px]">
+                        @{user?.github_username || (user as any)?.username}
+                      </span>
+                    </div>
                   )}
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-800 flex items-center justify-between">
+                      <span className="flex items-center gap-1">
+                        <span>Repository / Project Name</span>
+                        <span className="text-red-500 font-bold">*</span>
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-normal">
+                        New GitHub repository
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      value={newProjectName}
+                      onChange={(e) => {
+                        setNewProjectName(e.target.value);
+                        if (e.target.value.trim()) setProjectError("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !isCreatingRepoProject) {
+                          e.preventDefault();
+                          void handleCreateNewStudioProject();
+                        }
+                      }}
+                      placeholder="e.g. ecommerce-order-platform"
+                      className={`w-full h-9 px-3 text-xs font-mono bg-white border rounded-lg focus:outline-none focus:ring-2 text-slate-900 placeholder:text-slate-400 transition-all ${projectError
+                        ? "border-red-400 focus:ring-red-100 bg-red-50/40"
+                        : "border-slate-200 focus:ring-[#3B6FD4]/20 focus:border-[#3B6FD4]"
+                        }`}
+                      autoFocus
+                    />
+                    {projectError && (
+                      <p className="text-[11px] text-red-500 font-medium">{projectError}</p>
+                    )}
+                  </div>
+
+                  {user && isGithubConnected && (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-800">Visibility</label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setNewRepoIsPrivate(true)}
+                          className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                            newRepoIsPrivate
+                              ? "border-[#3B6FD4] bg-[#EEF3FC] text-[#3B6FD4]"
+                              : "border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50"
+                          }`}
+                        >
+                          <Lock className="w-3.5 h-3.5" /> Private
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewRepoIsPrivate(false)}
+                          className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                            !newRepoIsPrivate
+                              ? "border-[#3B6FD4] bg-[#EEF3FC] text-[#3B6FD4]"
+                              : "border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50"
+                          }`}
+                        >
+                          <Globe className="w-3.5 h-3.5" /> Public
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="rounded-lg bg-[#EEF3FC]/60 border border-[#3B6FD4]/20 px-3.5 py-2.5 text-[11px] text-slate-600">
+                    Creates a new GitHub repository and initializes your architecture workspace.
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                <div className="px-6 py-3.5 bg-slate-50/70 border-t border-slate-200 flex items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setIsProjectModalOpen(false)}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
+                    className="h-8 px-3.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
-                    onClick={handleCreateNewStudioProject}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white flex items-center gap-1.5 cursor-pointer transition-all"
+                    disabled={isCreatingRepoProject}
+                    onClick={() => void handleCreateNewStudioProject()}
+                    className="h-8 px-4 rounded-lg text-xs font-semibold bg-[#3B6FD4] hover:bg-[#2E5BC0] text-white flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
                   >
-                    <span>Create Project</span>
+                    {isCreatingRepoProject && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{isCreatingRepoProject ? "Creating Repo..." : "Create & Open"}</span>
                   </button>
                 </div>
               </div>

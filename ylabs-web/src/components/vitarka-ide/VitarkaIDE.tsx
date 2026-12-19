@@ -152,11 +152,31 @@ export function VitarkaIDE({
   defaultTemplateId?: string;
   headerActions?: React.ReactNode;
 }) {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
 
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(() => {
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("project") || null;
+    }
+    return null;
+  });
+
+  const selectTemplateId = useCallback((projId: string | null) => {
+    setSelectedTemplateId(projId);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (projId) {
+        url.searchParams.set("project", projId);
+      } else {
+        url.searchParams.delete("project");
+      }
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    }
+  }, []);
 
   const [existingProjects, setExistingProjects] = useState<UserSavedProject[]>([]);
+  const existingProjectsRef = useRef<UserSavedProject[]>([]);
+  existingProjectsRef.current = existingProjects;
 
   const activeSavedProject = useMemo(() => {
     if (!selectedTemplateId) return null;
@@ -322,31 +342,61 @@ export function VitarkaIDE({
   useEffect(() => {
     if (!user?.id) {
       hasSyncedDbRef.current = null;
-      setExistingProjects([]);
-      setSelectedTemplateId(null);
-      setProjectFiles({});
+      if (!authLoading) {
+        setExistingProjects([]);
+        if (selectedTemplateId && !existingProjectsRef.current.some((p) => p.id === selectedTemplateId)) {
+          selectTemplateId(null);
+          setProjectFiles({});
+        }
+      }
       return;
     }
     if (hasSyncedDbRef.current === String(user.id)) return;
     hasSyncedDbRef.current = String(user.id);
 
     let alive = true;
-    Promise.all([
-      fetchProjectsFromBackend(),
-      vibeEvaluationService.getActiveSession().catch(() => null),
-    ])
-      .then(([{ projects, filesByKey }, activeEval]) => {
-        if (!alive || projects.length === 0) return;
+    fetchProjectsFromBackend()
+      .then(async ({ projects, filesByKey }) => {
+        if (!alive) return;
 
-        // Pick active evaluation project if open, else latest backend project
-        const evalKey = activeEval?.session?.project_key;
-        const targetProj =
-          (evalKey && projects.find((p) => p.id === evalKey)) || projects[0];
-        if (!targetProj) return;
+        const requestedProjectId =
+          (typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("project")
+            : null) || selectedTemplateId;
 
-        const withPlan = ensurePlanFile(filesByKey[targetProj.id] || {});
+        if (!requestedProjectId) return;
+
+        let ownedRow: any = null;
+        try {
+          ownedRow = await restApiAuthUtil.get<any>("/lab/vitarka-projects/by-key/", {
+            params: { project_key: requestedProjectId },
+          });
+        } catch {
+          ownedRow = null;
+        }
+        if (!alive) return;
+
+        const targetProj = ownedRow?.project_key
+          ? projects.find((p) => p.id === ownedRow.project_key) ||
+            mapBackendRowToProject(ownedRow)?.proj ||
+            null
+          : null;
+
+        if (!targetProj) {
+          selectTemplateId(null);
+          setProjectFiles({});
+          lastPersistedRef.current = "";
+          toast.error("Project not found or you do not have access to it.");
+          return;
+        }
+
+        const ownedFiles =
+          (ownedRow?.files && typeof ownedRow.files === "object" ? ownedRow.files : null) ||
+          filesByKey[targetProj.id] ||
+          {};
+        const withPlan = ensurePlanFile(ownedFiles);
         lastPersistedRef.current = `${targetProj.id}:${JSON.stringify(withPlan)}`;
-        setSelectedTemplateId(targetProj.id);
+        selectTemplateId(targetProj.id);
         setActiveCategory(targetProj.category);
         setProjectFiles(withPlan);
         setWorkspaceSyncVersion((v) => v + 1);
@@ -357,7 +407,7 @@ export function VitarkaIDE({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
+  }, [user?.id, authLoading]);
 
   const saveProjectToHistory = (proj: UserSavedProject) => {
     setExistingProjects((prev) => {
@@ -378,7 +428,7 @@ export function VitarkaIDE({
     }
     setExistingProjects((prev) => prev.filter((p) => p.id !== projId));
     if (selectedTemplateId === projId) {
-      setSelectedTemplateId(null);
+      selectTemplateId(null);
       setProjectFiles({});
       setActiveFilePath("");
       lastPersistedRef.current = "";
@@ -884,14 +934,15 @@ export function VitarkaIDE({
       lastPersistedRef.current = `${activeTemplate.id}:${serialized}`;
 
       const visibleCount = Object.keys(files).filter((k) => !k.endsWith("/.gitkeep")).length;
-      let updatedProjForSync: UserSavedProject | null = null;
-      setExistingProjects((prev) =>
-        prev.map((p) => {
-          if (p.id !== activeTemplate.id) return p;
-          updatedProjForSync = { ...p, updatedAt: new Date().toISOString(), fileCount: visibleCount };
-          return updatedProjForSync;
-        }),
-      );
+      const existing = existingProjectsRef.current.find((p) => p.id === activeTemplate.id);
+      const updatedProjForSync: UserSavedProject | null = existing
+        ? { ...existing, updatedAt: new Date().toISOString(), fileCount: visibleCount }
+        : null;
+      if (updatedProjForSync) {
+        setExistingProjects((prev) =>
+          prev.map((p) => (p.id === activeTemplate.id ? updatedProjForSync : p)),
+        );
+      }
 
       if (user && updatedProjForSync) {
         const projSnapshot = updatedProjForSync;
@@ -908,7 +959,7 @@ export function VitarkaIDE({
     const filesToSet = ensurePlanFile(customFiles || { ...template.files });
     const serialized = JSON.stringify(filesToSet);
     lastPersistedRef.current = `${template.id}:${serialized}`;
-    setSelectedTemplateId(template.id);
+    selectTemplateId(template.id);
     setActiveCategory(template.category);
     setProjectFiles(filesToSet);
   };
@@ -1952,7 +2003,11 @@ Use **AI Mentor** in Plan or Agent mode to generate features inside \`${appDir}/
         repoName={activeSavedProject?.githubRepoName || ""}
         branch={activeSavedProject?.githubBranch || "main"}
         defaultCommitMessage={`Update ${activeSavedProject?.appName || activeTemplate?.name || "Vitarka IDE project"}`}
-        redirectPath="/vitarka-ide"
+        redirectPath={
+          typeof window !== "undefined"
+            ? window.location.pathname + window.location.search
+            : "/vitarka-ide"
+        }
         createEndpoint="/lab/vitarka-projects/create-github-repo/"
         linkEndpoint="/lab/vitarka-projects/link-github-repo/"
         onRepoLinked={(meta) => updateActiveProjectRepoMeta(meta)}

@@ -40,6 +40,35 @@ class GithubClient:
             "Accept": "application/vnd.github.v3+json"
         }
 
+    def list_repositories(self, per_page=100):
+        if not self._fetch_token():
+            raise Exception("GitHub connection not found or invalid.")
+
+        url = "https://api.github.com/user/repos"
+        params = {
+            "affiliation": "owner,collaborator,organization_member",
+            "sort": "updated",
+            "direction": "desc",
+            "per_page": min(max(int(per_page), 1), 100),
+        }
+        response = requests.get(url, headers=self.get_headers(), params=params, timeout=10)
+        if response.status_code != 200:
+            raise Exception(f"Failed to list repositories: {response.text}")
+
+        repos = []
+        for repo in response.json():
+            repos.append({
+                "id": repo.get("id"),
+                "name": repo.get("name", ""),
+                "full_name": repo.get("full_name", ""),
+                "url": repo.get("html_url", ""),
+                "clone_url": repo.get("clone_url", ""),
+                "default_branch": repo.get("default_branch", "main"),
+                "private": bool(repo.get("private", False)),
+                "owner": (repo.get("owner") or {}).get("login", ""),
+            })
+        return repos
+
     def create_repository(self, repo_name, private=True):
         if not self._fetch_token():
             raise Exception("GitHub connection not found or invalid.")
