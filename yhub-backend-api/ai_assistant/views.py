@@ -1434,6 +1434,56 @@ class LabScoringViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    @action(detail=False, methods=["post"], url_path="vibe-coding")
+    def score_vibe_coding(self, request):
+        """
+        Fixed AI Judge endpoint for YLabs Vibe Coding Evaluation Engine (Phase 1).
+        Always uses the fixed evaluation model on a blinded evidence packet.
+        """
+        data = request.data or {}
+        lab_context = data.get("lab_context", {})
+        user_submission = data.get("user_submission", {})
+        save_record = data.get("save_record", True)
+
+        evaluator = LabScoreEvaluatorFactory.get_evaluator(lab_type="vibe_coding")
+
+        try:
+            eval_result = evaluator.evaluate(
+                lab_context=lab_context,
+                user_submission=user_submission,
+            )
+
+            record_id = None
+            if save_record:
+                user = request.user if request.user and request.user.is_authenticated else None
+                judge_meta = eval_result.get("judge_meta", {})
+                record = LabScoringEvaluation.objects.create(
+                    user=user,
+                    lab_id=str(lab_context.get("challenge_key") or "vitarka_vibe"),
+                    ticket_id=str(user_submission.get("session_id") or ""),
+                    lab_type="vibe_coding",
+                    provider=judge_meta.get("judge_provider", "deepseek"),
+                    model_name=judge_meta.get("judge_model", "deepseek-chat"),
+                    overall_score=eval_result.get("overall_score", 0.0),
+                    passed=eval_result.get("overall_score", 0.0) >= 60.0,
+                    lab_context={},
+                    user_submission={},
+                    evaluation_result=eval_result,
+                    tokens_used=judge_meta.get("tokens_used"),
+                    response_time_ms=judge_meta.get("latency_ms"),
+                )
+                record_id = str(record.id)
+
+            eval_result["evaluation_id"] = record_id
+            return Response(eval_result, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            logger.error(f"Error evaluating vibe coding session: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Failed to evaluate vibe coding session", "detail": str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
     @action(detail=False, methods=["post"], url_path="evaluate")
     def evaluate_generic(self, request):
         """

@@ -54,6 +54,30 @@ services:
       - ylabs
       - yuvro-storage
 
+  ylabs-scoring-worker:
+    build:
+      context: ./ylabs-backend-api
+      dockerfile: Dockerfile
+      args:
+        - CACHEBUST=${CACHEBUST:-1}
+    env_file:
+      - ./ylabs-backend-api/.env.local
+      - path: ./ylabs-backend-api/.env.local-secrets
+        required: false
+    volumes:
+      - ./ylabs-backend-api:/app
+      - ./workspaces:/workspaces
+    depends_on:
+      ylabs-db:
+        condition: service_healthy
+      ylabs-backend:
+        condition: service_started
+    command: python manage.py process_vibe_scoring_jobs --poll-interval 5
+    restart: on-failure
+    networks:
+      - ylabs
+      - yuvro-storage
+
   ylabs-frontend:
     build:
       context: ./ylabs-web

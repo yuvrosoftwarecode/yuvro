@@ -13,6 +13,8 @@ import { loadActiveWeeklyTasks, type WeeklyTask } from "@/lib/weeklyTasks";
 import {
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Plus,
   Star,
   Lock,
@@ -74,6 +76,7 @@ function Hub() {
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(new Set());
   const [enrollLoading, setEnrollLoading] = useState<Record<string, boolean>>({});
   const [weeklyTasks, setWeeklyTasks] = useState<WeeklyTask[]>([]);
+  const [showAllFeatured, setShowAllFeatured] = useState(false);
 
   useEffect(() => {
     analytics.trackEvent(GA4_EVENTS.DASHBOARD_VIEWED, { dashboard_type: "student" });
@@ -646,13 +649,13 @@ function Hub() {
             </section>
           )}
 
-          {/* Featured labs — horizontal scroll with open labs not yet enrolled */}
+          {/* Featured labs — 2 rows of 4 cards with View all expansion */}
           {(labsLoading || availableFeaturedLabs.length > 0) && (
             <section id="featured-labs">
               <div className="mb-4 flex items-end justify-between">
                 <div className="min-w-0">
                   <h2 className="text-xl font-semibold flex items-center gap-2">
-                    <Star className="h-4 w-4 text-warning" /> Featured labs
+                Featured labs
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     All open simulation labs available for enrollment.
@@ -665,24 +668,50 @@ function Hub() {
                 )}
               </div>
               {labsLoading ? (
-                <HScroll>
-                  {[1, 2, 3, 4].map((i) => (
-                    <LabCardSkeleton key={i} width="w-[320px]" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                    <LabCardSkeleton key={i} width="w-full" />
                   ))}
-                </HScroll>
+                </div>
               ) : (
-                <HScroll>
-                  {availableFeaturedLabs.map((lab) => (
-                    <div key={lab.id} className="w-[320px] shrink-0 flex flex-col">
-                      <FeaturedCard
-                        lab={lab}
-                        isEnrolled={false}
-                        isLoading={Boolean(enrollLoading[lab.id])}
-                        onToggle={() => toggle(lab.id)}
-                      />
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {(showAllFeatured
+                      ? availableFeaturedLabs
+                      : availableFeaturedLabs.slice(0, 8)
+                    ).map((lab) => (
+                      <div key={lab.id} className="flex flex-col">
+                        <FeaturedCard
+                          lab={lab}
+                          isEnrolled={false}
+                          isLoading={Boolean(enrollLoading[lab.id])}
+                          onToggle={() => toggle(lab.id)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  {availableFeaturedLabs.length > 8 && (
+                    <div className="mt-5 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllFeatured((prev) => !prev)}
+                        data-analytics-action="featured_labs_view_all"
+                        data-analytics-component="button"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-md border bg-card px-5 py-2 text-xs font-medium text-foreground hover:bg-accent/50 transition cursor-pointer"
+                      >
+                        {showAllFeatured ? (
+                          <>
+                            Show less <ChevronUp className="h-3.5 w-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            View all ({availableFeaturedLabs.length - 8} more) <ChevronDown className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </button>
                     </div>
-                  ))}
-                </HScroll>
+                  )}
+                </>
               )}
             </section>
           )}

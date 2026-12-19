@@ -38,9 +38,9 @@ class UserLabSprintTicketSubmissionAdmin(admin.ModelAdmin):
 
 @admin.register(SystemDesign)
 class SystemDesignAdmin(admin.ModelAdmin):
-    list_display = ('title', 'user', 'lab', 'ticket', 'is_template', 'is_submitted', 'updated_at')
+    list_display = ('title', 'project_key', 'user', 'lab', 'ticket', 'github_repo_name', 'is_template', 'is_submitted', 'updated_at')
     list_filter = ('is_template', 'is_submitted', 'lab')
-    search_fields = ('title', 'user__email', 'ticket__title')
+    search_fields = ('title', 'project_key', 'github_repo_name', 'user__email', 'ticket__title')
 
 @admin.register(LearnRecurringTask)
 class LearnRecurringTaskAdmin(admin.ModelAdmin):

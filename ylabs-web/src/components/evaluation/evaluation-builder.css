@@ -114,10 +114,6 @@
   display: none !important;
 }
 
-.eval-builder-scope .wrap.lib + .fb {
-  display: none;
-}
-
 .eval-builder-scope .main {
   overflow: auto;
   min-height: 0;
@@ -715,21 +711,6 @@
 .eval-builder-scope .pb:disabled {
   opacity: 0.4;
   cursor: default;
-}
-
-.eval-builder-scope .fb {
-  position: fixed;
-  right: 16px;
-  bottom: 14px;
-  height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--bd);
-  border-radius: 999px;
-  background: var(--bg);
-  font-weight: 500;
-  cursor: pointer;
-  z-index: 5;
-  color: var(--fg);
 }
 
 .eval-builder-scope .collapsed .body {
