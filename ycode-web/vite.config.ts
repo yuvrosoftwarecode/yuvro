@@ -1,28 +1,44 @@
-import { defineConfig, loadEnv } from "vite"
+import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react"
 import path from "path"
 import fs from "fs"
 import { config as dotenvConfig } from "dotenv"
 
 export default defineConfig(({ mode }) => {
-  // Load standard Vite env files first
-  const env = loadEnv(mode, process.cwd(), "");
-  
-  // Load custom secrets files based on DEPLOY_ENV environment variable
-  // Supported: local, dev, prod
-  const deployEnv = process.env.DEPLOY_ENV || env.DEPLOY_ENV || "local";
-  const secretsFile = `.env.${deployEnv}-secrets`;
-  
-  const secretsPath = path.resolve(__dirname, secretsFile);
-  if (fs.existsSync(secretsPath)) {
-    console.log(`Loading secrets from: ${secretsFile}`);
-    dotenvConfig({ path: secretsPath, override: true });
-  } else {
-    console.log(`⚠ Secrets file not found: ${secretsFile}`);
+  // DEPLOY_ENV controls which env files are loaded (local | dev | prod)
+  const deployEnv = process.env.DEPLOY_ENV || "local";
+
+  console.log(`[vite] DEPLOY_ENV=${deployEnv}, mode=${mode}`);
+
+  const envFiles = [
+    `.env.${deployEnv}`,
+    `.env.${deployEnv}-secrets`,
+  ];
+
+  for (const file of envFiles) {
+    const filePath = path.resolve(__dirname, file);
+    if (fs.existsSync(filePath)) {
+      console.log(`[vite] Loading: ${file}`);
+      dotenvConfig({ path: filePath, override: true });
+    } else {
+      console.log(`[vite] Skipping (not found): ${file}`);
+    }
+  }
+
+  // Build define map: inject VITE_* vars from process.env into import.meta.env
+  // This overrides whatever Vite's own .env loader picks up (e.g. .env.local)
+  const define: Record<string, string> = {};
+  for (const [key, val] of Object.entries(process.env)) {
+    if (key.startsWith("VITE_")) {
+      define[`import.meta.env.${key}`] = JSON.stringify(val);
+    }
   }
 
   return {
   plugins: [react()],
+  // Disable Vite's automatic .env loading — we load manually based on DEPLOY_ENV
+  envDir: path.resolve(__dirname, ".env-disabled"),
+  define,
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
