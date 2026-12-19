@@ -134,7 +134,8 @@ function usePlan(
   initial: Plan | null,
   api: StudioApi,
   onPlanSync?: (plan: Plan | null) => void,
-  onStatusNotice?: (msg: string, kind?: "info" | "error") => void
+  onStatusNotice?: (msg: string, kind?: "info" | "error") => void,
+  onPlanGenerated?: (plan: Plan) => void
 ) {
   const [plan, setPlan] = useState<Plan | null>(initial);
   const [deleted, setDeleted] = useState<Plan | null>(null); // kept for Undo
@@ -214,12 +215,14 @@ function usePlan(
           return false; // never save an empty plan
         }
         hasUserMutatedRef.current = true;
-        setPlan({
+        const createdPlan: Plan = {
           ...meta,
           createdAt: new Date().toLocaleString("en-GB"),
           versions: [{ version: 1, createdAt: nowTime(), label: "initial", sections }],
           currentVersion: 1,
-        });
+        };
+        setPlan(createdPlan);
+        onPlanGenerated?.(createdPlan);
         return true;
       } catch (err: any) {
         onStatusNotice?.(err?.message || "Failed to generate plan.", "error");
@@ -228,7 +231,7 @@ function usePlan(
         setBusy(false);
       }
     },
-    [api, onStatusNotice]
+    [api, onStatusNotice, onPlanGenerated]
   );
 
   /** "Write it myself": start an empty plan the student fills in the Document view. */
@@ -248,6 +251,14 @@ function usePlan(
       const sections = await api.generatePlan();
       if (sections.length) {
         addVersion(sections);
+        if (plan) {
+          const nextVer = Math.max(...plan.versions.map((v) => v.version)) + 1;
+          onPlanGenerated?.({
+            ...plan,
+            versions: [...plan.versions, { version: nextVer, createdAt: nowTime(), label: "regenerated", sections }],
+            currentVersion: nextVer,
+          });
+        }
         return true;
       }
       return false;
@@ -257,7 +268,7 @@ function usePlan(
     } finally {
       setBusy(false);
     }
-  }, [api, addVersion, onStatusNotice]);
+  }, [api, addVersion, onStatusNotice, plan, onPlanGenerated]);
 
   /** Restore copies an old version into a new latest version, so history stays linear. */
   const restoreVersion = useCallback(
@@ -381,6 +392,14 @@ function usePlan(
     [api, updateSteps]
   );
 
+  const recordStepSession = useCallback(
+    async (stepId: string, session: AISession) => {
+      updateSteps((s) => (s.id === stepId ? { ...s, sessions: [session, ...s.sessions] } : s));
+      await checkStep(stepId);
+    },
+    [updateSteps, checkStep]
+  );
+
   const runAgent = useCallback(
     async (stepId: string) => {
       setBusy(true);
@@ -432,6 +451,7 @@ function usePlan(
     setNotes,
     setMarkdown,
     checkStep,
+    recordStepSession,
     runAgent,
     getHint,
     markDoneMyself,
@@ -721,6 +741,7 @@ export interface StudioHeaderProps {
   showFileMenu?: boolean;
   headerBadgesSlot?: ReactNode;
   showScore?: boolean;
+  importMenuSlot?: ReactNode;
   onExport: () => void;
   exportMenuSlot?: ReactNode;
   repoBadge?: ReactNode;
@@ -787,6 +808,7 @@ function StudioHeader(p: StudioHeaderProps) {
             Score <b>{p.score}%</b>
           </button>
         )}
+        {p.importMenuSlot}
         {p.exportMenuSlot ?? <Button size="sm" className="h-7" onClick={p.onExport}>Export ▾</Button>}
         {p.repoBadge}
         {showCommit && (
@@ -1303,6 +1325,7 @@ interface PlanPanelProps {
   onBottomTab: (t: "plan" | "solution") => void;
   onOpenPlan: (stepId?: string) => void;
   onOpenDocument: () => void;
+  onStartTask?: (step: PlanStep) => void;
   onViewSession?: (session: AISession, step: PlanStep) => void;
   solution: ReactNode; // your existing "User Solution" editor
   height?: number;
@@ -1377,7 +1400,7 @@ function PlanPanel(p: PlanPanelProps) {
               <Button variant="primary" onClick={() => p.onOpenPlan()}>Create my plan</Button>
             </div>
           ) : (
-            <BoardPlanBody plan={plan} ctrl={p.ctrl} view={p.activeSectionView} onOpenPlan={p.onOpenPlan} onViewSession={p.onViewSession} />
+            <BoardPlanBody plan={plan} ctrl={p.ctrl} view={p.activeSectionView} onOpenPlan={p.onOpenPlan} onStartTask={p.onStartTask} onViewSession={p.onViewSession} />
           )}
         </div>
       )}
@@ -1390,12 +1413,14 @@ function BoardPlanBody({
   ctrl,
   view,
   onOpenPlan,
+  onStartTask,
   onViewSession,
 }: {
   plan: Plan;
   ctrl: PlanController;
   view: string;
   onOpenPlan: (stepId?: string) => void;
+  onStartTask?: (step: PlanStep) => void;
   onViewSession?: (session: AISession, step: PlanStep) => void;
 }) {
   const version = currentVersion(plan);
@@ -1440,7 +1465,14 @@ function BoardPlanBody({
             </Button>
           </div>
           {steps.map((step) => (
-            <StepRow key={step.id} step={step} onOpen={() => onOpenPlan(step.id)} onViewSession={onViewSession} />
+            <StepRow
+              key={step.id}
+              step={step}
+              busy={ctrl.busy}
+              onOpen={() => onOpenPlan(step.id)}
+              onStartTask={() => onStartTask?.(step)}
+              onViewSession={onViewSession}
+            />
           ))}
         </div>
       ) : (
@@ -1452,37 +1484,54 @@ function BoardPlanBody({
 
 function StepRow({
   step,
+  busy,
   onOpen,
+  onStartTask,
   onViewSession,
 }: {
   step: PlanStep;
+  busy?: boolean;
   onOpen: () => void;
+  onStartTask?: () => void;
   onViewSession?: (session: AISession, step: PlanStep) => void;
 }) {
   const status = getStepStatus(step);
   return (
-    <div className="flex h-11 items-center gap-2.5 border-b border-slate-100 px-3.5 last:border-b-0">
+    <div className="flex h-11 items-center gap-2 border-b border-slate-100 px-3.5 last:border-b-0">
       <StatusDot status={status} />
       <span className="text-[13px] text-slate-500">{step.number}</span>
-      <button type="button" onClick={onOpen} className="text-[13px] text-slate-900 hover:text-[#3B6FD4] hover:underline">
+      <button type="button" onClick={onOpen} className="truncate text-[13px] text-slate-900 hover:text-[#3B6FD4] hover:underline">
         {step.title}
       </button>
       {status === "done" ? (
         <>
-          <span className="ml-1.5 text-[11px] text-green-800">Verified on board</span>
+          <span className="ml-1 shrink-0 text-[11px] text-green-800">Verified on board</span>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            {step.sessions.length > 0 && (
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs hover:bg-transparent hover:underline" onClick={() => onViewSession?.(step.sessions[0], step)}>
+                View session
+              </Button>
+            )}
+            <Button size="sm" disabled={busy} className="h-7 px-2.5 text-xs" onClick={onStartTask}>
+              Re-run
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {status === "needs-fix" && <StatusPill status={status} />}
           {step.sessions.length > 0 && (
-            <Button variant="ghost" size="sm" className="ml-auto hover:bg-transparent hover:underline" onClick={() => onViewSession?.(step.sessions[0], step)}>
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs hover:bg-transparent hover:underline" onClick={() => onViewSession?.(step.sessions[0], step)}>
               View session
             </Button>
           )}
-        </>
-      ) : (
-        <>
-          {status === "needs-fix" && <span className="ml-auto"><StatusPill status={status} /></span>}
-          <Button size="sm" variant="ghost" className={cx("text-[#3B6FD4] hover:bg-transparent hover:text-[#2E5BC0] hover:underline", status === "needs-fix" ? "" : "ml-auto")} onClick={onOpen}>
+          <Button variant="primary" size="sm" disabled={busy} className="h-7 px-2.5 text-xs" onClick={onStartTask}>
+            Start task
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-[#3B6FD4] hover:bg-transparent hover:text-[#2E5BC0] hover:underline" onClick={onOpen}>
             Open step →
           </Button>
-        </>
+        </div>
       )}
     </div>
   );
@@ -1497,6 +1546,7 @@ interface PlanWorkspaceProps {
   selectedStepId: string | null;
   onSelectStep: (id: string) => void;
   onBackToBoard: () => void;
+  onStartTask?: (step: PlanStep) => void;
   onViewSession?: (session: AISession, step: PlanStep) => void;
   /** Used when creating the first plan for this problem. */
   newPlanMeta: Pick<Plan, "id" | "name" | "fileName" | "filePath">;
@@ -1513,7 +1563,7 @@ function PlanWorkspace(p: PlanWorkspaceProps) {
       {!plan ? (
         <EmptyState ctrl={p.ctrl} meta={p.newPlanMeta} onWriteMyself={() => { p.ctrl.createBlankPlan(p.newPlanMeta); p.onTab("document"); }} />
       ) : p.tab === "tasks" ? (
-        <TasksView plan={plan} ctrl={p.ctrl} selectedStepId={p.selectedStepId} onSelectStep={p.onSelectStep} onViewSession={p.onViewSession} />
+        <TasksView plan={plan} ctrl={p.ctrl} selectedStepId={p.selectedStepId} onSelectStep={p.onSelectStep} onStartTask={p.onStartTask} onViewSession={p.onViewSession} />
       ) : p.tab === "document" ? (
         <DocumentView plan={plan} ctrl={p.ctrl} />
       ) : (
@@ -1593,12 +1643,14 @@ function TasksView({
   ctrl,
   selectedStepId,
   onSelectStep,
+  onStartTask,
   onViewSession,
 }: {
   plan: Plan;
   ctrl: PlanController;
   selectedStepId: string | null;
   onSelectStep: (id: string) => void;
+  onStartTask?: (step: PlanStep) => void;
   onViewSession?: (session: AISession, step: PlanStep) => void;
 }) {
   const version = currentVersion(plan);
@@ -1653,6 +1705,7 @@ function TasksView({
           step={selected}
           sectionTitle={version.sections.find((s) => s.steps.includes(selected))?.title ?? ""}
           ctrl={ctrl}
+          onStartTask={onStartTask}
           onViewSession={onViewSession}
         />
       ) : (
@@ -1666,11 +1719,13 @@ function StepDetail({
   step,
   sectionTitle,
   ctrl,
+  onStartTask,
   onViewSession,
 }: {
   step: PlanStep;
   sectionTitle: string;
   ctrl: PlanController;
+  onStartTask?: (step: PlanStep) => void;
   onViewSession?: (session: AISession, step: PlanStep) => void;
 }) {
   const status = getStepStatus(step);
@@ -1727,8 +1782,15 @@ function StepDetail({
           disabled={agentBusy || ctrl.busy}
           onClick={async () => {
             setAgentBusy(true);
-            await ctrl.runAgent(step.id);
-            setAgentBusy(false);
+            try {
+              if (onStartTask) {
+                await onStartTask(step);
+              } else {
+                await ctrl.runAgent(step.id);
+              }
+            } finally {
+              setAgentBusy(false);
+            }
           }}
         >
           <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -1779,7 +1841,7 @@ function StepDetail({
                 <span className="font-mono text-slate-500">{s.time} · {s.durationSec}s · {s.model}</span>
                 {s.type === "Agent" && !s.boardChanged && <span className="text-slate-500">no board change</span>}
                 <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onViewSession?.(s, step)}>View session</Button>
-                <Button size="sm" disabled={ctrl.busy} onClick={() => ctrl.runAgent(step.id)}>Re-run</Button>
+                <Button size="sm" disabled={ctrl.busy} onClick={() => (onStartTask ? onStartTask(step) : ctrl.runAgent(step.id))}>Re-run</Button>
               </div>
             ))}
           </div>
@@ -2073,6 +2135,7 @@ export interface SystemDesignStudioProps {
   onLoadHistory?: (mode: MentorMode) => void;
   onSelectHistory?: (sessionId: string, mode: MentorMode) => Promise<ChatMessage[]>;
   onViewSession?: (session: AISession, step: PlanStep) => void;
+  getLastAgentSessionId?: () => string | null;
   models?: string[];
   model?: string;
   onModelChange?: (model: string) => void;
@@ -2080,6 +2143,7 @@ export interface SystemDesignStudioProps {
   onByokToggle?: () => void;
   tagFiles?: string[];
   fileMenuSlot?: ReactNode;
+  importMenuSlot?: ReactNode;
   exportMenuSlot?: ReactNode;
   headerBadgesSlot?: ReactNode;
   repoBadge?: ReactNode;
@@ -2136,6 +2200,7 @@ export default function SystemDesignStudio({
   onLoadHistory,
   onSelectHistory,
   onViewSession,
+  getLastAgentSessionId,
   models: propModels,
   model: propModel,
   onModelChange: propOnModelChange,
@@ -2143,6 +2208,7 @@ export default function SystemDesignStudio({
   onByokToggle,
   tagFiles,
   fileMenuSlot,
+  importMenuSlot,
   exportMenuSlot,
   headerBadgesSlot,
   repoBadge,
@@ -2170,8 +2236,6 @@ export default function SystemDesignStudio({
   onStatusNotice,
   className,
 }: SystemDesignStudioProps) {
-  const ctrl = usePlan(initialPlan, api, onPlanChange, onStatusNotice);
-
   // navigation
   const [tab, setTab] = useState<DesignView>("hld");
   const [view, setView] = useState<StudioView>("board");
@@ -2197,6 +2261,34 @@ export default function SystemDesignStudio({
     fix: [],
   });
   const [chatBusy, setChatBusy] = useState(false);
+
+  const openAgentWithPlanSummary = useCallback((generated: Plan) => {
+    const latest = currentVersion(generated);
+    const lines = latest.sections
+      .map(
+        (sec, idx) =>
+          `**${idx + 1}. ${sec.title}** (${sec.steps.length} step${sec.steps.length === 1 ? "" : "s"})\n` +
+          sec.steps.map((st) => `- ${st.number} ${st.title}`).join("\n")
+      )
+      .join("\n\n");
+    setMentorOpenSeq((s) => s + 1);
+    setMentorOpen(true);
+    setMode("agent");
+    setMessagesByMode((prev) => ({
+      ...prev,
+      agent: [
+        ...prev.agent,
+        {
+          id: crypto.randomUUID(),
+          role: "mentor",
+          text: `Generated **Plan v${generated.currentVersion}** for **${generated.name}**:\n\n${lines}\n\nClick **Start task** on any step to run it here in Agent mode.`,
+          planCard: true,
+        },
+      ],
+    }));
+  }, []);
+
+  const ctrl = usePlan(initialPlan, api, onPlanChange, onStatusNotice, openAgentWithPlanSummary);
   const fallbackModels = ["DeepSeek Flash", "Claude Sonnet", "GPT-4.1 mini", "Gemini Flash"];
   const models = propModels && propModels.length > 0 ? propModels : fallbackModels;
   const [internalModel, setInternalModel] = useState(models[0]);
@@ -2220,6 +2312,90 @@ export default function SystemDesignStudio({
     }),
     [problem.id, problem.name]
   );
+
+  const handleStartTask = async (step: PlanStep) => {
+    setMentorOpenSeq((s) => s + 1);
+    setMentorOpen(true);
+    setMode("agent");
+
+    const promptText = `Start task ${step.number}: ${step.title}\n${step.whatToDo}`;
+    const userMsgId = crypto.randomUUID();
+    const replyId = crypto.randomUUID();
+
+    setMessagesByMode((prev) => ({
+      ...prev,
+      agent: [
+        ...prev.agent,
+        { id: userMsgId, role: "user", text: promptText },
+        { id: replyId, role: "mentor", text: "" },
+      ],
+    }));
+
+    if (onMentorSend) {
+      setChatBusy(true);
+      const started = Date.now();
+      try {
+        const finalText = await onMentorSend(promptText, "agent", model, byok, (accumulated) => {
+          setMessagesByMode((prev) => ({
+            ...prev,
+            agent: prev.agent.map((m) => (m.id === replyId ? { ...m, text: accumulated } : m)),
+          }));
+        });
+        setMessagesByMode((prev) => ({
+          ...prev,
+          agent: prev.agent.map((m) => (m.id === replyId ? { ...m, text: finalText || m.text || "Done." } : m)),
+        }));
+        const sessionId = getLastAgentSessionId?.() || `local-${crypto.randomUUID()}`;
+        await ctrl.recordStepSession(step.id, {
+          id: sessionId,
+          type: "Agent",
+          time: nowTime(),
+          durationSec: Math.max(1, Math.round((Date.now() - started) / 1000)),
+          model,
+          boardChanged: true,
+        });
+      } catch (err: any) {
+        setMessagesByMode((prev) => ({
+          ...prev,
+          agent: prev.agent.map((m) =>
+            m.id === replyId ? { ...m, text: `Error: ${err?.message || "Agent failed to run step."}` } : m
+          ),
+        }));
+      } finally {
+        setChatBusy(false);
+      }
+      return;
+    }
+
+    await ctrl.runAgent(step.id);
+  };
+
+  const handleViewSession = async (session: AISession, step: PlanStep) => {
+    setMentorOpenSeq((s) => s + 1);
+    setMentorOpen(true);
+    setMode("agent");
+    if (onSelectHistory && !session.id.startsWith("local-") && session.id.length > 8) {
+      try {
+        const loaded = await onSelectHistory(session.id, "agent");
+        setMessagesByMode((prev) => ({
+          ...prev,
+          agent: loaded.length
+            ? loaded
+            : [
+                {
+                  id: crypto.randomUUID(),
+                  role: "mentor",
+                  text: `Loaded session for **Step ${step.number}: ${step.title}** (${session.type} · ${session.time} · ${session.durationSec}s · ${session.model}).`,
+                },
+              ],
+        }));
+        return;
+      } catch {
+        // Fallback to external modal viewer if session fetch fails
+      }
+    }
+    onViewSession?.(session, step);
+  };
 
   const onSend = async (text: string) => {
     const activeMode = mode;
@@ -2327,6 +2503,7 @@ export default function SystemDesignStudio({
         onFileMenu={onFileMenu ?? (() => { })}
         fileMenuSlot={fileMenuSlot}
         showFileMenu={showFileMenu}
+        importMenuSlot={importMenuSlot}
         headerBadgesSlot={headerBadgesSlot}
         showScore={showScore}
         onExport={onExport ?? (() => { })}
@@ -2405,7 +2582,8 @@ export default function SystemDesignStudio({
                     setPlanTab("document");
                     setView("plan");
                   }}
-                  onViewSession={onViewSession}
+                  onStartTask={handleStartTask}
+                  onViewSession={handleViewSession}
                   solution={solutionEditor}
                   height={bottomHeight}
                   onResizeHeight={setBottomHeight}
@@ -2420,7 +2598,8 @@ export default function SystemDesignStudio({
               selectedStepId={selectedStepId}
               onSelectStep={setSelectedStepId}
               onBackToBoard={() => setView("board")}
-              onViewSession={onViewSession}
+              onStartTask={handleStartTask}
+              onViewSession={handleViewSession}
               newPlanMeta={planMeta}
               solution={solutionEditor}
             />

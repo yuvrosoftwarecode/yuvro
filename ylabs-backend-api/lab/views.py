@@ -1788,22 +1788,49 @@ class SystemDesignViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = SystemDesign.objects.all()
-        if not (user.is_staff or getattr(user, 'role', '') == 'admin'):
-            qs = qs.filter(user=user)
+        is_template = self.request.query_params.get("is_template")
+        standalone = self.request.query_params.get("standalone")
+        project_key = str(self.request.query_params.get("project_key") or "").strip()
+
+        # Strict IDOR: personal/standalone projects and per-key lookups are ALWAYS scoped to the owning user
+        is_admin_user = bool(user.is_staff or getattr(user, 'role', '') == 'admin')
+        template_only = bool(is_template and is_template.lower() in ["true", "1"])
+
+        if standalone and standalone.lower() in ["true", "1"]:
+            qs = SystemDesign.objects.filter(user=user, ticket__isnull=True).exclude(project_key="")
+        elif project_key:
+            qs = SystemDesign.objects.filter(user=user, project_key=project_key, ticket__isnull=True)
+        elif template_only and is_admin_user:
+            qs = SystemDesign.objects.filter(is_template=True)
+        elif is_admin_user and self.request.query_params.get("ticket"):
+            qs = SystemDesign.objects.all()
+        else:
+            qs = SystemDesign.objects.filter(user=user)
+
         ticket_id = self.request.query_params.get("ticket")
         if ticket_id:
             qs = qs.filter(ticket_id=ticket_id)
         lab_id = self.request.query_params.get("lab")
         if lab_id:
             qs = qs.filter(lab_id=lab_id)
-        is_template = self.request.query_params.get("is_template")
         if is_template is not None:
-            qs = qs.filter(is_template=is_template.lower() in ["true", "1"])
-        standalone = self.request.query_params.get("standalone")
-        if standalone and standalone.lower() in ["true", "1"]:
-            qs = qs.filter(ticket__isnull=True).exclude(project_key="")
+            qs = qs.filter(is_template=template_only)
         return qs
+
+    @action(detail=False, methods=['get'], url_path='by-key')
+    def by_key(self, request):
+        project_key = str(request.query_params.get("project_key") or "").strip()
+        if not project_key:
+            return Response({"error": "project_key is required"}, status=status.HTTP_400_BAD_REQUEST)
+        obj = SystemDesign.objects.filter(
+            user=request.user,
+            project_key=project_key,
+            ticket__isnull=True,
+        ).first()
+        if not obj:
+            return Response({"error": "Project not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = self.get_serializer(obj)
+        return Response(serializer.data)
 
     def perform_create(self, serializer):
         design = serializer.save(user=self.request.user)
@@ -1894,11 +1921,24 @@ class SystemDesignViewSet(viewsets.ModelViewSet):
 
         if project_key:
             try:
-                SystemDesign.objects.filter(user=request.user, project_key=project_key).update(
-                    github_repo_name=repo_name_res,
-                    github_repo_url=repo_url,
-                    github_branch=default_branch,
+                title = str(request.data.get("title") or request.data.get("name") or raw_name or project_key).strip()[:255]
+                obj, created = SystemDesign.objects.get_or_create(
+                    user=request.user,
+                    project_key=project_key,
+                    ticket__isnull=True,
+                    defaults={
+                        "title": title,
+                        "design": normalize_system_design(request.data.get("design") or {}),
+                        "github_repo_name": repo_name_res,
+                        "github_repo_url": repo_url,
+                        "github_branch": default_branch,
+                    },
                 )
+                if not created:
+                    obj.github_repo_name = repo_name_res
+                    obj.github_repo_url = repo_url
+                    obj.github_branch = default_branch
+                    obj.save(update_fields=["github_repo_name", "github_repo_url", "github_branch", "updated_at"])
             except Exception as db_err:
                 logger.warning(f"Could not update SystemDesign repo metadata: {db_err}")
 
@@ -1945,11 +1985,24 @@ class SystemDesignViewSet(viewsets.ModelViewSet):
 
         if project_key:
             try:
-                SystemDesign.objects.filter(user=request.user, project_key=project_key).update(
-                    github_repo_name=repo_name_res,
-                    github_repo_url=repo_url,
-                    github_branch=default_branch,
+                title = str(request.data.get("title") or request.data.get("name") or repo_name_res or project_key).strip()[:255]
+                obj, created = SystemDesign.objects.get_or_create(
+                    user=request.user,
+                    project_key=project_key,
+                    ticket__isnull=True,
+                    defaults={
+                        "title": title,
+                        "design": normalize_system_design(request.data.get("design") or {}),
+                        "github_repo_name": repo_name_res,
+                        "github_repo_url": repo_url,
+                        "github_branch": default_branch,
+                    },
                 )
+                if not created:
+                    obj.github_repo_name = repo_name_res
+                    obj.github_repo_url = repo_url
+                    obj.github_branch = default_branch
+                    obj.save(update_fields=["github_repo_name", "github_repo_url", "github_branch", "updated_at"])
             except Exception as db_err:
                 logger.warning(f"Could not update SystemDesign linked repo metadata: {db_err}")
 
@@ -1975,6 +2028,17 @@ class SystemDesignViewSet(viewsets.ModelViewSet):
             "github_repo_url": repo_url,
             "default_branch": default_branch,
         })
+
+    @action(detail=False, methods=['get'], url_path='github-repos')
+    def github_repos(self, request):
+        try:
+            client = GithubClient(request.user.id)
+            repos = client.list_repositories()
+        except Exception as e:
+            msg = str(e)
+            code = status.HTTP_400_BAD_REQUEST if "not found" in msg.lower() or "invalid" in msg.lower() else status.HTTP_502_BAD_GATEWAY
+            return Response({"error": msg}, status=code)
+        return Response({"repos": repos})
 
     @action(detail=False, methods=['post'], url_path='import-github-repo')
     def import_github_repo(self, request):
@@ -2562,7 +2626,25 @@ class VitarkaProjectViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return VitarkaProject.objects.filter(user=self.request.user)
+        qs = VitarkaProject.objects.filter(user=self.request.user)
+        project_key = str(self.request.query_params.get("project_key") or "").strip()
+        if project_key:
+            qs = qs.filter(project_key=project_key)
+        return qs
+
+    @action(detail=False, methods=['get'], url_path='by-key')
+    def by_key(self, request):
+        project_key = str(request.query_params.get("project_key") or "").strip()
+        if not project_key:
+            return Response({"error": "project_key is required"}, status=status.HTTP_400_BAD_REQUEST)
+        project = VitarkaProject.objects.filter(
+            user=request.user,
+            project_key=project_key,
+        ).first()
+        if not project:
+            return Response({"error": "Project not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = self.get_serializer(project)
+        return Response(serializer.data)
 
     def create(self, request, *args, **kwargs):
         data = request.data or {}
@@ -2671,6 +2753,17 @@ class VitarkaProjectViewSet(viewsets.ModelViewSet):
             "github_repo_url": repo_url,
             "default_branch": default_branch,
         })
+
+    @action(detail=False, methods=['get'], url_path='github-repos')
+    def github_repos(self, request):
+        try:
+            client = GithubClient(request.user.id)
+            repos = client.list_repositories()
+        except Exception as e:
+            msg = str(e)
+            code = status.HTTP_400_BAD_REQUEST if "not found" in msg.lower() or "invalid" in msg.lower() else status.HTTP_502_BAD_GATEWAY
+            return Response({"error": msg}, status=code)
+        return Response({"repos": repos})
 
     @action(detail=False, methods=['post'], url_path='import-github-repo')
     def import_github_repo(self, request):
