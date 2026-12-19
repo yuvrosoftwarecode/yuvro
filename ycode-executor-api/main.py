@@ -100,6 +100,8 @@ app.add_middleware(
         # Staging / production
         "https://yuvro.ai",
         "https://www.yuvro.ai",
+        "https://yuvrolabs.com",
+        "https://www.yuvrolabs.com",
     ],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
