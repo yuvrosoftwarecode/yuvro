@@ -344,19 +344,27 @@ app_nginx_config_for() {
 copy_secrets_to_ec2() {
     local ip=$1
     local app="${2:-all}"
-    print_step "Copying secrets to EC2..."
+    print_step "Copying secrets to EC2 (if available locally)..."
     local secrets
     secrets="$(app_secrets_for "$app")"
+    local copied_count=0
     for sf in $secrets; do
         local local_path="$PROJECT_ROOT/$sf"
         if [ -f "$local_path" ]; then
             ssh_ec2 "ubuntu@$ip" "mkdir -p /home/ubuntu/yuvro/$(dirname "$sf")"
             scp_ec2 "$local_path" "ubuntu@$ip:/home/ubuntu/yuvro/$sf"
             print_success "Copied $sf"
+            copied_count=$((copied_count + 1))
         else
-            print_warning "Not found locally: $local_path"
+            print_info "Skipped (not available locally): $sf"
         fi
     done
+    if [ $copied_count -eq 0 ]; then
+        print_warning "No secrets copied — using existing secrets on EC2 (if any)"
+        print_info "Local deployments copy .env.dev-secrets; GitHub Actions uses existing EC2 secrets"
+    else
+        print_success "Copied $copied_count secret file(s)"
+    fi
 }
 
 # ── core deploy function ──────────────────────────────────────────────────────
@@ -388,23 +396,13 @@ run_deploy() {
     wire_secrets "$app"
     copy_secrets_to_ec2 "$ip" "$app"
 
-    # Read Vite Google IDs
-    local vite_google="" ycampus_google="" ylabs_google="" ymarketplace_google=""
-    [ -f "$PROJECT_ROOT/ycode-web/.env.dev-secrets" ]           && vite_google=$(grep         '^VITE_GOOGLE_CLIENT_ID=' "$PROJECT_ROOT/ycode-web/.env.dev-secrets"           | cut -d= -f2- | tr -d '"'"'")
-    [ -f "$PROJECT_ROOT/ycampus-web/.env.dev-secrets" ]         && ycampus_google=$(grep       '^VITE_GOOGLE_CLIENT_ID=' "$PROJECT_ROOT/ycampus-web/.env.dev-secrets"         | cut -d= -f2- | tr -d '"'"'")
-    [ -f "$PROJECT_ROOT/ylabs-web/.env.dev-secrets" ]           && ylabs_google=$(grep         '^VITE_GOOGLE_CLIENT_ID=' "$PROJECT_ROOT/ylabs-web/.env.dev-secrets"           | cut -d= -f2- | tr -d '"'"'")
-    [ -f "$PROJECT_ROOT/ymarketplace/ymarketplace-web/.env.dev-secrets" ] && ymarketplace_google=$(grep '^VITE_GOOGLE_CLIENT_ID=' "$PROJECT_ROOT/ymarketplace/ymarketplace-web/.env.dev-secrets" | cut -d= -f2- | tr -d '"'"'")
-    ycampus_google="${ycampus_google:-$vite_google}"
-    ylabs_google="${ylabs_google:-$vite_google}"
-    ymarketplace_google="${ymarketplace_google:-$vite_google}"
-
     ssh_ec2 "ubuntu@$ip" bash << DEPLOY_EOF
 set -e
 T0=\$(date +%s)
 elapsed_s() { echo "\$(( \$(date +%s) - T0 ))s"; }
 
 # ── git ──────────────────────────────────────────────────────────────────────
-chmod 600 /home/ubuntu/.ssh/github_deploy_key
+chmod 600 /home/ubuntu/.ssh/github_deploy_key 2>/dev/null || true
 cat > /home/ubuntu/.ssh/config << 'SSHCFG'
 Host github.com
   HostName github.com
@@ -425,10 +423,22 @@ T1=\$(date +%s)
 cd /home/ubuntu
 if [ -d yuvro ]; then
     cd yuvro
+    
+    # Backup existing .env.dev-secrets files before git operations
+    echo "   backing up existing secrets..."
+    mkdir -p /tmp/yuvro-secrets-backup
+    find . -name ".env.dev-secrets" -type f -exec bash -c 'mkdir -p "/tmp/yuvro-secrets-backup/\$(dirname "{}")" && cp "{}" "/tmp/yuvro-secrets-backup/{}"' \;
+    
     git fetch origin
     git checkout -- .
     git checkout "$branch"
     git pull origin "$branch"
+    
+    # Restore backed up secrets (they won't be overwritten by git since they're gitignored)
+    echo "   restoring secrets from backup..."
+    if [ -d /tmp/yuvro-secrets-backup ]; then
+        find /tmp/yuvro-secrets-backup -name ".env.dev-secrets" -type f -exec bash -c 'target="\${1#/tmp/yuvro-secrets-backup/}"; mkdir -p "\$(dirname "\$target")" && cp "\$1" "\$target" && echo "     restored: \$target"' _ {} \;
+    fi
 else
     git clone -b "$branch" "$repo_url" yuvro && cd yuvro
 fi
@@ -509,12 +519,6 @@ setup_build_args() {
     export YCODE_FRONTEND_CONTAINER_PORT="80"
     export YCAMPUS_FRONTEND_CONTAINER_PORT="80"
     export YLABS_FRONTEND_CONTAINER_PORT="80"
-
-    # Google OAuth IDs (from variables set by caller or read from .env)
-    export VITE_GOOGLE_CLIENT_ID="${vite_google:-}"
-    export YCAMPUS_VITE_GOOGLE_CLIENT_ID="${ycampus_google:-}"
-    export YLABS_VITE_GOOGLE_CLIENT_ID="${ylabs_google:-}"
-    export YMARKETPLACE_VITE_GOOGLE_CLIENT_ID="${ymarketplace_google:-}"
     
     # Deployment metadata (generated at build time)
     export VITE_DEPLOY_COMMIT_SHA="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
