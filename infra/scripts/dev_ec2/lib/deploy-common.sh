@@ -344,19 +344,27 @@ app_nginx_config_for() {
 copy_secrets_to_ec2() {
     local ip=$1
     local app="${2:-all}"
-    print_step "Copying secrets to EC2..."
+    print_step "Copying secrets to EC2 (if available locally)..."
     local secrets
     secrets="$(app_secrets_for "$app")"
+    local copied_count=0
     for sf in $secrets; do
         local local_path="$PROJECT_ROOT/$sf"
         if [ -f "$local_path" ]; then
             ssh_ec2 "ubuntu@$ip" "mkdir -p /home/ubuntu/yuvro/$(dirname "$sf")"
             scp_ec2 "$local_path" "ubuntu@$ip:/home/ubuntu/yuvro/$sf"
             print_success "Copied $sf"
+            copied_count=$((copied_count + 1))
         else
-            print_warning "Not found locally: $local_path"
+            print_info "Skipped (not available locally): $sf"
         fi
     done
+    if [ $copied_count -eq 0 ]; then
+        print_warning "No secrets copied — using existing secrets on EC2 (if any)"
+        print_info "Local deployments copy .env.dev-secrets; GitHub Actions uses existing EC2 secrets"
+    else
+        print_success "Copied $copied_count secret file(s)"
+    fi
 }
 
 # ── core deploy function ──────────────────────────────────────────────────────
