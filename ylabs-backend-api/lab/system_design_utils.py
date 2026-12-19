@@ -67,14 +67,17 @@ def normalize_system_design(data):
     if isinstance(nodes, list):
         for n in nodes:
             if isinstance(n, dict):
-                clean_nodes.append({
+                node_item = {
                     "id": str(n.get("id") or ""),
                     "kind": str(n.get("kind") or "service"),
                     "label": str(n.get("label") or ""),
                     "icon": str(n.get("icon") or ""),
                     "x": float(n.get("x") or 0),
                     "y": float(n.get("y") or 0),
-                })
+                }
+                if n.get("tag"):
+                    node_item["tag"] = str(n.get("tag"))
+                clean_nodes.append(node_item)
 
     clean_edges = []
     if isinstance(edges, list):
@@ -108,7 +111,7 @@ def normalize_system_design(data):
     elif isinstance(notes, str):
         clean_notes["hld"] = notes
 
-    return {
+    result = {
         "nodes": clean_nodes,
         "edges": clean_edges,
         "seq": str(seq or ""),
@@ -116,6 +119,17 @@ def normalize_system_design(data):
         "apis": clean_apis,
         "notes": clean_notes,
     }
+    if isinstance(data.get("plans"), dict):
+        result["plans"] = {str(k): str(v or "") for k, v in data["plans"].items() if k}
+    if isinstance(data.get("customFiles"), dict):
+        result["customFiles"] = {str(k): str(v or "") for k, v in data["customFiles"].items() if k}
+    raw_elapsed = data.get("elapsed_seconds")
+    if raw_elapsed is not None:
+        try:
+            result["elapsed_seconds"] = max(0, int(raw_elapsed))
+        except (TypeError, ValueError):
+            pass
+    return result
 
 
 KNOWN_COMPONENTS = [

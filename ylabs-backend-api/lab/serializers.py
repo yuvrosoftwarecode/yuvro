@@ -13,6 +13,14 @@ from .models import (
     LearnRecurringTaskEnrollment,
     WeeklyTask,
     WeeklyTaskEnrollment,
+    VitarkaProject,
+    VibeChallenge,
+    VibeCodingSession,
+    VibeBehaviouralEvent,
+    VibeAIInteraction,
+    VibeExplainBackSubmission,
+    VibeEvaluationReport,
+    VibeScoringJob,
 )
 from .system_design_utils import normalize_system_design
 
@@ -470,6 +478,249 @@ class LearnRecurringTaskEnrollmentSerializer(serializers.ModelSerializer):
                 'email': u.email,
             }
         return None
+
+
+class VitarkaProjectSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VitarkaProject
+        fields = '__all__'
+        read_only_fields = ('user', 'created_at', 'updated_at')
+
+
+class VibeBehaviouralEventSerializer(serializers.ModelSerializer):
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = VibeBehaviouralEvent
+        fields = (
+            'id',
+            'vitarka_project_id',
+            'project_key',
+            'event_type',
+            'phase',
+            'metadata',
+            'client_timestamp',
+            'created_at',
+        )
+        read_only_fields = ('id', 'created_at')
+
+
+class VibeAIInteractionSerializer(serializers.ModelSerializer):
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = VibeAIInteraction
+        fields = (
+            'id',
+            'vitarka_project_id',
+            'project_key',
+            'turn_index',
+            'mode',
+            'prompt',
+            'response',
+            'provider',
+            'model_name',
+            'is_byok',
+            'prompt_tokens',
+            'completion_tokens',
+            'total_tokens',
+            'response_time_ms',
+            'planted_challenge_key',
+            'candidate_action',
+            'created_at',
+        )
+        read_only_fields = ('id', 'created_at')
+
+
+class VibeExplainBackSubmissionSerializer(serializers.ModelSerializer):
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = VibeExplainBackSubmission
+        fields = (
+            'id',
+            'vitarka_project_id',
+            'project_key',
+            'attempt_number',
+            'questions',
+            'answers',
+            'modification_task',
+            'modification_diff',
+            'ai_was_disabled',
+            'auto_submitted',
+            'duration_seconds',
+            'submitted_at',
+        )
+        read_only_fields = ('id', 'submitted_at')
+
+
+class VibeEvaluationReportSerializer(serializers.ModelSerializer):
+    session_id = serializers.UUIDField(read_only=True)
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+    project_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = VibeEvaluationReport
+        fields = (
+            'id',
+            'session_id',
+            'vitarka_project_id',
+            'project_key',
+            'project_name',
+            'attempt_number',
+            'overall_score',
+            'criteria_scores',
+            'strengths',
+            'areas_for_improvement',
+            'evidence',
+            'blind_ai_use_risk',
+            'blind_ai_use_reason',
+            'cost_efficiency',
+            'cost_efficiency_details',
+            'explain_back_status',
+            'feedback_details',
+            'scoring_method',
+            'judge_failure_reason',
+            'scoring_job_id',
+            'evidence_checksum',
+            'judge_model',
+            'judge_provider',
+            'summary',
+            'blinded_packet_hash',
+            'created_at',
+        )
+        read_only_fields = ('id', 'created_at')
+
+    def get_project_name(self, obj):
+        if obj.vitarka_project:
+            return obj.vitarka_project.name
+        if obj.session and obj.session.vitarka_project:
+            return obj.session.vitarka_project.name
+        return obj.project_key or ""
+
+
+class VibeScoringJobSerializer(serializers.ModelSerializer):
+    session_id = serializers.UUIDField(read_only=True)
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = VibeScoringJob
+        fields = (
+            'id',
+            'session_id',
+            'vitarka_project_id',
+            'project_key',
+            'attempt_number',
+            'status',
+            'attempt_count',
+            'max_retries',
+            'worker_id',
+            'claimed_at',
+            'heartbeat_at',
+            'lease_expires_at',
+            'timeout_seconds',
+            'allow_fallback',
+            'evidence_version',
+            'evidence_checksum',
+            'last_error',
+            'started_at',
+            'completed_at',
+        )
+        read_only_fields = fields
+
+
+class VibeCodingSessionSerializer(serializers.ModelSerializer):
+    vitarka_project_id = serializers.UUIDField(read_only=True)
+    project_name = serializers.SerializerMethodField()
+    challenge_key = serializers.SerializerMethodField()
+    challenge_title = serializers.SerializerMethodField()
+    events_count = serializers.SerializerMethodField()
+    interactions_count = serializers.SerializerMethodField()
+    tokens_remaining = serializers.SerializerMethodField()
+    explain_back = VibeExplainBackSubmissionSerializer(read_only=True)
+    report = VibeEvaluationReportSerializer(read_only=True)
+    scoring_job = VibeScoringJobSerializer(read_only=True)
+
+    class Meta:
+        model = VibeCodingSession
+        fields = (
+            'id',
+            'vitarka_project_id',
+            'project_key',
+            'project_name',
+            'attempt_number',
+            'challenge_key',
+            'challenge_title',
+            'phase',
+            'status',
+            'scoring_status',
+            'scoring_attempts',
+            'scoring_error',
+            'scoring_last_attempt_at',
+            'token_budget',
+            'tokens_used',
+            'tokens_remaining',
+            'prompt_tokens_used',
+            'completion_tokens_used',
+            'model_used',
+            'provider_used',
+            'byok_used',
+            'plan_status',
+            'original_plan',
+            'modified_plan',
+            'plan_versions',
+            'plan_modification_reason',
+            'planted_state',
+            'test_runs',
+            'engineering_decisions',
+            'self_review_notes',
+            'cost_efficiency_snapshot',
+            'started_at',
+            'ending_at',
+            'explain_back_started_at',
+            'explain_back_deadline_at',
+            'scoring_started_at',
+            'completed_at',
+            'events_count',
+            'interactions_count',
+            'elapsed_seconds',
+            'explain_back',
+            'report',
+            'scoring_job',
+            'created_at',
+            'updated_at',
+        )
+        read_only_fields = ('id', 'created_at', 'updated_at')
+
+    elapsed_seconds = serializers.SerializerMethodField()
+
+    def get_elapsed_seconds(self, obj):
+        from django.utils import timezone
+        start = obj.started_at or obj.created_at
+        if not start:
+            return 0
+        end = obj.completed_at or obj.ending_at or obj.explain_back_started_at or timezone.now()
+        return max(0, int((end - start).total_seconds()))
+
+    def get_project_name(self, obj):
+        if obj.vitarka_project:
+            return obj.vitarka_project.name
+        return obj.project_key or ""
+
+    def get_challenge_key(self, obj):
+        return obj.challenge.challenge_key if obj.challenge else None
+
+    def get_challenge_title(self, obj):
+        return obj.challenge.title if obj.challenge else None
+
+    def get_events_count(self, obj):
+        return obj.events.count()
+
+    def get_interactions_count(self, obj):
+        return obj.ai_interactions.count()
+
+    def get_tokens_remaining(self, obj):
+        return max(0, int(obj.token_budget or 0) - int(obj.tokens_used or 0))
 
 
 # Backward compatibility aliases

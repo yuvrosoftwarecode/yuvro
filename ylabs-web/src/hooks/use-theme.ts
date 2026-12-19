@@ -10,6 +10,13 @@ export function useTheme() {
     const root = document.documentElement;
     setThemeState(root.classList.contains("dark") ? "dark" : "light");
     setReady(true);
+
+    const observer = new MutationObserver(() => {
+      const next: Theme = root.classList.contains("dark") ? "dark" : "light";
+      setThemeState((prev) => (prev === next ? prev : next));
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {

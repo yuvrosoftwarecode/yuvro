@@ -2,7 +2,10 @@ from django.contrib import admin
 from .models import (
     Lab, LabSprint, LabSprintTicket,
     UserLabEnrollment, UserLabSprintTicketSubmission,
-    SystemDesign, LearnRecurringTask, LearnRecurringTaskEnrollment
+    SystemDesign, LearnRecurringTask, LearnRecurringTaskEnrollment,
+    VitarkaProject,
+    VibeChallenge, VibeCodingSession, VibeBehaviouralEvent,
+    VibeAIInteraction, VibeExplainBackSubmission, VibeEvaluationReport,
 )
 
 @admin.register(Lab)
@@ -37,9 +40,9 @@ class UserLabSprintTicketSubmissionAdmin(admin.ModelAdmin):
 
 @admin.register(SystemDesign)
 class SystemDesignAdmin(admin.ModelAdmin):
-    list_display = ('title', 'user', 'lab', 'ticket', 'is_template', 'is_submitted', 'updated_at')
+    list_display = ('title', 'project_key', 'user', 'lab', 'ticket', 'github_repo_name', 'is_template', 'is_submitted', 'updated_at')
     list_filter = ('is_template', 'is_submitted', 'lab')
-    search_fields = ('title', 'user__email', 'ticket__title')
+    search_fields = ('title', 'project_key', 'github_repo_name', 'user__email', 'ticket__title')
 
 @admin.register(LearnRecurringTask)
 class LearnRecurringTaskAdmin(admin.ModelAdmin):
@@ -52,4 +55,47 @@ class LearnRecurringTaskEnrollmentAdmin(admin.ModelAdmin):
     list_display = ('user', 'recurring_task', 'created_at')
     list_filter = ('recurring_task', 'created_at')
     search_fields = ('user__email', 'recurring_task__name')
+
+@admin.register(VitarkaProject)
+class VitarkaProjectAdmin(admin.ModelAdmin):
+    list_display = ('name', 'project_key', 'user', 'framework', 'github_repo_name', 'updated_at')
+    list_filter = ('category', 'framework')
+    search_fields = ('name', 'app_name', 'project_key', 'user__email', 'github_repo_name')
+
+
+@admin.register(VibeChallenge)
+class VibeChallengeAdmin(admin.ModelAdmin):
+    list_display = ('challenge_key', 'title', 'framework', 'token_budget', 'is_active')
+    list_filter = ('framework', 'is_active')
+    search_fields = ('challenge_key', 'title')
+
+
+@admin.register(VibeCodingSession)
+class VibeCodingSessionAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project_key', 'user', 'phase', 'plan_status', 'tokens_used', 'token_budget', 'created_at')
+    list_filter = ('phase', 'plan_status', 'byok_used')
+    search_fields = ('project_key', 'user__email')
+
+
+@admin.register(VibeBehaviouralEvent)
+class VibeBehaviouralEventAdmin(admin.ModelAdmin):
+    list_display = ('session', 'event_type', 'phase', 'created_at')
+    list_filter = ('event_type', 'phase')
+
+
+@admin.register(VibeAIInteraction)
+class VibeAIInteractionAdmin(admin.ModelAdmin):
+    list_display = ('session', 'turn_index', 'mode', 'provider', 'model_name', 'total_tokens', 'planted_challenge_key')
+    list_filter = ('mode', 'provider', 'is_byok')
+
+
+@admin.register(VibeExplainBackSubmission)
+class VibeExplainBackSubmissionAdmin(admin.ModelAdmin):
+    list_display = ('session', 'ai_was_disabled', 'duration_seconds', 'submitted_at')
+
+
+@admin.register(VibeEvaluationReport)
+class VibeEvaluationReportAdmin(admin.ModelAdmin):
+    list_display = ('session', 'overall_score', 'blind_ai_use_risk', 'cost_efficiency', 'judge_model', 'created_at')
+    list_filter = ('blind_ai_use_risk', 'cost_efficiency')
 
