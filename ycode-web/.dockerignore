@@ -14,9 +14,13 @@ build/
 .git/
 .gitignore
 
-# Environment files (injected at runtime or as build-args)
+# Environment files - exclude defaults but allow secrets and env-specific files
 .env
-.env.*
+.env.local
+!.env.dev
+!.env.dev-secrets
+!.env.prod
+!.env.prod-secrets
 
 # Logs
 *.log
