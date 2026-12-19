@@ -472,30 +472,6 @@ for sf in yhub-backend-api/.env.dev-secrets ylabs-backend-api/.env.dev-secrets \
     [ -f "\$sf" ] && echo "   ✓ \$sf" || echo "   ⚠ missing: \$sf"
 done
 
-# ── Read Vite Google IDs from EC2 secrets (not local) ────────────────────────
-echo "── reading Google OAuth IDs ────────────────────────"
-vite_google=""
-ycampus_google=""
-ylabs_google=""
-ymarketplace_google=""
-
-[ -f "ycode-web/.env.dev-secrets" ] && vite_google=\$(grep '^VITE_GOOGLE_CLIENT_ID=' ycode-web/.env.dev-secrets | cut -d= -f2- | tr -d '"'"'"' || true)
-[ -f "ycampus-web/.env.dev-secrets" ] && ycampus_google=\$(grep '^VITE_GOOGLE_CLIENT_ID=' ycampus-web/.env.dev-secrets | cut -d= -f2- | tr -d '"'"'"' || true)
-[ -f "ylabs-web/.env.dev-secrets" ] && ylabs_google=\$(grep '^VITE_GOOGLE_CLIENT_ID=' ylabs-web/.env.dev-secrets | cut -d= -f2- | tr -d '"'"'"' || true)
-[ -f "ymarketplace/ymarketplace-web/.env.dev-secrets" ] && ymarketplace_google=\$(grep '^VITE_GOOGLE_CLIENT_ID=' ymarketplace/ymarketplace-web/.env.dev-secrets | cut -d= -f2- | tr -d '"'"'"' || true)
-
-# Fallback to ycode's Google ID if app-specific ones are missing
-ycampus_google="\${ycampus_google:-\$vite_google}"
-ylabs_google="\${ylabs_google:-\$vite_google}"
-ymarketplace_google="\${ymarketplace_google:-\$vite_google}"
-
-echo "   ycode: \${vite_google:0:20}..."
-echo "   ycampus: \${ycampus_google:0:20}..."
-echo "   ylabs: \${ylabs_google:0:20}..."
-echo "   ymarketplace: \${ymarketplace_google:0:20}..."
-    [ -f "\$sf" ] && echo "   ✓ \$sf" || echo "   ⚠ missing: \$sf"
-done
-
 # ── build args ─────────────────────────────────────────────────────────────
 # These are frontend build-time variables that must be exported for docker build
 # to include them in the static bundle (Vite bakes them in at build time)
@@ -543,12 +519,6 @@ setup_build_args() {
     export YCODE_FRONTEND_CONTAINER_PORT="80"
     export YCAMPUS_FRONTEND_CONTAINER_PORT="80"
     export YLABS_FRONTEND_CONTAINER_PORT="80"
-
-    # Google OAuth IDs (from variables set by caller or read from .env)
-    export VITE_GOOGLE_CLIENT_ID="${vite_google:-}"
-    export YCAMPUS_VITE_GOOGLE_CLIENT_ID="${ycampus_google:-}"
-    export YLABS_VITE_GOOGLE_CLIENT_ID="${ylabs_google:-}"
-    export YMARKETPLACE_VITE_GOOGLE_CLIENT_ID="${ymarketplace_google:-}"
     
     # Deployment metadata (generated at build time)
     export VITE_DEPLOY_COMMIT_SHA="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
