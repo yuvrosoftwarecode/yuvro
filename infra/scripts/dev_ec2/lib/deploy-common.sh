@@ -475,6 +475,7 @@ done
 echo "── build preparation ───────────────────────────────"
 echo "   branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
 echo "   sha=$(git rev-parse HEAD 2>/dev/null | cut -c1-7 || echo unknown)"
+export CACHEBUST="$(date +%s)"
 
 # ── EBS expand ───────────────────────────────────────────────────────────────
 sudo growpart /dev/nvme0n1 1 2>/dev/null || true

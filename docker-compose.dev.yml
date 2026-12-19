@@ -27,6 +27,8 @@ services:
       context: ./ycode-web
       dockerfile: Dockerfile
       target: serve
+      args:
+        - CACHEBUST=${CACHEBUST:-1}
     env_file:
       - ./ycode-web/.env.dev
       - path: ./ycode-web/.env.dev-secrets
@@ -64,6 +66,8 @@ services:
       context: ./ycampus-web
       dockerfile: Dockerfile
       target: serve
+      args:
+        - CACHEBUST=${CACHEBUST:-1}
     env_file:
       - ./ycampus-web/.env.dev
       - path: ./ycampus-web/.env.dev-secrets
@@ -116,6 +120,8 @@ services:
       context: ./ylabs-web
       dockerfile: Dockerfile
       target: serve
+      args:
+        - CACHEBUST=${CACHEBUST:-1}
     env_file:
       - ./ylabs-web/.env.dev
       - path: ./ylabs-web/.env.dev-secrets
@@ -171,6 +177,8 @@ services:
       context: ./ymarketplace/ymarketplace-web
       dockerfile: Dockerfile
       target: production
+      args:
+        - CACHEBUST=${CACHEBUST:-1}
     env_file:
       - path: ./ymarketplace/ymarketplace-web/.env.dev
         required: false
