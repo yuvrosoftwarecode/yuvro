@@ -472,65 +472,9 @@ for sf in yhub-backend-api/.env.dev-secrets ylabs-backend-api/.env.dev-secrets \
     [ -f "\$sf" ] && echo "   ✓ \$sf" || echo "   ⚠ missing: \$sf"
 done
 
-# ── build args ─────────────────────────────────────────────────────────────
-# These are frontend build-time variables that must be exported for docker build
-# to include them in the static bundle (Vite bakes them in at build time)
-# 
-# API URLs come from app .env files (already environment-specific)
-# Deployment info is generated at deploy time
-setup_build_args() {
-    local app="${1:-all}"
-    
-    # Read API URLs from .env files (environment-specific configs)
-    # Each app's .env file should contain its backend URL
-    local ycode_backend_url=""
-    local yhub_backend_url=""
-    local code_executor_url=""
-    local ycampus_backend_url=""
-    local ylabs_backend_url=""
-    local ylabs_public_profile_base_url=""
-    local ymarketplace_backend_url=""
-    
-    # Read from .env files - these must exist and be properly configured
-    [ -f "$PROJECT_ROOT/ycode-web/.env.dev" ] && ycode_backend_url=$(grep '^VITE_BACKEND_API_BASE_URL=' "$PROJECT_ROOT/ycode-web/.env.dev" | cut -d= -f2- | tr -d '"')
-    [ -f "$PROJECT_ROOT/ycampus-web/.env.dev" ] && ycampus_backend_url=$(grep '^VITE_BACKEND_API_BASE_URL=' "$PROJECT_ROOT/ycampus-web/.env.dev" | cut -d= -f2- | tr -d '"')
-    [ -f "$PROJECT_ROOT/ylabs-web/.env.dev" ] && ylabs_backend_url=$(grep '^VITE_BACKEND_API_BASE_URL=' "$PROJECT_ROOT/ylabs-web/.env.dev" | cut -d= -f2- | tr -d '"')
-    [ -f "$PROJECT_ROOT/ylabs-web/.env.dev" ] && ylabs_public_profile_base_url=$(grep '^VITE_PUBLIC_PROFILE_BASE_URL=' "$PROJECT_ROOT/ylabs-web/.env.dev" | cut -d= -f2- | tr -d '"')
-    [ -f "$PROJECT_ROOT/ymarketplace/ymarketplace-web/.env.dev" ] && ymarketplace_backend_url=$(grep '^VITE_BACKEND_API_BASE_URL=' "$PROJECT_ROOT/ymarketplace/ymarketplace-web/.env.dev" | cut -d= -f2- | tr -d '"')
-    
-    # Additional URLs from .env files if available
-    [ -f "$PROJECT_ROOT/ycode-web/.env.dev" ] && code_executor_url=$(grep '^VITE_CODE_EXECUTOR_BASE_URL=' "$PROJECT_ROOT/ycode-web/.env.dev" | cut -d= -f2- | tr -d '"')
-    [ -f "$PROJECT_ROOT/ycode-web/.env.dev" ] && yhub_backend_url=$(grep '^VITE_YHUB_BACKEND_API_BASE_URL=' "$PROJECT_ROOT/ycode-web/.env.dev" | cut -d= -f2- | tr -d '"')
-    
-    # Export all build args (used by docker build)
-    export YCODE_VITE_BACKEND_API_BASE_URL="$ycode_backend_url"
-    export VITE_YHUB_BACKEND_API_BASE_URL="$yhub_backend_url"
-    export YCODE_VITE_CODE_EXECUTOR_BASE_URL="$code_executor_url"
-    export YCAMPUS_VITE_BACKEND_API_BASE_URL="$ycampus_backend_url"
-    export YCAMPUS_VITE_CODE_EXECUTOR_BASE_URL="$code_executor_url"
-    export YLABS_VITE_BACKEND_API_BASE_URL="$ylabs_backend_url"
-    export YLABS_VITE_YHUB_BACKEND_API_BASE_URL="$yhub_backend_url"
-    export YLABS_VITE_YCODE_BACKEND_API_BASE_URL="$ycode_backend_url"
-    export YLABS_VITE_PUBLIC_PROFILE_BASE_URL="${ylabs_public_profile_base_url:-https://dev.yuvrolabs.com}"
-    export YMARKETPLACE_VITE_BACKEND_API_BASE_URL="$ymarketplace_backend_url"
-    export YMARKETPLACE_VITE_YHUB_BACKEND_API_BASE_URL="$yhub_backend_url"
-    
-    # Internal frontend container ports (80 in dev deployment with Nginx)
-    export YCODE_FRONTEND_CONTAINER_PORT="80"
-    export YCAMPUS_FRONTEND_CONTAINER_PORT="80"
-    export YLABS_FRONTEND_CONTAINER_PORT="80"
-    
-    # Deployment metadata (generated at build time)
-    export VITE_DEPLOY_COMMIT_SHA="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
-    export VITE_DEPLOY_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
-    export VITE_DEPLOY_APP_VERSION="$(python3 -c "import json;print(json.load(open('ycode-web/package.json'))['version'])" 2>/dev/null || echo 1.0.0)"
-    export CACHEBUST="$(date +%s)"
-}
-
-setup_build_args "$app"
-echo "── build args ──────────────────────────────────────"
-echo "   ycode_backend: $YCODE_VITE_BACKEND_API_BASE_URL"
-echo "   branch=$VITE_DEPLOY_BRANCH  sha=${VITE_DEPLOY_COMMIT_SHA:0:7}"
+echo "── build preparation ───────────────────────────────"
+echo "   branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+echo "   sha=$(git rev-parse HEAD 2>/dev/null | cut -c1-7 || echo unknown)"
 
 # ── EBS expand ───────────────────────────────────────────────────────────────
 sudo growpart /dev/nvme0n1 1 2>/dev/null || true

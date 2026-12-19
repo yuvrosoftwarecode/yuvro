@@ -27,15 +27,6 @@ services:
       context: ./ycode-web
       dockerfile: Dockerfile
       target: serve
-      args:
-        - VITE_BACKEND_API_BASE_URL=${YCODE_VITE_BACKEND_API_BASE_URL:-https://backend-code-dev.yuvro.ai/api}
-        - VITE_YHUB_BACKEND_API_BASE_URL=${VITE_YHUB_BACKEND_API_BASE_URL:-https://backend-hub-dev.yuvro.ai/api}
-        - VITE_CODE_EXECUTOR_BASE_URL=${YCODE_VITE_CODE_EXECUTOR_BASE_URL:-https://code-executer-dev.yuvro.ai}
-        - VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID:-}
-        - VITE_DEPLOY_COMMIT_SHA=${VITE_DEPLOY_COMMIT_SHA:-}
-        - VITE_DEPLOY_BRANCH=${VITE_DEPLOY_BRANCH:-}
-        - VITE_DEPLOY_APP_VERSION=${VITE_DEPLOY_APP_VERSION:-}
-        - CACHEBUST=${CACHEBUST:-1}
     env_file:
       - ./ycode-web/.env.dev
       - path: ./ycode-web/.env.dev-secrets
@@ -73,14 +64,6 @@ services:
       context: ./ycampus-web
       dockerfile: Dockerfile
       target: serve
-      args:
-        - VITE_BACKEND_API_BASE_URL=${YCAMPUS_VITE_BACKEND_API_BASE_URL:-https://backend-campus-dev.yuvro.ai/api}
-        - VITE_CODE_EXECUTOR_BASE_URL=${YCAMPUS_VITE_CODE_EXECUTOR_BASE_URL:-https://code-executer-dev.yuvro.ai}
-        - VITE_GOOGLE_CLIENT_ID=${YCAMPUS_VITE_GOOGLE_CLIENT_ID:-}
-        - VITE_DEPLOY_COMMIT_SHA=${VITE_DEPLOY_COMMIT_SHA:-}
-        - VITE_DEPLOY_BRANCH=${VITE_DEPLOY_BRANCH:-}
-        - VITE_DEPLOY_APP_VERSION=${VITE_DEPLOY_APP_VERSION:-}
-        - CACHEBUST=${CACHEBUST:-1}
     env_file:
       - ./ycampus-web/.env.dev
       - path: ./ycampus-web/.env.dev-secrets
@@ -133,17 +116,6 @@ services:
       context: ./ylabs-web
       dockerfile: Dockerfile
       target: serve
-      args:
-        - VITE_BACKEND_API_BASE_URL=${YLABS_VITE_BACKEND_API_BASE_URL:-https://backend-dev.yuvrolabs.com/api}
-        - VITE_YHUB_BACKEND_API_BASE_URL=${YLABS_VITE_YHUB_BACKEND_API_BASE_URL:-https://backend-hub-dev.yuvro.ai/api}
-        - VITE_YCODE_BACKEND_API_BASE_URL=${YLABS_VITE_YCODE_BACKEND_API_BASE_URL:-https://backend-code-dev.yuvro.ai/api}
-        - VITE_CODE_EXECUTOR_BASE_URL=${YLABS_VITE_CODE_EXECUTOR_BASE_URL:-https://code-executer-dev.yuvro.ai}
-        - VITE_GOOGLE_CLIENT_ID=${YLABS_VITE_GOOGLE_CLIENT_ID:-}
-        - VITE_PUBLIC_PROFILE_BASE_URL=${YLABS_VITE_PUBLIC_PROFILE_BASE_URL:-https://dev.yuvrolabs.com}
-        - VITE_DEPLOY_COMMIT_SHA=${VITE_DEPLOY_COMMIT_SHA:-}
-        - VITE_DEPLOY_BRANCH=${VITE_DEPLOY_BRANCH:-}
-        - VITE_DEPLOY_APP_VERSION=${VITE_DEPLOY_APP_VERSION:-}
-        - CACHEBUST=${CACHEBUST:-1}
     env_file:
       - ./ylabs-web/.env.dev
       - path: ./ylabs-web/.env.dev-secrets
@@ -199,16 +171,6 @@ services:
       context: ./ymarketplace/ymarketplace-web
       dockerfile: Dockerfile
       target: production
-      args:
-        - VITE_BACKEND_API_BASE_URL=${YMARKETPLACE_VITE_BACKEND_API_BASE_URL:-https://backend-marketplace-dev.yuvro.ai/api}
-        - VITE_YHUB_BACKEND_API_BASE_URL=${YMARKETPLACE_VITE_YHUB_BACKEND_API_BASE_URL:-https://backend-hub-dev.yuvro.ai/api}
-        - VITE_APP_NAME=${YMARKETPLACE_VITE_APP_NAME:-yuvro-marketplace}
-        - VITE_DEPLOY_ENV=${VITE_DEPLOY_ENV:-dev}
-        - VITE_GOOGLE_CLIENT_ID=${YMARKETPLACE_VITE_GOOGLE_CLIENT_ID:-}
-        - VITE_DEPLOY_COMMIT_SHA=${VITE_DEPLOY_COMMIT_SHA:-}
-        - VITE_DEPLOY_BRANCH=${VITE_DEPLOY_BRANCH:-}
-        - VITE_DEPLOY_APP_VERSION=${VITE_DEPLOY_APP_VERSION:-}
-        - CACHEBUST=${CACHEBUST:-1}
     env_file:
       - path: ./ymarketplace/ymarketplace-web/.env.dev
         required: false

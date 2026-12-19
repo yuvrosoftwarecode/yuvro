@@ -19,20 +19,9 @@ CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 
 # ── build ─────────────────────────────────────────────────────────────────────
 FROM base AS build
-ARG VITE_BACKEND_API_BASE_URL
-ARG VITE_CODE_EXECUTOR_BASE_URL
-ARG VITE_GOOGLE_CLIENT_ID
-ARG VITE_DEPLOY_COMMIT_SHA
-ARG VITE_DEPLOY_BRANCH
-ARG VITE_DEPLOY_APP_VERSION
-ARG CACHEBUST=1
-ENV VITE_BACKEND_API_BASE_URL=$VITE_BACKEND_API_BASE_URL \
-    VITE_CODE_EXECUTOR_BASE_URL=$VITE_CODE_EXECUTOR_BASE_URL \
-    VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID \
-    VITE_DEPLOY_COMMIT_SHA=$VITE_DEPLOY_COMMIT_SHA \
-    VITE_DEPLOY_BRANCH=$VITE_DEPLOY_BRANCH \
-    VITE_DEPLOY_APP_VERSION=$VITE_DEPLOY_APP_VERSION
+# Copy source code including .env files (Vite reads them automatically)
 COPY . .
+# Vite reads from .env.dev and .env.dev-secrets during build
 RUN npx vite build
 
 # ── serve ─────────────────────────────────────────────────────────────────────
