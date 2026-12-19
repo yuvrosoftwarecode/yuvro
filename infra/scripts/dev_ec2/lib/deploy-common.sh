@@ -396,23 +396,13 @@ run_deploy() {
     wire_secrets "$app"
     copy_secrets_to_ec2 "$ip" "$app"
 
-    # Read Vite Google IDs
-    local vite_google="" ycampus_google="" ylabs_google="" ymarketplace_google=""
-    [ -f "$PROJECT_ROOT/ycode-web/.env.dev-secrets" ]           && vite_google=$(grep         '^VITE_GOOGLE_CLIENT_ID=' "$PROJECT_ROOT/ycode-web/.env.dev-secrets"           | cut -d= -f2- | tr -d '"'"'")
-    [ -f "$PROJECT_ROOT/ycampus-web/.env.dev-secrets" ]         && ycampus_google=$(grep       '^VITE_GOOGLE_CLIENT_ID=' "$PROJECT_ROOT/ycampus-web/.env.dev-secrets"         | cut -d= -f2- | tr -d '"'"'")
-    [ -f "$PROJECT_ROOT/ylabs-web/.env.dev-secrets" ]           && ylabs_google=$(grep         '^VITE_GOOGLE_CLIENT_ID=' "$PROJECT_ROOT/ylabs-web/.env.dev-secrets"           | cut -d= -f2- | tr -d '"'"'")
-    [ -f "$PROJECT_ROOT/ymarketplace/ymarketplace-web/.env.dev-secrets" ] && ymarketplace_google=$(grep '^VITE_GOOGLE_CLIENT_ID=' "$PROJECT_ROOT/ymarketplace/ymarketplace-web/.env.dev-secrets" | cut -d= -f2- | tr -d '"'"'")
-    ycampus_google="${ycampus_google:-$vite_google}"
-    ylabs_google="${ylabs_google:-$vite_google}"
-    ymarketplace_google="${ymarketplace_google:-$vite_google}"
-
     ssh_ec2 "ubuntu@$ip" bash << DEPLOY_EOF
 set -e
 T0=\$(date +%s)
 elapsed_s() { echo "\$(( \$(date +%s) - T0 ))s"; }
 
 # ── git ──────────────────────────────────────────────────────────────────────
-chmod 600 /home/ubuntu/.ssh/github_deploy_key
+chmod 600 /home/ubuntu/.ssh/github_deploy_key 2>/dev/null || true
 cat > /home/ubuntu/.ssh/config << 'SSHCFG'
 Host github.com
   HostName github.com
@@ -433,10 +423,22 @@ T1=\$(date +%s)
 cd /home/ubuntu
 if [ -d yuvro ]; then
     cd yuvro
+    
+    # Backup existing .env.dev-secrets files before git operations
+    echo "   backing up existing secrets..."
+    mkdir -p /tmp/yuvro-secrets-backup
+    find . -name ".env.dev-secrets" -type f -exec bash -c 'mkdir -p "/tmp/yuvro-secrets-backup/\$(dirname "{}")" && cp "{}" "/tmp/yuvro-secrets-backup/{}"' \;
+    
     git fetch origin
     git checkout -- .
     git checkout "$branch"
     git pull origin "$branch"
+    
+    # Restore backed up secrets (they won't be overwritten by git since they're gitignored)
+    echo "   restoring secrets from backup..."
+    if [ -d /tmp/yuvro-secrets-backup ]; then
+        find /tmp/yuvro-secrets-backup -name ".env.dev-secrets" -type f -exec bash -c 'target="\${1#/tmp/yuvro-secrets-backup/}"; mkdir -p "\$(dirname "\$target")" && cp "\$1" "\$target" && echo "     restored: \$target"' _ {} \;
+    fi
 else
     git clone -b "$branch" "$repo_url" yuvro && cd yuvro
 fi
@@ -467,6 +469,30 @@ echo "── secrets ───────────────────�
 for sf in yhub-backend-api/.env.dev-secrets ylabs-backend-api/.env.dev-secrets \
           ycode-backend-api/.env.dev-secrets ycampus-backend-api/.env.dev-secrets \
           ymarketplace/ymarketplace-backend-api/.env.dev-secrets; do
+    [ -f "\$sf" ] && echo "   ✓ \$sf" || echo "   ⚠ missing: \$sf"
+done
+
+# ── Read Vite Google IDs from EC2 secrets (not local) ────────────────────────
+echo "── reading Google OAuth IDs ────────────────────────"
+vite_google=""
+ycampus_google=""
+ylabs_google=""
+ymarketplace_google=""
+
+[ -f "ycode-web/.env.dev-secrets" ] && vite_google=\$(grep '^VITE_GOOGLE_CLIENT_ID=' ycode-web/.env.dev-secrets | cut -d= -f2- | tr -d '"'"'"' || true)
+[ -f "ycampus-web/.env.dev-secrets" ] && ycampus_google=\$(grep '^VITE_GOOGLE_CLIENT_ID=' ycampus-web/.env.dev-secrets | cut -d= -f2- | tr -d '"'"'"' || true)
+[ -f "ylabs-web/.env.dev-secrets" ] && ylabs_google=\$(grep '^VITE_GOOGLE_CLIENT_ID=' ylabs-web/.env.dev-secrets | cut -d= -f2- | tr -d '"'"'"' || true)
+[ -f "ymarketplace/ymarketplace-web/.env.dev-secrets" ] && ymarketplace_google=\$(grep '^VITE_GOOGLE_CLIENT_ID=' ymarketplace/ymarketplace-web/.env.dev-secrets | cut -d= -f2- | tr -d '"'"'"' || true)
+
+# Fallback to ycode's Google ID if app-specific ones are missing
+ycampus_google="\${ycampus_google:-\$vite_google}"
+ylabs_google="\${ylabs_google:-\$vite_google}"
+ymarketplace_google="\${ymarketplace_google:-\$vite_google}"
+
+echo "   ycode: \${vite_google:0:20}..."
+echo "   ycampus: \${ycampus_google:0:20}..."
+echo "   ylabs: \${ylabs_google:0:20}..."
+echo "   ymarketplace: \${ymarketplace_google:0:20}..."
     [ -f "\$sf" ] && echo "   ✓ \$sf" || echo "   ⚠ missing: \$sf"
 done
 
