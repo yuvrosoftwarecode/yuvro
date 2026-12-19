@@ -19,6 +19,7 @@ CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 
 # ── build ─────────────────────────────────────────────────────────────────────
 FROM base AS build
+ARG CACHEBUST=1
 # Copy source code including .env files (Vite reads them automatically)
 COPY . .
 # Vite reads from .env.dev and .env.dev-secrets during build
