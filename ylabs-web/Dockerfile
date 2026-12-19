@@ -22,9 +22,11 @@ CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 # ── build: compile static bundle ─────────────────────────────────────────────
 FROM base AS build
 ARG CACHEBUST=1
+ARG DEPLOY_ENV=local
+ENV DEPLOY_ENV=$DEPLOY_ENV
 # Copy source code including .env files (Vite reads them automatically)
 COPY . .
-# Vite reads from .env.dev and .env.dev-secrets during build
+# Vite reads from .env.${DEPLOY_ENV}-secrets during build (see vite.config.ts)
 RUN NODE_OPTIONS="--max-old-space-size=4096" npx vite build
 
 # ── serve: minimal nginx image with pre-built static files ───────────────────

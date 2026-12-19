@@ -519,6 +519,7 @@ docker image prune -f 2>/dev/null || true   # dangling only — keep layer cache
 docker compose $compose_args build \
     --build-arg BUILDKIT_INLINE_CACHE=1 \
     --build-arg CACHEBUST="$(date +%s)" \
+    --build-arg DEPLOY_ENV="${DEPLOY_ENV:-dev}" \
     $services
 
 echo "   ✓ build  [\$(( \$(date +%s)-T1 ))s]"

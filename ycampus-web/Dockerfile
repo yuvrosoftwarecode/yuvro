@@ -20,9 +20,11 @@ CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 # ── build ─────────────────────────────────────────────────────────────────────
 FROM base AS build
 ARG CACHEBUST=1
+ARG DEPLOY_ENV=local
+ENV DEPLOY_ENV=$DEPLOY_ENV
 # Copy source code including .env files (Vite reads them automatically)
 COPY . .
-# Vite reads from .env.dev and .env.dev-secrets during build
+# Vite reads from .env.${DEPLOY_ENV}-secrets during build (see vite.config.ts)
 RUN npx vite build
 
 # ── serve ─────────────────────────────────────────────────────────────────────
