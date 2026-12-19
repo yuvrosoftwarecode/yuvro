@@ -1,11 +1,29 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import tailwindcss from "@tailwindcss/vite";
 import tsconfigPaths from "vite-tsconfig-paths";
 import path from "path";
+import fs from "fs";
+import { config as dotenvConfig } from "dotenv";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  // Load standard Vite env files first
+  const env = loadEnv(mode, process.cwd(), "");
+  
+  // Load custom secrets files based on DEPLOY_ENV environment variable
+  // Supported: local, dev, prod
+  const deployEnv = process.env.DEPLOY_ENV || env.DEPLOY_ENV || "local";
+  const secretsFile = `.env.${deployEnv}-secrets`;
+  
+  const secretsPath = path.resolve(__dirname, secretsFile);
+  if (fs.existsSync(secretsPath)) {
+    console.log(`Loading secrets from: ${secretsFile}`);
+    const secrets = dotenvConfig({ path: secretsPath });
+    Object.assign(env, secrets.parsed || {});
+  }
+
+  return {
   plugins: [
     tanstackRouter({
       target: "react",
@@ -87,4 +105,5 @@ export default defineConfig({
       dir: '.output',
     },
   },
+};
 });
