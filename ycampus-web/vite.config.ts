@@ -16,8 +16,9 @@ export default defineConfig(({ mode }) => {
   const secretsPath = path.resolve(__dirname, secretsFile);
   if (fs.existsSync(secretsPath)) {
     console.log(`Loading secrets from: ${secretsFile}`);
-    const secrets = dotenvConfig({ path: secretsPath });
-    Object.assign(env, secrets.parsed || {});
+    dotenvConfig({ path: secretsPath, override: true });
+  } else {
+    console.log(`⚠ Secrets file not found: ${secretsFile}`);
   }
 
   return {
