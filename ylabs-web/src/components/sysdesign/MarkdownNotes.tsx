@@ -48,8 +48,8 @@ export function renderMarkdown(src: string) {
 }
 
 export function MarkdownPreview({ src, empty = "Nothing to preview yet." }: { src: string; empty?: string }) {
-  if (!src.trim()) return <p className="text-xs text-muted-foreground">{empty}</p>;
-  return <div className="text-[13px]" dangerouslySetInnerHTML={{ __html: renderMarkdown(src) }} />;
+  if (!src.trim()) return <p className="text-xs text-slate-500">{empty}</p>;
+  return <div className="text-[13px] text-slate-900" dangerouslySetInnerHTML={{ __html: renderMarkdown(src) }} />;
 }
 
 /** Collapsible markdown notes panel shown at the bottom of every studio tab. */
@@ -71,24 +71,24 @@ export function NotesPanel({
   const handleToggle = onToggle || (() => setInternalOpen((o) => !o));
   const [mode, setMode] = useState<"write" | "preview">("write");
   return (
-    <div className={`flex flex-col border-t bg-card ${open ? "h-[220px]" : ""}`}>
+    <div className={`flex flex-col border-t border-slate-200 bg-white text-slate-900 ${open ? "h-[220px]" : ""}`}>
       <div className="flex items-center gap-2 px-3 py-1.5 text-[11px]">
-        <button onClick={handleToggle} className="inline-flex items-center gap-1 font-medium text-foreground cursor-pointer">
+        <button onClick={handleToggle} className="inline-flex items-center gap-1 font-medium text-slate-900 cursor-pointer">
           {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}Solution notes · {title}
         </button>
-        <span className="text-muted-foreground">Markdown — approach, trade-offs, assumptions</span>
+        <span className="text-slate-500">Markdown — approach, trade-offs, assumptions</span>
         {open && (
-          <div className="ml-auto inline-flex rounded-md border p-0.5">
-            <button onClick={() => setMode("write")} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${mode === "write" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}><Pencil className="h-3 w-3" />Write</button>
-            <button onClick={() => setMode("preview")} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${mode === "preview" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}><Eye className="h-3 w-3" />Preview</button>
+          <div className="ml-auto inline-flex rounded-md border border-slate-200 p-0.5">
+            <button onClick={() => setMode("write")} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${mode === "write" ? "bg-[#5E7DD5] text-white" : "text-slate-500"}`}><Pencil className="h-3 w-3" />Write</button>
+            <button onClick={() => setMode("preview")} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${mode === "preview" ? "bg-[#5E7DD5] text-white" : "text-slate-500"}`}><Eye className="h-3 w-3" />Preview</button>
           </div>
         )}
       </div>
       {open && (mode === "write"
         ? <textarea value={value} onChange={e => onChange(e.target.value)} spellCheck={false}
             placeholder={"## Approach\n- ...\n\n## Trade-offs\n- **Option A** vs **Option B** — ..."}
-            className="min-h-0 flex-1 resize-none border-t bg-transparent p-3 font-mono text-xs outline-none" />
-        : <div className="min-h-0 flex-1 overflow-auto border-t p-3"><MarkdownPreview src={value} /></div>)}
+            className="min-h-0 flex-1 resize-none border-t border-slate-200 bg-white p-3 font-mono text-xs text-slate-900 outline-none" />
+        : <div className="min-h-0 flex-1 overflow-auto border-t border-slate-200 bg-white p-3"><MarkdownPreview src={value} /></div>)}
     </div>
   );
 }

@@ -653,18 +653,35 @@ Rules:
                 if full_response_text and chat_session:
                     end_time = time.time()
                     response_time_ms = int((end_time - start_time) * 1000)
+                    usage_dict = CreditMeteringManager.extract_token_usage(
+                        provider=active_provider or "unknown",
+                        model_name=active_model or "unknown",
+                        response_data=response_data,
+                        full_response_text=full_response_text,
+                        messages=messages,
+                    )
+                    effective_tokens = tokens_used or usage_dict.get("total_tokens", 0)
+                    prompt_tokens = usage_dict.get("input_tokens", 0)
+                    completion_tokens = usage_dict.get("output_tokens", 0)
 
                     assistant_message = await sync_to_async(ChatMessage.objects.create)(
                         chat_session=chat_session,
                         message_type="assistant",
                         content=full_response_text,
-                        tokens_used=tokens_used,
+                        tokens_used=effective_tokens,
                         response_time_ms=response_time_ms,
-                        metadata=response_data.get("metadata", {}),
+                        metadata={
+                            **(response_data.get("metadata", {}) or {}),
+                            "provider": active_provider,
+                            "model_name": active_model,
+                            "is_byok": is_byok,
+                            "prompt_tokens": prompt_tokens,
+                            "completion_tokens": completion_tokens,
+                        },
                     )
 
                     await sync_to_async(self._update_usage_stats)(
-                        user, active_agent, tokens_used
+                        user, active_agent, effective_tokens
                     )
 
                     chat_session.updated_at = timezone.now()
@@ -676,16 +693,40 @@ Rules:
                         "chat_session_id": str(chat_session.id),
                         "is_byok": is_byok,
                         "provider": active_provider,
+                        "model_name": active_model,
+                        "tokens_used": effective_tokens,
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": completion_tokens,
+                        "response_time_ms": response_time_ms,
                     }
                     if credits_used is not None:
                         done_payload["credits_used"] = credits_used
                     yield f"data: {json.dumps(done_payload)}\n\n"
 
                 elif full_response_text and user:
-                    await sync_to_async(self._update_usage_stats)(
-                        user, active_agent, tokens_used
+                    end_time = time.time()
+                    response_time_ms = int((end_time - start_time) * 1000)
+                    usage_dict = CreditMeteringManager.extract_token_usage(
+                        provider=active_provider or "unknown",
+                        model_name=active_model or "unknown",
+                        response_data=response_data,
+                        full_response_text=full_response_text,
+                        messages=messages,
                     )
-                    done_payload = {"done": True, "is_byok": is_byok, "provider": active_provider}
+                    effective_tokens = tokens_used or usage_dict.get("total_tokens", 0)
+                    await sync_to_async(self._update_usage_stats)(
+                        user, active_agent, effective_tokens
+                    )
+                    done_payload = {
+                        "done": True,
+                        "is_byok": is_byok,
+                        "provider": active_provider,
+                        "model_name": active_model,
+                        "tokens_used": effective_tokens,
+                        "prompt_tokens": usage_dict.get("input_tokens", 0),
+                        "completion_tokens": usage_dict.get("output_tokens", 0),
+                        "response_time_ms": response_time_ms,
+                    }
                     if credits_used is not None:
                         done_payload["credits_used"] = credits_used
                     yield f"data: {json.dumps(done_payload)}\n\n"
@@ -774,6 +815,8 @@ Rules:
             "response_time_ms": response_data.get("response_time_ms"),
             "metadata": response_data.get("metadata", {}),
             "is_byok": is_byok,
+            "provider": target_provider,
+            "model_name": target_model,
         }
         if credits_used is not None:
             resp_payload["credits_used"] = credits_used
