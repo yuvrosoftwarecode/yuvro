@@ -547,6 +547,17 @@ function StudentContestsPage() {
                               >
                                 {contest.difficulty}
                               </span>
+                              <span
+                                className={`px-1.5 py-0.2 rounded border text-[10px] ${
+                                  contest.open_for_all_colleges !== false
+                                    ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/20"
+                                    : "bg-sky-500/10 text-sky-700 border-sky-500/20"
+                                }`}
+                              >
+                                {contest.open_for_all_colleges !== false
+                                  ? "Public"
+                                  : "College Only"}
+                              </span>
                             </div>
                           </div>
                         </div>

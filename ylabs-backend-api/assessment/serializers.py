@@ -1,10 +1,12 @@
 from rest_framework import serializers
-from authentication.models import College, Department
+from authentication.models import College, Department, get_user_college
+from clubs.models import StudentClub
 from skill_evaluation.models import KnowledgeQuestionBank, KnowledgeQuestionFormat
 from core.storage import build_public_url
 
 from .models import (
     Contest,
+    ContestReferralLink,
     ContestRegistration,
     ContestSubmission,
     ContestQuestionActivity,
@@ -54,6 +56,28 @@ def _resolve_event_urls(events):
     return resolved
 
 
+def user_can_manage_contest(user, contest) -> bool:
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    if user.is_staff or user.is_superuser or user.is_admin():
+        return True
+    if user.is_college_club_head() or user.is_college_admin():
+        if contest.created_by_id == user.id:
+            return True
+        college = get_user_college(user)
+        if college and contest.club_id and getattr(contest.club, "college_id", None) == college.id:
+            return True
+        if (
+            user.is_college_admin()
+            and college
+            and contest.allowed_colleges.filter(id=college.id).exists()
+            and getattr(getattr(contest, "created_by", None), "role", "")
+            in ("college_admin", "college_club_head")
+        ):
+            return True
+    return False
+
+
 class ContestSerializer(serializers.ModelSerializer):
     participants_count = serializers.SerializerMethodField()
     unique_candidates_count = serializers.SerializerMethodField()
@@ -63,6 +87,15 @@ class ContestSerializer(serializers.ModelSerializer):
     my_submission_status = serializers.SerializerMethodField()
     my_submission_id = serializers.SerializerMethodField()
     my_submission_marks = serializers.SerializerMethodField()
+    club = serializers.PrimaryKeyRelatedField(
+        queryset=StudentClub.objects.all(), required=False, allow_null=True
+    )
+    club_name = serializers.CharField(source="club.name", read_only=True, default=None)
+    created_by_name = serializers.SerializerMethodField()
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True, default=None)
+    created_by_role = serializers.CharField(source="created_by.role", read_only=True, default=None)
+    can_manage = serializers.SerializerMethodField()
+    referral_registrations_count = serializers.SerializerMethodField()
     allowed_colleges = serializers.PrimaryKeyRelatedField(
         many=True, queryset=College.objects.all(), required=False
     )
@@ -81,6 +114,9 @@ class ContestSerializer(serializers.ModelSerializer):
             "type",
             "status",
             "publish_status",
+            "visibility",
+            "club",
+            "club_name",
             "start_datetime",
             "end_datetime",
             "registration_start_datetime",
@@ -104,6 +140,7 @@ class ContestSerializer(serializers.ModelSerializer):
             "unique_candidates_count",
             "completed_count",
             "attempted_count",
+            "referral_registrations_count",
             "is_registered",
             "my_submission_status",
             "my_submission_id",
@@ -117,6 +154,10 @@ class ContestSerializer(serializers.ModelSerializer):
             "require_student_id",
             "public_registrations",
             "created_by",
+            "created_by_name",
+            "created_by_email",
+            "created_by_role",
+            "can_manage",
             "created_at",
             "updated_at",
         ]
@@ -124,12 +165,18 @@ class ContestSerializer(serializers.ModelSerializer):
             "id",
             "status",
             "created_by",
+            "created_by_name",
+            "created_by_email",
+            "created_by_role",
+            "can_manage",
+            "club_name",
             "created_at",
             "updated_at",
             "participants_count",
             "unique_candidates_count",
             "completed_count",
             "attempted_count",
+            "referral_registrations_count",
             "is_registered",
             "my_submission_status",
             "my_submission_id",
@@ -201,6 +248,18 @@ class ContestSerializer(serializers.ModelSerializer):
 
     def get_allowed_departments_details(self, obj):
         return [{"id": str(d.id), "name": d.name} for d in obj.allowed_departments.all()]
+
+    def get_created_by_name(self, obj):
+        u = obj.created_by
+        if not u:
+            return None
+        return f"{u.first_name or ''} {u.last_name or ''}".strip() or u.username or u.email
+
+    def get_can_manage(self, obj):
+        return user_can_manage_contest(self._current_user(), obj)
+
+    def get_referral_registrations_count(self, obj):
+        return obj.registrations.filter(referred_by__isnull=False).count()
 
     def validate_questions_config(self, value):
         base = default_questions_config()
@@ -296,6 +355,18 @@ class ContestSerializer(serializers.ModelSerializer):
         if difficulty:
             attrs["difficulty"] = str(difficulty).upper()
 
+        # Keep visibility and open_for_all_colleges synchronized
+        if "visibility" in attrs:
+            vis = attrs["visibility"]
+            attrs["open_for_all_colleges"] = vis == Contest.VISIBILITY_PUBLIC
+        elif "open_for_all_colleges" in attrs:
+            open_all = bool(attrs["open_for_all_colleges"])
+            attrs["visibility"] = (
+                Contest.VISIBILITY_PUBLIC
+                if open_all
+                else Contest.VISIBILITY_SELECTED_COLLEGES
+            )
+
         return attrs
 
     def to_internal_value(self, data):
@@ -308,7 +379,42 @@ class ContestSerializer(serializers.ModelSerializer):
         rep = super().to_representation(instance)
         if rep.get("difficulty"):
             rep["difficulty"] = str(rep["difficulty"]).lower()
+        rep["visibility"] = (
+            Contest.VISIBILITY_PUBLIC
+            if instance.open_for_all_colleges
+            else Contest.VISIBILITY_SELECTED_COLLEGES
+        )
         return rep
+
+
+class ContestReferralLinkSerializer(serializers.ModelSerializer):
+    shared_by_name = serializers.SerializerMethodField()
+    shared_by_email = serializers.EmailField(source="shared_by.email", read_only=True)
+    shared_by_role = serializers.CharField(source="shared_by.role", read_only=True)
+    registrations_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ContestReferralLink
+        fields = [
+            "id",
+            "contest",
+            "shared_by",
+            "shared_by_name",
+            "shared_by_email",
+            "shared_by_role",
+            "code",
+            "clicks_count",
+            "registrations_count",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_shared_by_name(self, obj):
+        u = obj.shared_by
+        return f"{u.first_name or ''} {u.last_name or ''}".strip() or u.username or u.email
+
+    def get_registrations_count(self, obj):
+        return obj.registrations.count()
 
 
 class ContestRegistrationSerializer(serializers.ModelSerializer):
@@ -316,6 +422,13 @@ class ContestRegistrationSerializer(serializers.ModelSerializer):
     user_email = serializers.SerializerMethodField()
     college_name = serializers.SerializerMethodField()
     department_name = serializers.SerializerMethodField()
+    referred_by_name = serializers.SerializerMethodField()
+    referred_by_email = serializers.EmailField(
+        source="referred_by.email", read_only=True, default=None
+    )
+    referral_code = serializers.CharField(
+        source="referral_link.code", read_only=True, default=None
+    )
 
     class Meta:
         model = ContestRegistration
@@ -331,8 +444,18 @@ class ContestRegistrationSerializer(serializers.ModelSerializer):
             "registered_at",
             "payment_status",
             "payment_id",
+            "referred_by",
+            "referred_by_name",
+            "referred_by_email",
+            "referral_code",
         ]
         read_only_fields = ["id", "registered_at"]
+
+    def get_referred_by_name(self, obj):
+        u = obj.referred_by
+        if not u:
+            return None
+        return f"{u.first_name or ''} {u.last_name or ''}".strip() or u.username or u.email
 
     def get_user_name(self, obj):
         return obj.user.get_full_name() or obj.user.username or obj.user.email

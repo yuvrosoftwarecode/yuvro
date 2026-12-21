@@ -21,6 +21,14 @@ export interface BackendContest {
   type: "company" | "college" | "weekly" | "monthly" | string;
   status: "upcoming" | "ongoing" | "past" | string;
   publish_status?: "draft" | "active" | "inactive" | "archived" | string;
+  visibility?: "public" | "selected_colleges";
+  club?: string | null;
+  club_name?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_role?: string | null;
+  can_manage?: boolean;
+  referral_registrations_count?: number;
   start_datetime: string;
   end_datetime: string;
   registration_start_datetime?: string | null;
@@ -101,6 +109,11 @@ export interface ContestFormModel {
   questions_config: QuestionsConfig;
   questions_random_config: QuestionsRandomConfig;
   open_for_all_colleges: boolean;
+  visibility: "public" | "selected_colleges";
+  club: string | null;
+  club_name?: string | null;
+  can_manage?: boolean;
+  referral_registrations_count?: number;
   allowed_colleges: string[];
   open_for_all_departments: boolean;
   allowed_departments: string[];
@@ -196,6 +209,14 @@ export function mapContestFromBackend(c: any): ContestFormModel {
       descriptive: Number(c.questions_random_config?.descriptive) || 0,
     },
     open_for_all_colleges: c.open_for_all_colleges ?? true,
+    visibility:
+      c.visibility === "selected_colleges" || c.open_for_all_colleges === false
+        ? "selected_colleges"
+        : "public",
+    club: c.club ? String(c.club) : null,
+    club_name: c.club_name || null,
+    can_manage: Boolean(c.can_manage),
+    referral_registrations_count: c.referral_registrations_count ?? 0,
     allowed_colleges: (c.allowed_colleges ?? []).map(String),
     open_for_all_departments: c.open_for_all_departments ?? true,
     allowed_departments: (c.allowed_departments ?? []).map(String),
@@ -292,26 +313,56 @@ export interface ContestLeaderboardResponse {
   results: ContestLeaderboardEntry[];
 }
 
-export function getPublicContestUrl(contestId: string): string {
+export interface ContestReferralLink {
+  id: string;
+  contest: string;
+  shared_by: string;
+  shared_by_name: string;
+  shared_by_email: string;
+  shared_by_role: string;
+  code: string;
+  clicks_count: number;
+  registrations_count: number;
+  created_at: string;
+  share_path?: string;
+}
+
+export interface ContestReferralStatsResponse {
+  contest_id: string;
+  contest_title: string;
+  total_registrations: number;
+  total_referral_registrations: number;
+  my_link: ContestReferralLink | null;
+  links: ContestReferralLink[];
+}
+
+export function getPublicContestUrl(contestId: string, refCode?: string): string {
+  const suffix = refCode ? `?ref=${encodeURIComponent(refCode)}` : "";
   const configured =
     typeof import.meta !== "undefined" ? import.meta.env?.VITE_YLABS_FRONTEND_URL : undefined;
   if (configured) {
-    return `${String(configured).replace(/\/$/, "")}/student/contests/${contestId}`;
+    return `${String(configured).replace(/\/$/, "")}/student/contests/${contestId}${suffix}`;
   }
   if (typeof window !== "undefined") {
-    return `${window.location.origin}/student/contests/${contestId}`;
+    return `${window.location.origin}/student/contests/${contestId}${suffix}`;
   }
-  return `/student/contests/${contestId}`;
+  return `/student/contests/${contestId}${suffix}`;
 }
 
 export const contestService = {
-  async getAllContests(): Promise<BackendContest[]> {
-    const res = await restApiAuthUtil.get<any>("/assessment/contests/");
+  async getAllContests(params?: { scope?: string; visibility?: string; status?: string }): Promise<BackendContest[]> {
+    const query = new URLSearchParams();
+    if (params?.scope) query.set("scope", params.scope);
+    if (params?.visibility && params.visibility !== "all") query.set("visibility", params.visibility);
+    if (params?.status && params.status !== "all") query.set("status", params.status);
+    const qs = query.toString();
+    const res = await restApiAuthUtil.get<any>(`/assessment/contests/${qs ? `?${qs}` : ""}`);
     return normalizeListResponse<BackendContest>(res);
   },
 
-  async getContest(contestId: string): Promise<BackendContest> {
-    return restApiAuthUtil.get<BackendContest>(`/assessment/contests/${contestId}/`);
+  async getContest(contestId: string, refCode?: string): Promise<BackendContest> {
+    const qs = refCode ? `?ref=${encodeURIComponent(refCode)}` : "";
+    return restApiAuthUtil.get<BackendContest>(`/assessment/contests/${contestId}/${qs}`);
   },
 
   async createContest(data: ContestPayload): Promise<BackendContest> {
@@ -328,11 +379,29 @@ export const contestService = {
 
   async registerContest(
     contestId: string,
-    payload?: { student_id?: string; payment_confirmed?: boolean; payment_id?: string },
+    payload?: {
+      student_id?: string;
+      payment_confirmed?: boolean;
+      payment_id?: string;
+      referral_code?: string;
+    },
   ): Promise<RegisterContestResponse> {
     return restApiAuthUtil.post<RegisterContestResponse>(
       `/assessment/contests/${contestId}/register/`,
       payload || {},
+    );
+  },
+
+  async getOrCreateShareLink(contestId: string): Promise<ContestReferralLink> {
+    return restApiAuthUtil.post<ContestReferralLink>(
+      `/assessment/contests/${contestId}/share-link/`,
+      {},
+    );
+  },
+
+  async getReferralStats(contestId: string): Promise<ContestReferralStatsResponse> {
+    return restApiAuthUtil.get<ContestReferralStatsResponse>(
+      `/assessment/contests/${contestId}/referral-stats/`,
     );
   },
 

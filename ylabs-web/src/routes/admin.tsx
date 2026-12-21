@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 
-import { requireAdminAuth } from "@/utils/authGuards";
+import { getDefaultDashboardForRole, getUserRole, requireAdminAuth } from "@/utils/authGuards";
 import { ClientOnly } from "@/components/ClientOnly";
 import { useAuth } from "@/lib/auth";
 import { useEffect } from "react";
@@ -22,9 +22,9 @@ function AdminLayout() {
         return;
       }
       if (user) {
-        const role = user.roles?.ylabs || user.role;
-        if (role?.toLowerCase() !== "admin") {
-          nav({ to: "/student/dashboard" });
+        const role = getUserRole(user);
+        if (role !== "admin") {
+          nav({ to: getDefaultDashboardForRole(role) });
         }
       }
     }

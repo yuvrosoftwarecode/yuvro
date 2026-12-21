@@ -73,6 +73,89 @@ class IsRecruiterUser(BasePermission):
         )
 
 
+class IsCollegeAdmin(BasePermission):
+    """
+    Permission class that allows access only to college_admin users.
+    """
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.is_college_admin()
+        )
+
+
+class IsCollegeClubHead(BasePermission):
+    """
+    Permission class that allows access only to college_club_head users.
+    """
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.is_college_club_head()
+        )
+
+
+class IsCollegeUser(BasePermission):
+    """
+    Permission class that allows access to college_admin, college_club_head,
+    and college_club_member users.
+    """
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.is_college_user()
+        )
+
+
+class IsAdminOrCollegeAdmin(BasePermission):
+    """
+    Permission class for platform admin or college_admin users.
+    """
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and (request.user.is_admin() or request.user.is_college_admin())
+        )
+
+
+class IsAdminOrCollegeClubHead(BasePermission):
+    """
+    Permission class for platform admin or college_club_head users.
+    """
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and (request.user.is_admin() or request.user.is_college_club_head())
+        )
+
+
+class IsAdminOrCollegeContestCreator(BasePermission):
+    """
+    Permission class for platform admin, college_admin, or college_club_head users.
+    """
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and (
+                request.user.is_admin()
+                or request.user.is_college_admin()
+                or request.user.is_college_club_head()
+            )
+        )
+
+
 class ReadOnlyPermission(BasePermission):
     """
     Permission class that allows only read operations.

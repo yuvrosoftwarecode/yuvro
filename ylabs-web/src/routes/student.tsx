@@ -1,5 +1,10 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { requireStudentAuth } from "@/utils/authGuards";
+import {
+  getDefaultDashboardForRole,
+  getUserRole,
+  isCollegeRole,
+  requireStudentAuth,
+} from "@/utils/authGuards";
 import { ClientOnly } from "@/components/ClientOnly";
 import { useAuth } from "@/lib/auth";
 import { useEffect } from "react";
@@ -44,9 +49,9 @@ function StudentLayout() {
         return;
       }
       if (user) {
-        const role = user.roles?.ylabs || user.role;
-        if (role?.toLowerCase() === "admin") {
-          nav({ to: "/admin" });
+        const role = getUserRole(user);
+        if (role === "admin" || role === "recruiter" || isCollegeRole(role)) {
+          nav({ to: getDefaultDashboardForRole(role) });
         }
       }
     }

@@ -1,16 +1,21 @@
 import math
 import random
 import uuid
-from django.db.models import Avg, Case, CharField, Max, Min, Q, Value, When
+from django.db.models import Avg, Case, CharField, Count, F, Max, Min, Q, Value, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
-from authentication.models import Profile
-from authentication.permissions import IsAdminUser, IsAuthenticatedUser
+from authentication.models import Profile, get_user_college
+from authentication.permissions import (
+    IsAdminOrCollegeContestCreator,
+    IsAdminUser,
+    IsAuthenticatedUser,
+)
 from core.storage import upload_image
 from skill_evaluation.models import KnowledgeQuestionBank
 
@@ -20,14 +25,22 @@ from .ai_insights_service import (
     generate_student_insights_sync,
 )
 from .analytics_service import ContestAnalyticsService
-from .models import Contest, ContestQuestionActivity, ContestRegistration, ContestSubmission
+from .models import (
+    Contest,
+    ContestQuestionActivity,
+    ContestReferralLink,
+    ContestRegistration,
+    ContestSubmission,
+)
 from .serializers import (
     CONTEST_TYPE_TO_FORMAT,
     FORMAT_TO_CONTEST_TYPE,
+    ContestReferralLinkSerializer,
     ContestRegistrationSerializer,
     ContestSerializer,
     ContestSubmissionSerializer,
     map_question_to_contest_item,
+    user_can_manage_contest,
 )
 
 
@@ -81,32 +94,87 @@ def _format_duration_str(started_at, submitted_at):
 
 
 class ContestViewSet(viewsets.ModelViewSet):
-    queryset = Contest.objects.all().prefetch_related(
+    queryset = Contest.objects.all().select_related(
+        "created_by", "club", "club__college"
+    ).prefetch_related(
         "allowed_colleges", "allowed_departments"
     )
     serializer_class = ContestSerializer
 
+    def _can_view_staff_analytics(self, user, contest) -> bool:
+        if user_can_manage_contest(user, contest):
+            return True
+        if user and user.is_authenticated and user.is_college_admin():
+            col = get_user_college(user)
+            if col and (
+                (contest.club_id and getattr(contest.club, "college_id", None) == col.id)
+                or contest.allowed_colleges.filter(id=col.id).exists()
+            ):
+                return True
+        return False
+
+    def _can_share_contest(self, user, contest) -> bool:
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_staff or user.is_superuser or user.is_admin():
+            return True
+        if user.is_college_user():
+            if contest.created_by_id == user.id or contest.open_for_all_colleges:
+                return True
+            col = get_user_college(user)
+            if col and (
+                (contest.club_id and getattr(contest.club, "college_id", None) == col.id)
+                or contest.allowed_colleges.filter(id=col.id).exists()
+            ):
+                return True
+        return False
+
+    def _filter_student_visibility(self, qs, user):
+        profile = Profile.objects.filter(user=user).first()
+        if profile and profile.college_id:
+            return qs.filter(
+                Q(open_for_all_colleges=True)
+                | Q(visibility=Contest.VISIBILITY_PUBLIC)
+                | Q(allowed_colleges=profile.college_id)
+            ).distinct()
+        return qs.filter(
+            Q(open_for_all_colleges=True) | Q(visibility=Contest.VISIBILITY_PUBLIC)
+        )
+
     def get_permissions(self):
-        if self.action in [
-            "create",
-            "update",
-            "partial_update",
-            "destroy",
-            "participants",
-            "report",
-            "recompute_status",
-            "college_analytics",
-        ]:
+        if self.action in ["create", "update", "partial_update", "destroy"]:
+            return [IsAdminOrCollegeContestCreator()]
+        if self.action == "recompute_status":
             return [IsAdminUser()]
         return [IsAuthenticatedUser()]
 
     def list(self, request, *args, **kwargs):
         _bulk_refresh_contest_statuses()
-        return super().list(request, *args, **kwargs)
+        queryset = self.filter_queryset(self.get_queryset())
+        user = request.user
+        is_admin_or_college = bool(
+            user
+            and user.is_authenticated
+            and (user.is_staff or user.is_superuser or user.is_admin() or user.is_college_user())
+        )
+        if not is_admin_or_college:
+            queryset = self._filter_student_visibility(queryset, user)
+
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
         instance.update_status()
+        ref_code = (request.query_params.get("ref") or "").strip()
+        if ref_code:
+            ContestReferralLink.objects.filter(
+                contest=instance, code=ref_code
+            ).update(clicks_count=F("clicks_count") + 1)
         serializer = self.get_serializer(instance)
         return Response(serializer.data)
 
@@ -119,7 +187,24 @@ class ContestViewSet(viewsets.ModelViewSet):
             and (user.is_staff or user.is_superuser or user.is_admin())
         )
         if not is_admin:
-            qs = qs.filter(publish_status=Contest.PUBLISH_ACTIVE)
+            if user.is_authenticated and user.is_college_user():
+                my_col = get_user_college(user)
+                scope = (self.request.query_params.get("scope") or "").strip().lower()
+                college_q = Q(created_by=user)
+                if my_col:
+                    college_q |= Q(club__college=my_col) | Q(allowed_colleges=my_col)
+                if scope == "college":
+                    qs = qs.filter(college_q)
+                else:
+                    qs = qs.filter(
+                        college_q
+                        | Q(publish_status=Contest.PUBLISH_ACTIVE, open_for_all_colleges=True)
+                    )
+                if user.is_college_club_member():
+                    qs = qs.filter(publish_status=Contest.PUBLISH_ACTIVE)
+                qs = qs.distinct()
+            else:
+                qs = qs.filter(publish_status=Contest.PUBLISH_ACTIVE)
 
         status_param = self.request.query_params.get("status")
         if status_param and status_param != "all":
@@ -133,15 +218,70 @@ class ContestViewSet(viewsets.ModelViewSet):
         if publish_param and publish_param != "all":
             qs = qs.filter(publish_status=publish_param)
 
+        visibility_param = self.request.query_params.get("visibility")
+        if visibility_param and visibility_param != "all":
+            qs = qs.filter(visibility=visibility_param)
+
         return qs.order_by("-start_datetime", "-created_at")
 
     def perform_create(self, serializer):
-        contest = serializer.save(created_by=self.request.user)
+        user = self.request.user
+        if (user.is_college_club_head() or user.is_college_admin()) and not user.is_admin():
+            my_col = get_user_college(user)
+            if not my_col:
+                raise ValidationError(
+                    {"error": "No college is associated with your account."}
+                )
+            club = serializer.validated_data.get("club")
+            if club and club.college_id != my_col.id:
+                raise ValidationError(
+                    {"club": "You can only create contests for clubs in your own college."}
+                )
+            raw_data = self.request.data if isinstance(self.request.data, dict) else {}
+            extra_kwargs = {"created_by": user}
+            if "visibility" not in raw_data and "open_for_all_colleges" not in raw_data:
+                extra_kwargs["visibility"] = Contest.VISIBILITY_SELECTED_COLLEGES
+                extra_kwargs["open_for_all_colleges"] = False
+            if not serializer.validated_data.get("organizer"):
+                extra_kwargs["organizer"] = my_col.name
+            if "type" not in raw_data:
+                extra_kwargs["type"] = Contest.TYPE_COLLEGE
+            contest = serializer.save(**extra_kwargs)
+            if not contest.open_for_all_colleges and not contest.allowed_colleges.exists():
+                contest.allowed_colleges.add(my_col)
+            contest.update_status()
+            return
+
+        contest = serializer.save(created_by=user)
         contest.update_status()
 
     def perform_update(self, serializer):
+        if not user_can_manage_contest(self.request.user, serializer.instance):
+            raise PermissionDenied("You do not have permission to edit this contest.")
+        user = self.request.user
+        if (user.is_college_club_head() or user.is_college_admin()) and not user.is_admin():
+            my_col = get_user_college(user)
+            club = serializer.validated_data.get("club", serializer.instance.club)
+            if my_col and club and club.college_id != my_col.id:
+                raise ValidationError(
+                    {"club": "You can only attach clubs belonging to your own college."}
+                )
         contest = serializer.save()
+        if (
+            (user.is_college_club_head() or user.is_college_admin())
+            and not user.is_admin()
+            and not contest.open_for_all_colleges
+            and not contest.allowed_colleges.exists()
+        ):
+            my_col = get_user_college(user)
+            if my_col:
+                contest.allowed_colleges.add(my_col)
         contest.update_status()
+
+    def perform_destroy(self, instance):
+        if not user_can_manage_contest(self.request.user, instance):
+            raise PermissionDenied("You do not have permission to delete this contest.")
+        instance.delete()
 
     @action(detail=True, methods=["post"])
     def register(self, request, pk=None):
@@ -247,6 +387,22 @@ class ContestViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_402_PAYMENT_REQUIRED,
                 )
 
+        referral_code = (
+            request.data.get("referral_code")
+            or request.query_params.get("ref")
+            or ""
+        ).strip()
+        ref_link = None
+        referred_by = None
+        if referral_code:
+            ref_link = (
+                ContestReferralLink.objects.select_related("shared_by")
+                .filter(contest=contest, code=referral_code)
+                .first()
+            )
+            if ref_link and ref_link.shared_by_id != request.user.id:
+                referred_by = ref_link.shared_by
+
         reg, created = ContestRegistration.objects.get_or_create(
             contest=contest,
             user=request.user,
@@ -258,6 +414,8 @@ class ContestViewSet(viewsets.ModelViewSet):
                     else ContestRegistration.PAYMENT_FREE
                 ),
                 "payment_id": payment_id or (f"ylabs_pay_{uuid.uuid4().hex[:10]}" if contest.payment_type == Contest.PAYMENT_PAID else None),
+                "referred_by": referred_by,
+                "referral_link": ref_link if referred_by else None,
             },
         )
 
@@ -282,10 +440,61 @@ class ContestViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"])
     def participants(self, request, pk=None):
         contest = self.get_object()
+        if not self._can_view_staff_analytics(request.user, contest):
+            raise PermissionDenied("You do not have permission to view participants.")
         regs = contest.registrations.select_related(
-            "user", "user__profile", "user__profile__college", "user__profile__department"
+            "user",
+            "user__profile",
+            "user__profile__college",
+            "user__profile__department",
+            "referred_by",
+            "referral_link",
         ).order_by("-registered_at")
         return Response(ContestRegistrationSerializer(regs, many=True).data)
+
+    @action(detail=True, methods=["get", "post"], url_path="share-link")
+    def share_link(self, request, pk=None):
+        contest = self.get_object()
+        if not self._can_share_contest(request.user, contest):
+            raise PermissionDenied("You do not have permission to generate a share link for this contest.")
+        link, _ = ContestReferralLink.objects.get_or_create(
+            contest=contest,
+            shared_by=request.user,
+        )
+        data = ContestReferralLinkSerializer(link).data
+        data["share_path"] = f"/student/contests/{contest.id}?ref={link.code}"
+        return Response(data)
+
+    @action(detail=True, methods=["get"], url_path="referral-stats")
+    def referral_stats(self, request, pk=None):
+        contest = self.get_object()
+        if not self._can_share_contest(request.user, contest):
+            raise PermissionDenied("You do not have permission to view referral stats.")
+        links = (
+            ContestReferralLink.objects.filter(contest=contest)
+            .select_related("shared_by")
+            .annotate(registrations_total=Count("registrations"))
+            .order_by("-registrations_total", "-clicks_count", "-created_at")
+        )
+        my_link = links.filter(shared_by=request.user).first()
+        total_referral_regs = contest.registrations.filter(referred_by__isnull=False).count()
+        return Response(
+            {
+                "contest_id": str(contest.id),
+                "contest_title": contest.title,
+                "total_registrations": contest.registrations.count(),
+                "total_referral_registrations": total_referral_regs,
+                "my_link": (
+                    {
+                        **ContestReferralLinkSerializer(my_link).data,
+                        "share_path": f"/student/contests/{contest.id}?ref={my_link.code}",
+                    }
+                    if my_link
+                    else None
+                ),
+                "links": ContestReferralLinkSerializer(links, many=True).data,
+            }
+        )
 
     @action(detail=True, methods=["post"])
     def start(self, request, pk=None):
@@ -714,6 +923,8 @@ class ContestViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"])
     def report(self, request, pk=None):
         contest = self.get_object()
+        if not self._can_view_staff_analytics(request.user, contest):
+            raise PermissionDenied("You do not have permission to view contest reports.")
         submissions = (
             ContestSubmission.objects.filter(contest=contest)
             .exclude(status=ContestSubmission.STATUS_CANCELLED)
@@ -980,6 +1191,8 @@ class ContestViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"])
     def college_analytics(self, request, pk=None):
         contest = self.get_object()
+        if not self._can_view_staff_analytics(request.user, contest):
+            raise PermissionDenied("You do not have permission to view college analytics.")
         college_id = request.query_params.get("college_id")
         if not college_id:
             return Response(

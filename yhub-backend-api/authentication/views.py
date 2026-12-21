@@ -1596,6 +1596,55 @@ def internal_github_token_view(request, user_id):
     })
 
 
+@api_view(["POST"])
+@permission_classes([permissions.AllowAny])
+def internal_sync_user_role(request):
+    internal_secret = getattr(
+        settings,
+        "INTERNAL_API_SECRET",
+        os.environ.get("INTERNAL_API_SECRET", "dev-secret-key"),
+    )
+    provided_secret = request.headers.get("X-Internal-Secret")
+    if not provided_secret or provided_secret != internal_secret:
+        return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+
+    user_id = request.data.get("user_id")
+    email = (request.data.get("email") or "").strip()
+    product = (request.data.get("product") or "ylabs").strip()
+    role = (request.data.get("role") or "").strip()
+
+    if not role:
+        return Response({"error": "role is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+    user = None
+    if user_id:
+        user = User.objects.filter(id=user_id).first()
+    if not user and email:
+        user = User.objects.filter(email__iexact=email).first()
+    if not user:
+        return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
+
+    roles = dict(user.roles or {})
+    roles[product] = role
+    user.roles = roles
+    try:
+        user.save()
+    except Exception as exc:
+        return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+    return Response(
+        {
+            "status": "synced",
+            "id": str(user.id),
+            "email": user.email,
+            "username": user.username,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "roles": user.roles,
+        }
+    )
+
+
 @extend_schema(
     summary="Upload a profile image",
     description=(

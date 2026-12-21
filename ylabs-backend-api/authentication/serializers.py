@@ -1,11 +1,15 @@
+import re
+
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from .models import (
     User,
     College,
+    CollegeMember,
     Department,
     Profile,
+    get_user_college,
 )
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -16,10 +20,100 @@ class DepartmentSerializer(serializers.ModelSerializer):
 
 
 class CollegeSerializer(serializers.ModelSerializer):
+    admins_count = serializers.SerializerMethodField()
+    clubs_count = serializers.SerializerMethodField()
+    students_count = serializers.SerializerMethodField()
+
     class Meta:
         model = College
-        fields = ["id", "name", "verification_status", "created_at"]
-        read_only_fields = ["id", "created_at", "verification_status"]
+        fields = [
+            "id",
+            "name",
+            "college_email_regex",
+            "verification_status",
+            "admins_count",
+            "clubs_count",
+            "students_count",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "created_at",
+            "updated_at",
+            "admins_count",
+            "clubs_count",
+            "students_count",
+        ]
+
+    def validate_college_email_regex(self, value):
+        pattern = (value or "").strip()
+        if not pattern:
+            return ""
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise serializers.ValidationError(f"Invalid regular expression: {exc}")
+        return pattern
+
+    def get_admins_count(self, obj):
+        return obj.members.filter(
+            role=CollegeMember.ROLE_COLLEGE_ADMIN, is_active=True
+        ).count()
+
+    def get_clubs_count(self, obj):
+        if hasattr(obj, "clubs"):
+            return obj.clubs.count()
+        return 0
+
+    def get_students_count(self, obj):
+        return obj.students.count()
+
+
+class CollegeMemberSerializer(serializers.ModelSerializer):
+    user_id = serializers.UUIDField(source="user.id", read_only=True)
+    email = serializers.EmailField(source="user.email", read_only=True)
+    username = serializers.CharField(source="user.username", read_only=True)
+    first_name = serializers.CharField(source="user.first_name", read_only=True)
+    last_name = serializers.CharField(source="user.last_name", read_only=True)
+    full_name = serializers.SerializerMethodField()
+    college_name = serializers.CharField(source="college.name", read_only=True)
+
+    class Meta:
+        model = CollegeMember
+        fields = [
+            "id",
+            "user",
+            "user_id",
+            "email",
+            "username",
+            "first_name",
+            "last_name",
+            "full_name",
+            "college",
+            "college_name",
+            "role",
+            "is_active",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+    def get_full_name(self, obj):
+        full = f"{obj.user.first_name} {obj.user.last_name}".strip()
+        return full or obj.user.username or obj.user.email
+
+
+class CollegeUserProvisionSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    username = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True, default="")
+    role = serializers.ChoiceField(
+        choices=CollegeMember.ROLE_CHOICES,
+        required=False,
+    )
 
 
 class ProfileDetailSerializer(serializers.ModelSerializer):
@@ -61,6 +155,10 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
+    college_id = serializers.SerializerMethodField()
+    college_name = serializers.SerializerMethodField()
+    college_email_regex = serializers.SerializerMethodField()
+
     class Meta:
         model = User
         fields = [
@@ -73,8 +171,37 @@ class UserSerializer(serializers.ModelSerializer):
             "is_active",
             "date_joined",
             "last_login",
+            "college_id",
+            "college_name",
+            "college_email_regex",
         ]
-        read_only_fields = ["id", "date_joined", "last_login"]
+        read_only_fields = [
+            "id",
+            "date_joined",
+            "last_login",
+            "college_id",
+            "college_name",
+            "college_email_regex",
+        ]
+
+    def _college(self, obj):
+        cache = self.context.setdefault("_user_college_cache", {})
+        uid = str(obj.id)
+        if uid not in cache:
+            cache[uid] = get_user_college(obj)
+        return cache[uid]
+
+    def get_college_id(self, obj):
+        col = self._college(obj)
+        return str(col.id) if col else None
+
+    def get_college_name(self, obj):
+        col = self._college(obj)
+        return col.name if col else None
+
+    def get_college_email_regex(self, obj):
+        col = self._college(obj)
+        return col.college_email_regex if col else None
 
 
 class UserLoginSerializer(serializers.Serializer):

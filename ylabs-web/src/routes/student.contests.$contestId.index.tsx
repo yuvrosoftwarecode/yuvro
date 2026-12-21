@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -47,7 +47,39 @@ function getCountdown(date: Date): string {
 
 function StudentContestDetailPage() {
   const { contestId } = Route.useParams();
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr });
+  const refFromUrl =
+    new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("ref")?.trim() ||
+    undefined;
   const navigate = useNavigate();
+
+  const refStorageKey = `ylabs_contest_ref_${contestId}`;
+  const getActiveReferralCode = (): string | undefined => {
+    if (refFromUrl) return refFromUrl;
+    if (typeof window !== "undefined") {
+      try {
+        return (
+          sessionStorage.getItem(refStorageKey) ||
+          localStorage.getItem(refStorageKey) ||
+          undefined
+        );
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  };
+
+  useEffect(() => {
+    if (refFromUrl && typeof window !== "undefined") {
+      try {
+        sessionStorage.setItem(refStorageKey, refFromUrl);
+        localStorage.setItem(refStorageKey, refFromUrl);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [refFromUrl, refStorageKey]);
 
   const [contest, setContest] = useState<BackendContest | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,10 +98,11 @@ function StudentContestDetailPage() {
   const [studentIdInput, setStudentIdInput] = useState("");
   const [showPaymentModal, setShowPaymentModal] = useState(false);
 
-  const loadContest = async () => {
+  const loadContest = async (trackRef: boolean = false) => {
     setLoading(true);
     try {
-      const data = await contestService.getContest(contestId);
+      const refCode = trackRef ? getActiveReferralCode() : undefined;
+      const data = await contestService.getContest(contestId, refCode);
       setContest(data);
     } catch (err: any) {
       toast.error(extractContestApiError(err, "Failed to load contest details"));
@@ -80,8 +113,8 @@ function StudentContestDetailPage() {
   };
 
   useEffect(() => {
-    loadContest();
-  }, [contestId]);
+    loadContest(Boolean(refFromUrl));
+  }, [contestId, refFromUrl]);
 
   const openAcademicPicker = async () => {
     setShowCollegeModal(true);
@@ -125,7 +158,19 @@ function StudentContestDetailPage() {
     if (!contest) return;
     setRegistering(true);
     try {
-      const res = await contestService.registerContest(String(contest.id), extra);
+      const referralCode = getActiveReferralCode();
+      const res = await contestService.registerContest(String(contest.id), {
+        ...extra,
+        ...(referralCode ? { referral_code: referralCode } : {}),
+      });
+      if (referralCode && typeof window !== "undefined") {
+        try {
+          sessionStorage.removeItem(refStorageKey);
+          localStorage.removeItem(refStorageKey);
+        } catch {
+          // ignore
+        }
+      }
       if (res.is_late_entry && res.remaining_time_minutes) {
         toast.success(
           `Registered! Late Entry: ${res.remaining_time_minutes} minutes remaining`,
@@ -135,7 +180,7 @@ function StudentContestDetailPage() {
       }
       setShowStudentIdModal(false);
       setShowPaymentModal(false);
-      await loadContest();
+      await loadContest(false);
     } catch (err: any) {
       const code = err?.details?.code;
       if (code === "missing_college" || code === "missing_department") {
