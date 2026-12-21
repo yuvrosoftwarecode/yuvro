@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 72" width="230" height="72" role="img" aria-label="Flipkart">
+  <!-- Flipkart yellow bag icon -->
+  <g transform="translate(14, 12)">
+    <path
+      d="M15 12 C15 5, 29 5, 29 12"
+      fill="none"
+      stroke="#2874F0"
+      stroke-width="3"
+      stroke-linecap="round"
+    />
+    <rect x="4" y="12" width="36" height="36" rx="7" fill="#FFE500" />
+    <path
+      d="M27 21 H22.5 C20 21, 19 22.3, 19 24.5 V27 H25.5 L24.5 31.5 H19 V41 H14.5 V31.5 H11.5 V27 H14.5 V24 C14.5 19.5, 17.2 17, 22 17 H27 Z"
+      fill="#2874F0"
+    />
+    <line x1="29" y1="24" x2="36" y2="24" stroke="#2874F0" stroke-width="2.4" stroke-linecap="round" />
+    <line x1="28" y1="29.5" x2="34" y2="29.5" stroke="#2874F0" stroke-width="2.4" stroke-linecap="round" />
+  </g>
+  <!-- Flipkart wordmark -->
+  <text
+    x="66"
+    y="47"
+    font-family="Arial, Helvetica, sans-serif"
+    font-size="35"
+    font-weight="800"
+    font-style="italic"
+    letter-spacing="-0.8"
+    fill="#2874F0"
+  >Flipkart</text>
+</svg>

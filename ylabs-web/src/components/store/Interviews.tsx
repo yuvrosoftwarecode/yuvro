@@ -62,6 +62,9 @@ function RoleCard({
                 kind: "digital",
                 name: `${n} AI mock ${n === 1 ? "interview" : "interviews"}: ${r.title}`,
                 price,
+                itemType: "mock_interview",
+                itemId: r.id,
+                quantity: n,
               })
             }
           >

@@ -162,3 +162,129 @@ class LabModelsTest(TestCase):
         )
         self.assertEqual(ticket.test_command, "python yuvro_scoring_rules/main_test.py")
 
+
+class YPDeductionAPITests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+        self.client = APIClient()
+        self.admin_user = User.objects.create_user(
+            username="yp-admin",
+            email="yp-admin@example.com",
+            password="Password123!",
+            role="admin",
+        )
+        self.student = User.objects.create_user(
+            username="yp-student",
+            email="yp-student@example.com",
+            password="Password123!",
+            role="student",
+        )
+        self.other_student = User.objects.create_user(
+            username="yp-other",
+            email="yp-other@example.com",
+            password="Password123!",
+            role="student",
+        )
+        lab = Lab.objects.create(
+            title="YP Test Lab",
+            type="BACKEND",
+            difficulty="EASY",
+            created_by=self.admin_user,
+        )
+        sprint = LabSprint.objects.create(
+            title="Sprint 1",
+            lab=lab,
+            created_by=self.admin_user,
+        )
+        ticket1 = LabSprintTicket.objects.create(
+            sprint=sprint,
+            ticket_slug="yp-ticket-1",
+            title="Ticket 1",
+            yuvro_points=250,
+            created_by=self.admin_user,
+        )
+        ticket2 = LabSprintTicket.objects.create(
+            sprint=sprint,
+            ticket_slug="yp-ticket-2",
+            title="Ticket 2",
+            yuvro_points=200,
+            created_by=self.admin_user,
+        )
+        UserLabSprintTicketSubmission.objects.create(
+            user=self.student,
+            lab_sprint_ticket=ticket1,
+            ticket_status="done",
+            yuvro_points=250,
+        )
+        UserLabSprintTicketSubmission.objects.create(
+            user=self.other_student,
+            lab_sprint_ticket=ticket2,
+            ticket_status="done",
+            yuvro_points=200,
+        )
+
+    def test_yp_balance_deduct_reverse_and_stats_rank(self):
+        self.client.force_authenticate(user=self.student)
+
+        # Initially student has 250 YP, rank 1 (ahead of other_student's 200 YP)
+        stats_res = self.client.get("/api/lab/stats/")
+        self.assertEqual(stats_res.status_code, 200)
+        self.assertEqual(stats_res.data["total_yp"], 250)
+        self.assertEqual(stats_res.data["rank"], 1)
+
+        bal_res = self.client.get("/api/lab/yp/balance/")
+        self.assertEqual(bal_res.status_code, 200)
+        self.assertEqual(bal_res.data["earned_yp"], 250)
+        self.assertEqual(bal_res.data["deducted_yp"], 0)
+        self.assertEqual(bal_res.data["total_yp"], 250)
+
+        # Deduct 200 YP
+        deduct_res = self.client.post(
+            "/api/lab/yp/deduct/",
+            {"yp_amount": 200, "idempotency_key": "conv-1", "reason": "coin_conversion"},
+            format="json",
+        )
+        self.assertEqual(deduct_res.status_code, 201)
+        self.assertFalse(deduct_res.data["was_already_deducted"])
+        self.assertEqual(deduct_res.data["total_yp"], 50)
+        self.assertEqual(deduct_res.data["deducted_yp"], 200)
+
+        # Idempotent retry returns same result without double deducting
+        retry_res = self.client.post(
+            "/api/lab/yp/deduct/",
+            {"yp_amount": 200, "idempotency_key": "conv-1", "reason": "coin_conversion"},
+            format="json",
+        )
+        self.assertEqual(retry_res.status_code, 200)
+        self.assertTrue(retry_res.data["was_already_deducted"])
+        self.assertEqual(retry_res.data["total_yp"], 50)
+
+        # Stats now show 50 total_yp and rank 2 (behind other_student's 200 YP)
+        stats_after = self.client.get("/api/lab/stats/")
+        self.assertEqual(stats_after.data["total_yp"], 50)
+        self.assertEqual(stats_after.data["rank"], 2)
+
+        # Insufficient YP fails cleanly
+        insuff_res = self.client.post(
+            "/api/lab/yp/deduct/",
+            {"yp_amount": 100, "idempotency_key": "conv-2"},
+            format="json",
+        )
+        self.assertEqual(insuff_res.status_code, 400)
+        self.assertEqual(insuff_res.data["error"], "insufficient_yp")
+        self.assertEqual(insuff_res.data["available_yp"], 50)
+
+        # Reversing restores YP and rank
+        rev_res = self.client.post(
+            "/api/lab/yp/reverse/",
+            {"idempotency_key": "conv-1", "reason": "rollback_test"},
+            format="json",
+        )
+        self.assertEqual(rev_res.status_code, 200)
+        self.assertFalse(rev_res.data["was_already_reversed"])
+        self.assertEqual(rev_res.data["total_yp"], 250)
+
+        stats_restored = self.client.get("/api/lab/stats/")
+        self.assertEqual(stats_restored.data["total_yp"], 250)
+        self.assertEqual(stats_restored.data["rank"], 1)
+

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 72" width="220" height="72" role="img" aria-label="Amazon">
+  <text
+    x="110"
+    y="40"
+    text-anchor="middle"
+    font-family="Arial, Helvetica, sans-serif"
+    font-size="40"
+    font-weight="700"
+    letter-spacing="-1.2"
+    fill="#111111"
+  >amazon</text>
+  <!-- Amazon smile curve from a to z -->
+  <path
+    d="M54 50 C86 66, 134 66, 166 49"
+    fill="none"
+    stroke="#FF9900"
+    stroke-width="4.2"
+    stroke-linecap="round"
+  />
+  <!-- Smile arrowhead -->
+  <path
+    d="M159 45.5 L169.5 47.5 L164.5 57"
+    fill="none"
+    stroke="#FF9900"
+    stroke-width="3.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
