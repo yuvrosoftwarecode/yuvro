@@ -172,6 +172,18 @@ class ProductJWTAuthentication(JWTAuthentication):
             if token_guest is not None and getattr(user, 'is_guest_user', None) != token_guest:
                 user.is_guest_user = token_guest
                 needs_save = True
+
+            token_ylabs_role = (validated_token.get("roles") or {}).get("ylabs")
+            valid_roles = {r[0] for r in User.ROLE_CHOICES}
+            if (
+                token_ylabs_role
+                and token_ylabs_role in valid_roles
+                and not user.is_superuser
+                and user.role != token_ylabs_role
+            ):
+                user.role = token_ylabs_role
+                user.is_staff = (token_ylabs_role == "admin")
+                needs_save = True
                 
             if needs_save:
                 user.save()

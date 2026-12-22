@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "skill_evaluation",
     "mock_apis",
     "research",
+    "assessment",
 ]
 
 MIDDLEWARE = [

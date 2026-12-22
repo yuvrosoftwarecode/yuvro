@@ -143,11 +143,18 @@ class ProductJWTAuthentication(JWTAuthentication):
             except User.DoesNotExist:
                 pass
 
+        roles = validated_token.get("roles", {})
+        resolved_role = roles.get("ycode") or ("admin" if roles.get("ylabs") == "admin" else "student")
+
+        if user and user.role == "student" and resolved_role in ("admin", "instructor"):
+            user.role = resolved_role
+            if resolved_role == "admin":
+                user.is_staff = True
+            user.save(update_fields=["role", "is_staff"])
+
         if not user:
             username = validated_token.get("username", str(user_id))
-            
-            roles = validated_token.get("roles", {})
-            local_role = roles.get("ycode", "student")
+            local_role = resolved_role
 
             user = User(
                 **{api_settings.USER_ID_FIELD: user_id},

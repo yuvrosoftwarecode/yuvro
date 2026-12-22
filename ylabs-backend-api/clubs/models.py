@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -22,15 +23,34 @@ class ClubInvitationStatus(models.TextChoices):
 
 
 class StudentClub(BaseTimestampedAdminModel):
-    """Student club created and managed by YLabs administrators."""
+    """Student or College club created and managed by YLabs/College administrators."""
 
-    name = models.CharField(max_length=255, unique=True)
+    college = models.ForeignKey(
+        "authentication.College",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="clubs",
+    )
+    name = models.CharField(max_length=255)
     slug = models.SlugField(max_length=255, unique=True, blank=True)
     description = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["name"],
+                condition=Q(college__isnull=True),
+                name="unique_global_student_club_name",
+            ),
+            models.UniqueConstraint(
+                fields=["college", "name"],
+                condition=Q(college__isnull=False),
+                name="unique_college_club_name",
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         self.name = (self.name or "").strip()
@@ -49,7 +69,16 @@ class StudentClub(BaseTimestampedAdminModel):
 
 
 class StudentClubMember(BaseTimestampedModel):
-    """Membership linking a student user to a StudentClub."""
+    """Membership linking a user to a StudentClub or College club."""
+
+    ROLE_MEMBER = "member"
+    ROLE_CLUB_HEAD = "college_club_head"
+    ROLE_CLUB_MEMBER = "college_club_member"
+    ROLE_CHOICES = [
+        (ROLE_MEMBER, "Member"),
+        (ROLE_CLUB_HEAD, "College Club Head"),
+        (ROLE_CLUB_MEMBER, "College Club Member"),
+    ]
 
     club = models.ForeignKey(
         StudentClub,
@@ -60,6 +89,11 @@ class StudentClubMember(BaseTimestampedModel):
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="club_memberships",
+    )
+    role = models.CharField(
+        max_length=30,
+        choices=ROLE_CHOICES,
+        default=ROLE_MEMBER,
     )
     added_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

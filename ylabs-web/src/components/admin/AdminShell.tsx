@@ -5,6 +5,7 @@ import { DeployInfo } from "@/components/common/DeployInfo";
 import {
   Users,
   UsersRound,
+  GraduationCap,
   FlaskConical,
   Briefcase,
   LogOut,
@@ -20,6 +21,7 @@ import {
   Layers,
   LayoutDashboard,
   Bot,
+  Trophy,
 } from "lucide-react";
 
 const NAV: { group: string; items: { to: string; label: string; icon: any }[] }[] = [
@@ -33,6 +35,7 @@ const NAV: { group: string; items: { to: string; label: string; icon: any }[] }[
     group: "People",
     items: [
       { to: "/admin/users", label: "Users", icon: Users },
+      { to: "/admin/colleges", label: "Colleges", icon: GraduationCap },
       { to: "/admin/clubs", label: "Student Clubs", icon: UsersRound },
       { to: "/admin/referrals", label: "Referrals", icon: Gift },
       { to: "/admin/recruiters", label: "Recruiters", icon: Briefcase },
@@ -42,6 +45,7 @@ const NAV: { group: string; items: { to: string; label: string; icon: any }[] }[
     group: "Developer",
     items: [
       { to: "/admin/labs", label: "Labs", icon: FlaskConical },
+      { to: "/admin/contests", label: "Contests", icon: Trophy },
       { to: "/admin/mock-interviews", label: "Mock Interviews", icon: Bot },
       { to: "/admin/weekly-tasks", label: "Recurring Tasks", icon: CalendarDays },
       { to: "/admin/research", label: "AI Research Papers", icon: Sparkles },
