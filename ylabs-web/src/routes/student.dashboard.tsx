@@ -80,6 +80,7 @@ function Hub() {
   const [enrollLoading, setEnrollLoading] = useState<Record<string, boolean>>({});
   const [weeklyTasks, setWeeklyTasks] = useState<WeeklyTask[]>([]);
   const [contests, setContests] = useState<BackendContest[]>([]);
+  const [showAllFeatured, setShowAllFeatured] = useState(false);
 
   useEffect(() => {
     analytics.trackEvent(GA4_EVENTS.DASHBOARD_VIEWED, { dashboard_type: "student" });
