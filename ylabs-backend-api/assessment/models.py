@@ -11,19 +11,17 @@ logger = logging.getLogger(__name__)
 
 def default_questions_config():
     return {
-        "mcq_single": [],
-        "mcq_multiple": [],
-        "coding": [],
-        "descriptive": [],
+        "lab": [],
+        "knowledge": [],
+        "system_design": [],
     }
 
 
 def default_questions_random_config():
     return {
-        "mcq_single": 0,
-        "mcq_multiple": 0,
-        "coding": 0,
-        "descriptive": 0,
+        "lab": 0,
+        "knowledge": 0,
+        "system_design": 0,
     }
 
 
@@ -272,6 +270,7 @@ class ContestSubmission(BaseTimestampedModel):
 
     question_ids = models.JSONField(default=list, blank=True)
     answers = models.JSONField(default=dict, blank=True)
+    explanations = models.JSONField(default=dict, blank=True)
     proctoring_events = models.JSONField(default=list, blank=True)
     general_events = models.JSONField(default=list, blank=True)
 

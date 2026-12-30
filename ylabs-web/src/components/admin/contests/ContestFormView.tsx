@@ -119,17 +119,15 @@ export function ContestFormView({
   });
 
   const [questionsConfig, setQuestionsConfig] = useState<QuestionsConfig>({
-    mcq_single: [],
-    mcq_multiple: [],
-    coding: [],
-    descriptive: [],
+    lab: [],
+    knowledge: [],
+    system_design: [],
   });
 
   const [randomConfig, setRandomConfig] = useState<QuestionsRandomConfig>({
-    mcq_single: 0,
-    mcq_multiple: 0,
-    coding: 0,
-    descriptive: 0,
+    lab: 0,
+    knowledge: 0,
+    system_design: 0,
   });
 
   useEffect(() => {
@@ -1083,12 +1081,11 @@ export function ContestFormView({
       {step === 1 && (
         <div className="max-w-6xl space-y-6 pb-12">
           <Panel title="Random Questions Configuration">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {[
-                { key: "mcq_single" as const, label: "MCQ Single Choice" },
-                { key: "mcq_multiple" as const, label: "MCQ Multiple Choice" },
-                { key: "coding" as const, label: "Coding Questions" },
-                { key: "descriptive" as const, label: "Descriptive Questions" },
+                { key: "lab" as const, label: "Engineering Lab" },
+                { key: "knowledge" as const, label: "Knowledge Assessment" },
+                { key: "system_design" as const, label: "System Design" },
               ].map((item) => (
                 <div key={item.key}>
                   <label className="block text-xs font-semibold text-neutral-800 mb-1">

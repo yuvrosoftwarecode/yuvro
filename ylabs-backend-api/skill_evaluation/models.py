@@ -160,7 +160,18 @@ class UserEvaluationSubmission(BaseTimestampedModel):
         return f"{self.user} — {self.evaluation.title}"
 
 
+class QuestionCategory(models.TextChoices):
+    CONTEST = "contest", "Contest"
+    EVALUATION = "evaluation", "Evaluation"
+
+
+def default_question_categories():
+    return [QuestionCategory.CONTEST, QuestionCategory.EVALUATION]
+
+
 class QuestionBank(DeveloperSkill, BaseTimestampedAdminModel):
+    QUESTION_CATEGORIES = QuestionCategory.choices
+
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
     difficulty = models.CharField(
@@ -174,9 +185,30 @@ class QuestionBank(DeveloperSkill, BaseTimestampedAdminModel):
     )
     duration_minutes = models.PositiveIntegerField(default=30)
     marks = models.PositiveIntegerField(default=10)
+    categories = models.JSONField(
+        default=default_question_categories,
+        blank=True,
+        help_text="List of categories this question is available for (contest, evaluation)",
+    )
 
     class Meta:
         abstract = True
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        if self.categories is not None:
+            if not isinstance(self.categories, list):
+                raise ValidationError({"categories": "Categories must be a list."})
+            valid_categories = {choice[0] for choice in self.QUESTION_CATEGORIES}
+            for cat in self.categories:
+                if cat not in valid_categories:
+                    raise ValidationError({"categories": f"Invalid category: {cat}"})
+            if len(self.categories) == 0:
+                raise ValidationError(
+                    {"categories": "Select at least one category (contest or evaluation)."}
+                )
 
 
 class LabQuestionBank(QuestionBank):

@@ -1,17 +1,15 @@
-import { restApiAuthUtil } from "@/utils/RestApiAuthUtil";
+import { restApiAuthUtil, ycodeApiAuthUtil } from "@/utils/RestApiAuthUtil";
 
 export interface QuestionsConfig {
-  mcq_single: string[];
-  mcq_multiple: string[];
-  coding: string[];
-  descriptive: string[];
+  lab: string[];
+  knowledge: string[];
+  system_design: string[];
 }
 
 export interface QuestionsRandomConfig {
-  mcq_single: number;
-  mcq_multiple: number;
-  coding: number;
-  descriptive: number;
+  lab: number;
+  knowledge: number;
+  system_design: number;
 }
 
 export interface BackendContest {
@@ -56,6 +54,19 @@ export interface BackendContest {
   my_submission_status?: string | null;
   my_submission_id?: string | null;
   my_submission_marks?: number | null;
+  my_submission_is_passed?: boolean | null;
+  my_submission_time_spent?: number | null;
+  my_submission_answered_count?: number | null;
+  my_submission_correct_count?: number | null;
+  my_submission_total_questions?: number | null;
+  my_submission_rank?: number | null;
+  my_submission_violations?: number | null;
+  total_questions_count?: number;
+  questions_breakdown?: {
+    lab: number;
+    knowledge: number;
+    system_design: number;
+  };
   open_for_all_colleges?: boolean;
   allowed_colleges?: string[];
   allowed_colleges_details?: { id: string; name: string }[];
@@ -133,7 +144,9 @@ export interface ContestFormModel {
 
 export interface YCodeQuestion {
   id: string;
-  type: "mcq_single" | "mcq_multiple" | "coding" | "descriptive";
+  category?: "lab" | "knowledge" | "system_design";
+  source?: "ylabs" | "ycode";
+  type: "lab" | "knowledge" | "system_design" | "mcq_single" | "mcq_multiple" | "coding" | "descriptive";
   title: string;
   content: string;
   difficulty: "easy" | "medium" | "hard" | string;
@@ -141,6 +154,8 @@ export interface YCodeQuestion {
   duration: number;
   course?: string;
   topic?: string;
+  domain?: string;
+  lab_type?: string;
   categories?: string[];
 }
 
@@ -196,18 +211,39 @@ export function mapContestFromBackend(c: any): ContestFormModel {
     registrationStartDate: c.registration_start_datetime || c.registration_start_date || "",
     registrationEndDate: c.registration_end_datetime || c.registration_end_date || "",
     allowLateEntry: Boolean(c.allow_late_entry),
-    questions_config: {
-      mcq_single: Array.isArray(c.questions_config?.mcq_single) ? c.questions_config.mcq_single.map(String) : [],
-      mcq_multiple: Array.isArray(c.questions_config?.mcq_multiple) ? c.questions_config.mcq_multiple.map(String) : [],
-      coding: Array.isArray(c.questions_config?.coding) ? c.questions_config.coding.map(String) : [],
-      descriptive: Array.isArray(c.questions_config?.descriptive) ? c.questions_config.descriptive.map(String) : [],
-    },
-    questions_random_config: {
-      mcq_single: Number(c.questions_random_config?.mcq_single) || 0,
-      mcq_multiple: Number(c.questions_random_config?.mcq_multiple) || 0,
-      coding: Number(c.questions_random_config?.coding) || 0,
-      descriptive: Number(c.questions_random_config?.descriptive) || 0,
-    },
+    questions_config: (() => {
+      const cfg = c.questions_config || {};
+      const legacyKnowledge = [
+        ...(Array.isArray(cfg.mcq_single) ? cfg.mcq_single : []),
+        ...(Array.isArray(cfg.mcq_multiple) ? cfg.mcq_multiple : []),
+        ...(Array.isArray(cfg.coding) ? cfg.coding : []),
+        ...(Array.isArray(cfg.descriptive) ? cfg.descriptive : []),
+      ];
+      const knowledge = Array.from(
+        new Set([
+          ...(Array.isArray(cfg.knowledge) ? cfg.knowledge.map(String) : []),
+          ...legacyKnowledge.map(String),
+        ]),
+      );
+      return {
+        lab: Array.isArray(cfg.lab) ? cfg.lab.map(String) : [],
+        knowledge,
+        system_design: Array.isArray(cfg.system_design) ? cfg.system_design.map(String) : [],
+      };
+    })(),
+    questions_random_config: (() => {
+      const rcfg = c.questions_random_config || {};
+      const legacyKnowledgeCount =
+        (Number(rcfg.mcq_single) || 0) +
+        (Number(rcfg.mcq_multiple) || 0) +
+        (Number(rcfg.coding) || 0) +
+        (Number(rcfg.descriptive) || 0);
+      return {
+        lab: Number(rcfg.lab) || 0,
+        knowledge: (Number(rcfg.knowledge) || 0) + legacyKnowledgeCount,
+        system_design: Number(rcfg.system_design) || 0,
+      };
+    })(),
     open_for_all_colleges: c.open_for_all_colleges ?? true,
     visibility:
       c.visibility === "selected_colleges" || c.open_for_all_colleges === false
@@ -262,7 +298,8 @@ export interface RegisterContestResponse {
 
 export interface StartContestQuestion {
   id: string;
-  type: "mcq_single" | "mcq_multiple" | "coding" | "descriptive";
+  category?: "lab" | "knowledge" | "system_design";
+  type: "lab" | "knowledge" | "system_design" | "mcq_single" | "mcq_multiple" | "coding" | "descriptive";
   title: string;
   content: string;
   difficulty: string;
@@ -270,8 +307,40 @@ export interface StartContestQuestion {
   duration: number;
   course?: string;
   topic?: string;
+  domain?: string;
+  tag?: string;
+  lab_type?: string;
+  ticket_type?: string;
+  backend_frameworks?: string[];
+  programming_languages?: string[];
+  databases?: string[];
+  startup_command?: string;
+  test_command?: string;
+  connection_url?: string;
+  git_repo_starter_url?: string;
+  git_repo_starter_branch?: string;
+  solution?: Record<string, any>;
+  solution_files?: Record<string, any>;
+  scenario_type?: string;
+  system_slug?: string;
+  starter_design?: any;
+  solution_design?: any;
   mcq_options?: { text: string }[];
   test_cases?: Array<{ input?: string; expected_output?: string; description?: string }>;
+  tasks?: Array<{
+    id?: string;
+    title?: string;
+    description?: string;
+    difficulty?: string;
+    marks?: number;
+    duration_minutes?: number;
+    scoring_rules?: Record<string, any>;
+    solution?: Record<string, any>;
+    expected_output?: Record<string, any>;
+    parent_task_id?: string | null;
+    order_index?: number;
+  }>;
+  constraints?: string[];
   hints?: any[];
 }
 
@@ -282,6 +351,7 @@ export interface StartContestResponse {
   remaining_seconds: number;
   questions: StartContestQuestion[];
   answers?: Record<string, any>;
+  explanations?: Record<string, string>;
   is_late_entry?: boolean;
   enable_proctoring: boolean;
   tab_switch_threshold?: number;
@@ -349,6 +419,24 @@ export function getPublicContestUrl(contestId: string, refCode?: string): string
   return `/student/contests/${contestId}${suffix}`;
 }
 
+function mapYCodeQuestionToContestItem(q: any): YCodeQuestion {
+  return {
+    id: String(q.id),
+    category: "knowledge",
+    source: "ycode",
+    type: q.type || "mcq_single",
+    title: q.title || "Untitled Question",
+    content: q.content || q.description || "",
+    difficulty: String(q.difficulty || "medium").toLowerCase(),
+    marks: Number(q.marks) || 0,
+    duration: Number(q.duration ?? q.duration_minutes) || 0,
+    course: q.course_name || q.course || "",
+    topic: q.topic_name || q.topic || "",
+    domain: "",
+    categories: Array.isArray(q.categories) ? q.categories : [],
+  };
+}
+
 export const contestService = {
   async getAllContests(params?: { scope?: string; visibility?: string; status?: string }): Promise<BackendContest[]> {
     const query = new URLSearchParams();
@@ -409,8 +497,15 @@ export const contestService = {
     return restApiAuthUtil.post<StartContestResponse>(`/assessment/contests/${contestId}/start/`, {});
   },
 
-  async saveContestProgress(contestId: string, answers: Record<string, any>): Promise<any> {
-    return restApiAuthUtil.post(`/assessment/contests/${contestId}/save-progress/`, { answers });
+  async saveContestProgress(
+    contestId: string,
+    answers: Record<string, any>,
+    explanations?: Record<string, string>,
+  ): Promise<any> {
+    return restApiAuthUtil.post(`/assessment/contests/${contestId}/save-progress/`, {
+      answers,
+      ...(explanations ? { explanations } : {}),
+    });
   },
 
   async logContestActivity(
@@ -440,10 +535,49 @@ export const contestService = {
     contestId: string,
     answers: Record<string, any>,
     timeSpent?: Record<string, number>,
+    explanations?: Record<string, string>,
   ): Promise<any> {
     return restApiAuthUtil.post(`/assessment/contests/${contestId}/submit/`, {
       answers,
       time_spent: timeSpent || {},
+      explanations: explanations || {},
+    });
+  },
+
+  async startContestLab(contestId: string, labId: string): Promise<any> {
+    return restApiAuthUtil.post(`/assessment/contests/${contestId}/start-lab/`, {
+      lab_id: labId,
+    });
+  },
+
+  async submitContestLab(
+    contestId: string,
+    labId: string,
+    payload: {
+      status?: string;
+      score?: number;
+      seconds_solved?: number;
+      minutes_solved?: number;
+      started_at?: string;
+      submitted_at?: string;
+    },
+  ): Promise<any> {
+    return restApiAuthUtil.post(`/assessment/contests/${contestId}/submit-lab/`, {
+      lab_id: labId,
+      ...payload,
+    });
+  },
+
+  async submitContestSystemDesign(
+    contestId: string,
+    payload: {
+      section_id?: string;
+      question_id: string;
+      design: any;
+    },
+  ): Promise<any> {
+    return restApiAuthUtil.post(`/assessment/contests/${contestId}/submit-system-design/`, {
+      ...payload,
     });
   },
 
@@ -537,9 +671,62 @@ export const contestService = {
     search?: string;
     course?: string;
     difficulty?: string;
+    format?: string;
+    categories?: string;
   }): Promise<YCodeQuestion[]> {
+    const qType = filters?.type || "all";
+
+    if (qType === "knowledge") {
+      // Fetch Knowledge Assessment questions from ycode (+ merge any native YLabs knowledge questions)
+      const ycParams = new URLSearchParams();
+      ycParams.set("page_size", "100");
+      if (filters?.format && filters.format !== "all") ycParams.set("type", filters.format);
+      if (filters?.search) ycParams.set("search", filters.search);
+      if (filters?.course && filters.course !== "all") ycParams.set("course", filters.course);
+      if (filters?.difficulty && filters.difficulty !== "all") {
+        ycParams.set("difficulty", filters.difficulty.toLowerCase());
+      }
+      if (filters?.categories && filters.categories !== "all") {
+        ycParams.set("categories", filters.categories);
+      }
+
+      const ylParams = new URLSearchParams();
+      ylParams.set("type", filters?.format && filters.format !== "all" ? filters.format : "knowledge");
+      if (filters?.search) ylParams.set("search", filters.search);
+      if (filters?.course && filters.course !== "all") ylParams.set("course", filters.course);
+      if (filters?.difficulty && filters.difficulty !== "all") {
+        ylParams.set("difficulty", filters.difficulty);
+      }
+
+      const [ycRes, ylRes] = await Promise.all([
+        ycodeApiAuthUtil.get<any>(`/course/questions/?${ycParams.toString()}`).catch(() => null),
+        restApiAuthUtil.get<any>(`/assessment/questions/?${ylParams.toString()}`).catch(() => null),
+      ]);
+
+      const merged: YCodeQuestion[] = [];
+      const seen = new Set<string>();
+
+      for (const raw of normalizeListResponse<any>(ycRes)) {
+        if (!raw?.id) continue;
+        const item = mapYCodeQuestionToContestItem(raw);
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+
+      for (const raw of normalizeListResponse<YCodeQuestion>(ylRes)) {
+        const id = String(raw?.id || "");
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        merged.push({ ...raw, id, category: "knowledge" });
+      }
+
+      return merged;
+    }
+
     const params = new URLSearchParams();
-    if (filters?.type && filters.type !== "all") params.set("type", filters.type);
+    if (qType !== "all") params.set("type", qType);
     if (filters?.search) params.set("search", filters.search);
     if (filters?.course && filters.course !== "all") params.set("course", filters.course);
     if (filters?.difficulty && filters.difficulty !== "all") {
@@ -553,10 +740,22 @@ export const contestService = {
   },
 
   async getQuestionById(id: string): Promise<YCodeQuestion> {
-    return restApiAuthUtil.get<YCodeQuestion>(`/assessment/questions/${id}/`);
+    try {
+      return await restApiAuthUtil.get<YCodeQuestion>(`/assessment/questions/${id}/`);
+    } catch {
+      const yc = await ycodeApiAuthUtil.get<any>(`/course/questions/${id}/`);
+      return mapYCodeQuestionToContestItem(yc);
+    }
   },
 
   async getCourses(): Promise<{ id: string; name?: string; title?: string }[]> {
+    try {
+      const ycRes = await ycodeApiAuthUtil.get<any>("/course/courses/?basic=true");
+      const ycList = normalizeListResponse<{ id: string; name?: string; title?: string }>(ycRes);
+      if (ycList.length > 0) return ycList;
+    } catch {
+      // fall through to YLabs endpoint
+    }
     const res = await restApiAuthUtil.get<any>("/assessment/courses/");
     return normalizeListResponse<{ id: string; name?: string; title?: string }>(res);
   },

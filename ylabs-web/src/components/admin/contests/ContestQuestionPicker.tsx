@@ -3,8 +3,9 @@ import { Badge } from "@/components/admin/AdminShell";
 import {
   CheckCircle2,
   Circle,
-  Code,
   FileText,
+  FlaskConical,
+  Layers,
   Loader2,
   Search,
   X,
@@ -14,6 +15,10 @@ import {
   type QuestionsConfig,
   type YCodeQuestion,
 } from "@/services/contestService";
+import {
+  getQuestionAvailabilityLabel,
+  getQuestionAvailabilityBadgeClass,
+} from "@/services/questionBankService";
 
 interface ContestQuestionPickerProps {
   questionsConfig: QuestionsConfig;
@@ -24,19 +29,20 @@ const QUESTION_TYPE_TABS: Array<{
   key: keyof QuestionsConfig;
   label: string;
 }> = [
-  { key: "mcq_single", label: "MCQ Single" },
-  { key: "mcq_multiple", label: "MCQ Multiple" },
-  { key: "coding", label: "Coding" },
-  { key: "descriptive", label: "Descriptive" },
+  { key: "lab", label: "Engineering Lab" },
+  { key: "knowledge", label: "Knowledge Assessment" },
+  { key: "system_design", label: "System Design" },
 ];
 
 export function ContestQuestionPicker({
   questionsConfig,
   onChange,
 }: ContestQuestionPickerProps) {
-  const [activeType, setActiveType] = useState<keyof QuestionsConfig>("mcq_single");
+  const [activeType, setActiveType] = useState<keyof QuestionsConfig>("lab");
   const [search, setSearch] = useState("");
   const [courseFilter, setCourseFilter] = useState("all");
+  const [formatFilter, setFormatFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [courses, setCourses] = useState<{ id: string; name?: string; title?: string }[]>([]);
   const [questions, setQuestions] = useState<YCodeQuestion[]>([]);
   const [loading, setLoading] = useState(false);
@@ -44,10 +50,9 @@ export function ContestQuestionPicker({
 
   const allSelectedIds = useMemo(
     () => [
-      ...questionsConfig.mcq_single,
-      ...questionsConfig.mcq_multiple,
-      ...questionsConfig.coding,
-      ...questionsConfig.descriptive,
+      ...(questionsConfig.lab || []),
+      ...(questionsConfig.knowledge || []),
+      ...(questionsConfig.system_design || []),
     ],
     [questionsConfig],
   );
@@ -69,7 +74,18 @@ export function ContestQuestionPicker({
         const list = await contestService.getQuestions({
           type: activeType,
           search: search.trim() || undefined,
-          course: courseFilter !== "all" ? courseFilter : undefined,
+          course:
+            activeType === "knowledge" && courseFilter !== "all"
+              ? courseFilter
+              : undefined,
+          format:
+            activeType === "knowledge" && formatFilter !== "all"
+              ? formatFilter
+              : undefined,
+          categories:
+            activeType === "knowledge" && categoryFilter !== "all"
+              ? categoryFilter
+              : undefined,
         });
         if (!active) return;
         setQuestions(list);
@@ -91,7 +107,7 @@ export function ContestQuestionPicker({
       active = false;
       clearTimeout(timer);
     };
-  }, [activeType, search, courseFilter]);
+  }, [activeType, search, courseFilter, formatFilter, categoryFilter]);
 
   useEffect(() => {
     const missing = allSelectedIds.filter((id) => !questionCache[String(id)]);
@@ -116,49 +132,59 @@ export function ContestQuestionPicker({
     };
   }, [allSelectedIds, questionCache]);
 
+  const resolveCategoryKey = (q: YCodeQuestion): keyof QuestionsConfig => {
+    if (q.category === "lab" || q.type === "lab") return "lab";
+    if (q.category === "system_design" || q.type === "system_design") return "system_design";
+    if (q.category === "knowledge" || q.type === "knowledge") return "knowledge";
+    return activeType;
+  };
+
   const toggleQuestion = (q: YCodeQuestion) => {
     const idStr = String(q.id);
-    const qType = (q.type || activeType) as keyof QuestionsConfig;
-    const targetKey: keyof QuestionsConfig = QUESTION_TYPE_TABS.some((t) => t.key === qType)
-      ? qType
-      : activeType;
-
+    const targetKey = resolveCategoryKey(q);
     const isSelected = selectedSet.has(idStr);
     if (isSelected) {
       onChange({
-        mcq_single: questionsConfig.mcq_single.filter((id) => String(id) !== idStr),
-        mcq_multiple: questionsConfig.mcq_multiple.filter((id) => String(id) !== idStr),
-        coding: questionsConfig.coding.filter((id) => String(id) !== idStr),
-        descriptive: questionsConfig.descriptive.filter((id) => String(id) !== idStr),
+        lab: (questionsConfig.lab || []).filter((id) => String(id) !== idStr),
+        knowledge: (questionsConfig.knowledge || []).filter((id) => String(id) !== idStr),
+        system_design: (questionsConfig.system_design || []).filter((id) => String(id) !== idStr),
       });
     } else {
       onChange({
         ...questionsConfig,
-        [targetKey]: [...questionsConfig[targetKey], idStr],
+        [targetKey]: [...(questionsConfig[targetKey] || []), idStr],
       });
     }
   };
 
   const removeSelectedId = (idStr: string) => {
     onChange({
-      mcq_single: questionsConfig.mcq_single.filter((id) => String(id) !== idStr),
-      mcq_multiple: questionsConfig.mcq_multiple.filter((id) => String(id) !== idStr),
-      coding: questionsConfig.coding.filter((id) => String(id) !== idStr),
-      descriptive: questionsConfig.descriptive.filter((id) => String(id) !== idStr),
+      lab: (questionsConfig.lab || []).filter((id) => String(id) !== idStr),
+      knowledge: (questionsConfig.knowledge || []).filter((id) => String(id) !== idStr),
+      system_design: (questionsConfig.system_design || []).filter((id) => String(id) !== idStr),
     });
   };
 
   const clearAll = () => {
     onChange({
-      mcq_single: [],
-      mcq_multiple: [],
-      coding: [],
-      descriptive: [],
+      lab: [],
+      knowledge: [],
+      system_design: [],
     });
   };
 
-  const typeLabel = (t: string) => {
-    switch (t) {
+  const categoryLabel = (qOrKey: YCodeQuestion | string) => {
+    const key =
+      typeof qOrKey === "string"
+        ? qOrKey
+        : qOrKey.category || (qOrKey.type === "lab" || qOrKey.type === "system_design" ? qOrKey.type : "knowledge");
+    switch (key) {
+      case "lab":
+        return "Engineering Lab";
+      case "system_design":
+        return "System Design";
+      case "knowledge":
+        return "Knowledge Assessment";
       case "mcq_single":
         return "MCQ Single";
       case "mcq_multiple":
@@ -168,8 +194,15 @@ export function ContestQuestionPicker({
       case "descriptive":
         return "Descriptive";
       default:
-        return t;
+        return key;
     }
+  };
+
+  const CategoryIcon = ({ q }: { q: YCodeQuestion }) => {
+    const key = q.category || q.type;
+    if (key === "lab") return <FlaskConical className="h-3 w-3" />;
+    if (key === "system_design") return <Layers className="h-3 w-3" />;
+    return <FileText className="h-3 w-3" />;
   };
 
   const diffTone = (d?: string) => {
@@ -220,7 +253,7 @@ export function ContestQuestionPicker({
                     {q ? (
                       <>
                         <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                          <Badge tone="primary">{typeLabel(q.type)}</Badge>
+                          <Badge tone="primary">{categoryLabel(q)}</Badge>
                           <Badge tone={diffTone(q.difficulty)}>{q.difficulty}</Badge>
                           <span className="text-[10px] text-neutral-500">
                             {q.marks} pts · {q.duration}m
@@ -252,9 +285,9 @@ export function ContestQuestionPicker({
       {/* Right: Question Bank Browser */}
       <div className="lg:col-span-7 flex flex-col min-h-0 bg-white">
         <div className="p-3 border-b border-border space-y-2.5 shrink-0">
-          <div className="grid grid-cols-4 gap-1 bg-neutral-100 p-1 rounded-lg">
+          <div className="grid grid-cols-3 gap-1 bg-neutral-100 p-1 rounded-lg">
             {QUESTION_TYPE_TABS.map((tab) => {
-              const count = questionsConfig[tab.key].length;
+              const count = (questionsConfig[tab.key] || []).length;
               const active = activeType === tab.key;
               return (
                 <button
@@ -281,22 +314,49 @@ export function ContestQuestionPicker({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search questions by title or content..."
+                placeholder="Search questions by title, domain, or description..."
                 className="w-full text-xs pl-8 pr-3 py-1.5 rounded-lg border border-border bg-neutral-50/50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
-            <select
-              value={courseFilter}
-              onChange={(e) => setCourseFilter(e.target.value)}
-              className="text-xs px-2.5 py-1.5 rounded-lg border border-border bg-neutral-50/50 focus:bg-white text-neutral-700 max-w-[180px]"
-            >
-              <option value="all">All Courses</option>
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name || c.title}
-                </option>
-              ))}
-            </select>
+            {activeType === "knowledge" && (
+              <>
+                <select
+                  value={formatFilter}
+                  onChange={(e) => setFormatFilter(e.target.value)}
+                  className="text-xs px-2.5 py-1.5 rounded-lg border border-border bg-neutral-50/50 focus:bg-white text-neutral-700"
+                >
+                  <option value="all">All Formats</option>
+                  <option value="mcq_single">MCQ Single</option>
+                  <option value="mcq_multiple">MCQ Multiple</option>
+                  <option value="coding">Coding</option>
+                  <option value="descriptive">Descriptive</option>
+                </select>
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="text-xs px-2.5 py-1.5 rounded-lg border border-border bg-neutral-50/50 focus:bg-white text-neutral-700"
+                >
+                  <option value="all">All Categories</option>
+                  <option value="contest">Contest</option>
+                  <option value="ylabs_evaluation">YLabs Evaluation</option>
+                  <option value="skill_test">Skill Test</option>
+                  <option value="practice">Practice</option>
+                  <option value="learn">Learn</option>
+                </select>
+                <select
+                  value={courseFilter}
+                  onChange={(e) => setCourseFilter(e.target.value)}
+                  className="text-xs px-2.5 py-1.5 rounded-lg border border-border bg-neutral-50/50 focus:bg-white text-neutral-700 max-w-[180px]"
+                >
+                  <option value="all">All Courses</option>
+                  {courses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name || c.title}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
           </div>
         </div>
 
@@ -307,7 +367,7 @@ export function ContestQuestionPicker({
             </div>
           ) : questions.length === 0 ? (
             <div className="py-12 text-center text-xs text-neutral-500">
-              No {typeLabel(activeType)} questions found.
+              No {categoryLabel(activeType)} questions found.
             </div>
           ) : (
             questions.map((q) => {
@@ -327,15 +387,36 @@ export function ContestQuestionPicker({
                     <div className="flex items-center gap-1.5 mb-1 flex-wrap">
                       <Badge tone="primary">
                         <span className="inline-flex items-center gap-1">
-                          {q.type === "coding" ? (
-                            <Code className="h-3 w-3" />
-                          ) : (
-                            <FileText className="h-3 w-3" />
-                          )}
-                          {typeLabel(q.type)}
+                          <CategoryIcon q={q} />
+                          {q.category === "knowledge" && q.type !== "knowledge"
+                            ? `${categoryLabel("knowledge")} · ${categoryLabel(q.type)}`
+                            : categoryLabel(q)}
                         </span>
                       </Badge>
                       <Badge tone={diffTone(q.difficulty)}>{q.difficulty}</Badge>
+                      {q.source === "ycode" && (
+                        <span className="inline-flex items-center rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-700">
+                          YCode
+                        </span>
+                      )}
+                      {q.source === "ycode" ? (
+                        (q.categories || []).slice(0, 2).map((cat) => (
+                          <span
+                            key={cat}
+                            className="inline-flex items-center rounded-full border border-border bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-700 capitalize"
+                          >
+                            {cat.replace(/_/g, " ")}
+                          </span>
+                        ))
+                      ) : (
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${getQuestionAvailabilityBadgeClass(
+                            q.categories,
+                          )}`}
+                        >
+                          {getQuestionAvailabilityLabel(q.categories)}
+                        </span>
+                      )}
                       <span className="text-[11px] text-neutral-500">
                         {q.marks} marks · {q.duration} min
                       </span>

@@ -22,7 +22,12 @@ import {
   User,
 } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { questionBankService } from "@/services/questionBankService";
+import {
+  questionBankService,
+  getQuestionAvailabilityLabel,
+  getQuestionAvailabilityBadgeClass,
+  matchesQuestionAvailabilityFilter,
+} from "@/services/questionBankService";
 import { fetchCourses, fetchQuestionDetails } from "@/lib/recruiter";
 import { QuestionBuilder } from "@/components/recruiter/QuestionBuilder";
 import { toast } from "sonner";
@@ -631,8 +636,17 @@ function QuestionCardItem({
       tabIndex={0}
       aria-label={`Open ${q.title}`}
     >
-      <div className="text-sm leading-5 text-muted-foreground">
-        {categoryLabels[q.questionCategory]} · {sentence(q.difficulty || "Easy")}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm leading-5 text-muted-foreground">
+        <span>
+          {categoryLabels[q.questionCategory]} · {sentence(q.difficulty || "Easy")}
+        </span>
+        <span
+          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${getQuestionAvailabilityBadgeClass(
+            q.categories,
+          )}`}
+        >
+          {getQuestionAvailabilityLabel(q.categories)}
+        </span>
       </div>
       <h3 className="mt-2 break-words text-base font-medium leading-6 text-foreground">
         {q.title}
@@ -726,6 +740,7 @@ function QuestionsPage() {
   const [selectedFormat, setSelectedFormat] = useState("ALL");
   const [selectedCourse, setSelectedCourse] = useState("ALL");
   const [selectedType, setSelectedType] = useState("All");
+  const [selectedAvailability, setSelectedAvailability] = useState("ALL");
   const [difficulty, setDifficulty] = useState("All");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -781,6 +796,7 @@ function QuestionsPage() {
     selectedFormat,
     selectedCourse,
     selectedType,
+    selectedAvailability,
     difficulty,
     questionSource,
     activeTab,
@@ -861,6 +877,11 @@ function QuestionsPage() {
         q.course_id === selectedCourse ||
         q.course_name?.toUpperCase() === selectedCourse.toUpperCase();
 
+      const matchAvailability = matchesQuestionAvailabilityFilter(
+        q.categories,
+        selectedAvailability,
+      );
+
       return (
         matchSearch &&
         matchCategory &&
@@ -868,7 +889,8 @@ function QuestionsPage() {
         matchType &&
         matchDifficulty &&
         matchFormat &&
-        matchCourse
+        matchCourse &&
+        matchAvailability
       );
     });
   }, [
@@ -879,6 +901,7 @@ function QuestionsPage() {
     selectedFormat,
     selectedCourse,
     selectedType,
+    selectedAvailability,
     difficulty,
   ]);
 
@@ -1340,7 +1363,14 @@ function QuestionsPage() {
         <QuestionBuilder
           initialCategory={defaultCat}
           editingId={editingId}
-          initialData={editingId ? questions.find((q: any) => q.id === editingId) : undefined}
+          initialData={
+            editingId
+              ? combinedQuestions.find((q: any) => q.id === editingId) ||
+                questions.find((q: any) => q.id === editingId) ||
+                knowledgeQuestions.find((q: any) => q.id === editingId) ||
+                systemDesignQuestions.find((q: any) => q.id === editingId)
+              : undefined
+          }
           courses={courses}
           onClose={() => {
             setIsBuilderOpen(false);
@@ -1486,6 +1516,17 @@ function QuestionsPage() {
           <option value="EASY">Easy</option>
           <option value="MEDIUM">Medium</option>
           <option value="HARD">Hard</option>
+        </select>
+        <select
+          aria-label="Availability"
+          value={selectedAvailability}
+          onChange={(event) => setSelectedAvailability(event.target.value)}
+          className="qb-filter h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+        >
+          <option value="ALL">All availability</option>
+          <option value="contest_only">Contest only</option>
+          <option value="contest_evaluation">Contest + Evaluation</option>
+          <option value="evaluation_only">Evaluation only</option>
         </select>
       </div>
 

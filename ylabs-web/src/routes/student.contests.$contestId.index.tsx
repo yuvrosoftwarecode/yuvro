@@ -34,6 +34,18 @@ export const Route = createFileRoute("/student/contests/$contestId/")({
   component: StudentContestDetailPage,
 });
 
+function formatTimeSpent(seconds?: number | null): string {
+  if (!seconds || seconds <= 0) return "—";
+  const s = Math.floor(seconds);
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  if (mins >= 60) {
+    const hrs = Math.floor(mins / 60);
+    return `${hrs}h ${mins % 60}m`;
+  }
+  return `${mins}m ${secs}s`;
+}
+
 function getCountdown(date: Date): string {
   const diff = date.getTime() - Date.now();
   if (diff <= 0) return "Started";
@@ -488,6 +500,109 @@ function StudentContestDetailPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           {/* Main Info */}
           <div className="lg:col-span-2 space-y-6">
+            {contest.my_submission_status && (
+              <div className="rounded-xl border border-[#f7931e]/30 bg-gradient-to-br from-[#f7931e]/5 via-card to-card p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <BarChart3 className="h-4 w-4 text-[#f7931e]" />
+                    <h2 className="text-sm font-semibold text-foreground">
+                      Your Attempt Stats
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {isSubmitted ? (
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+                          contest.my_submission_is_passed
+                            ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/20"
+                            : "bg-amber-500/10 text-amber-700 border-amber-500/20"
+                        }`}
+                      >
+                        {contest.my_submission_is_passed ? "Passed" : "Completed"}
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-blue-500/10 text-blue-700 border border-blue-500/20 px-2.5 py-0.5 text-[11px] font-semibold">
+                        In Progress
+                      </span>
+                    )}
+                    {isSubmitted && (
+                      <Link
+                        to="/student/contests/$contestId/analytics"
+                        params={{ contestId: String(contest.id) }}
+                        className="text-xs font-medium text-[#f7931e] hover:underline"
+                      >
+                        Full Report →
+                      </Link>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="rounded-lg border border-border bg-card p-3">
+                    <div className="text-[11px] text-muted-foreground">Score</div>
+                    <div className="mt-1 text-xl font-bold text-foreground">
+                      {contest.my_submission_marks ?? 0}
+                      <span className="text-xs font-normal text-muted-foreground">
+                        /{contest.total_marks ?? 100}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-muted-foreground mt-0.5">
+                      {Math.round(
+                        Math.min(
+                          100,
+                          ((contest.my_submission_marks ?? 0) /
+                            (contest.total_marks || 100)) *
+                            100,
+                        ),
+                      )}
+                      % score
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-card p-3">
+                    <div className="text-[11px] text-muted-foreground">Rank</div>
+                    <div className="mt-1 text-xl font-bold text-foreground">
+                      {contest.my_submission_rank != null
+                        ? `#${contest.my_submission_rank}`
+                        : "—"}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground mt-0.5">
+                      of {contest.attempted_count ?? contest.participants_count} attempted
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-card p-3">
+                    <div className="text-[11px] text-muted-foreground">
+                      {isSubmitted ? "Correct" : "Answered"}
+                    </div>
+                    <div className="mt-1 text-xl font-bold text-foreground">
+                      {isSubmitted
+                        ? contest.my_submission_correct_count ?? 0
+                        : contest.my_submission_answered_count ?? 0}
+                      <span className="text-xs font-normal text-muted-foreground">
+                        /{contest.my_submission_total_questions ?? contest.total_questions_count ?? 0}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-muted-foreground mt-0.5">
+                      {contest.my_submission_answered_count ?? 0} answered
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-card p-3">
+                    <div className="text-[11px] text-muted-foreground">Time Taken</div>
+                    <div className="mt-1 text-xl font-bold text-foreground">
+                      {formatTimeSpent(contest.my_submission_time_spent)}
+                    </div>
+                    {contest.enable_proctoring && (
+                      <div className="text-[10px] text-muted-foreground mt-0.5">
+                        {contest.my_submission_violations ?? 0} violations
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {contest.instructions && (
               <div className="rounded-xl border border-border bg-card p-6">
                 <h2 className="text-sm font-semibold text-[#f7931e] mb-2">
@@ -544,7 +659,29 @@ function StudentContestDetailPage() {
                   <p className="text-xs text-muted-foreground mt-1">
                     {contest.duration || 60} minutes · Total {contest.total_marks ?? 100} marks
                     (Pass: {contest.passing_marks ?? 60})
+                    {contest.total_questions_count
+                      ? ` · ${contest.total_questions_count} questions`
+                      : ""}
                   </p>
+                  {contest.questions_breakdown && contest.total_questions_count ? (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {contest.questions_breakdown.lab > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-muted text-[10px] text-foreground">
+                          {contest.questions_breakdown.lab} Engineering Lab
+                        </span>
+                      )}
+                      {contest.questions_breakdown.knowledge > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-muted text-[10px] text-foreground">
+                          {contest.questions_breakdown.knowledge} Knowledge Assessment
+                        </span>
+                      )}
+                      {contest.questions_breakdown.system_design > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-muted text-[10px] text-foreground">
+                          {contest.questions_breakdown.system_design} System Design
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
               </div>
 

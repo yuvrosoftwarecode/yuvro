@@ -140,6 +140,8 @@ export function TicketIDE({
   onPlantedAction,
   scorePercent,
   onScoreClick,
+  onStartLab,
+  disableDbSubmissions,
 }: {
   slug: string;
   ticket: any;
@@ -147,6 +149,8 @@ export function TicketIDE({
   isEvaluationMode?: boolean;
   isRecruiterPreview?: boolean;
   evaluationId?: string;
+  onStartLab?: (labId: string) => Promise<any>;
+  disableDbSubmissions?: boolean;
   onCodeChange?: (files: Record<string, string>) => void;
   onRefreshWorkspace?: () => Record<string, string> | void;
   onActiveFileChange?: (filePath: string) => void;
@@ -730,7 +734,10 @@ export function TicketIDE({
   useEffect(() => {
     if (isLoading) return;
     if (isEvaluationMode && evaluationId && labId) {
-      evaluationService.startLab(evaluationId, labId).catch((err) => {
+      const starter = onStartLab
+        ? onStartLab(labId)
+        : evaluationService.startLab(evaluationId, labId);
+      starter.catch((err) => {
         console.error("Failed to start lab workspace:", err);
       });
     }
@@ -1171,7 +1178,7 @@ export function TicketIDE({
       });
     }
 
-    if (isDummy || slug === "knowledge") return;
+    if (isDummy || slug === "knowledge" || disableDbSubmissions) return;
 
     // In evaluation mode the `evaluation` FK is required by the backend.
     // If evaluationId is not yet available, skip — the effect will re-run when it is.
@@ -2273,7 +2280,7 @@ export function TicketIDE({
 
       const gitPct = Math.round((passedCount / tasks.length) * 100);
       const gitOutput = JSON.stringify({ percentage: gitPct, total_score: gitPct });
-      if (isReal && submissionId) {
+      if (isReal && submissionId && !disableDbSubmissions) {
         import("@/utils/RestApiAuthUtil").then(({ default: api }) => {
           api.patch(`${submissionsEndpoint}${submissionId}/`, {
             [submissionsStatusField]: passedCount === tasks.length ? "done" : "in_progress",
@@ -2281,7 +2288,7 @@ export function TicketIDE({
             solution_output: gitOutput,
           }).catch(console.error);
         });
-      } else if (isReal && !submissionId) {
+      } else if (isReal && !submissionId && !disableDbSubmissions) {
         import("@/utils/RestApiAuthUtil").then(({ default: api }) => {
           api.post(submissionsEndpoint, {
             [submissionsIdField]: ticket.id,
@@ -2489,7 +2496,7 @@ export function TicketIDE({
         total_score: computedSqlScore,
       }) : JSON.stringify({ percentage: computedSqlScore, total_score: computedSqlScore });
 
-      if (isReal && slug !== "knowledge") {
+      if (isReal && slug !== "knowledge" && !disableDbSubmissions) {
         import("@/utils/RestApiAuthUtil").then(({ default: api }) => {
           const payload: any = {
             [submissionsStatusField]: "in_review",
@@ -2551,7 +2558,7 @@ export function TicketIDE({
     if (isUi && uiDiffResult) {
       setSubmitting(true);
       const computedUiScore = ticketScore ? ticketScore.passed : 0;
-      if (isReal && slug !== "knowledge") {
+      if (isReal && slug !== "knowledge" && !disableDbSubmissions) {
         import("@/utils/RestApiAuthUtil").then(({ default: api }) => {
           const uiSolutionOutput = JSON.stringify({ percentage: computedUiScore, total_score: computedUiScore });
           if (submissionId) {
@@ -2653,7 +2660,7 @@ export function TicketIDE({
         });
       }
 
-      if (slug !== "knowledge") {
+      if (slug !== "knowledge" && !disableDbSubmissions) {
         import("@/utils/RestApiAuthUtil").then(({ default: api }) => {
           const payload: any = {
             [submissionsStatusField]: computedScore > 0 ? "done" : "in_progress",
@@ -2739,7 +2746,7 @@ export function TicketIDE({
       ];
       setTests(next);
       setTestsRan(true);
-      if (isReal && slug !== "knowledge") {
+      if (isReal && slug !== "knowledge" && !disableDbSubmissions) {
         import("@/utils/RestApiAuthUtil").then(({ default: api }) => {
           const legacyScore = next.filter(t => t.pass).length * 20;
           const legacyOutput = JSON.stringify({ percentage: legacyScore, total_score: legacyScore });
@@ -2954,7 +2961,7 @@ export function TicketIDE({
         Object.keys(filesToSave).map(p => wsWriteFile(effectiveUserId, labId, sprintId, p, filesToSave[p] ?? "", evaluationId))
       ).catch(() => showToast("⚠ Some files could not be saved to workspace"));
     }
-    if (isReal) {
+    if (isReal && !disableDbSubmissions) {
       // Also save to database so the IDE loads it perfectly on refresh
       if (slug !== "knowledge") {
         if (submissionId) {
@@ -3070,7 +3077,7 @@ export function TicketIDE({
         try {
           const { deleteWorkspaceFile } = await import("@/services/workspaceService");
           await deleteWorkspaceFile(effectiveUserId, labId, sprintId, "", evaluationId);
-          if (submissionId) {
+          if (submissionId && !disableDbSubmissions) {
             const { default: api } = await import("@/utils/RestApiAuthUtil");
             await api.patch(`${submissionsEndpoint}${submissionId}/`, {
               solution: "",

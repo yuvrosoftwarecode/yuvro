@@ -71,7 +71,7 @@ function StudentContestAnalyticsListPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <div className="rounded-xl border border-border bg-card p-4">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>Attempted Contests</span>
@@ -99,6 +99,32 @@ function StudentContestAnalyticsListPage() {
             </div>
             <div className="mt-2 text-2xl font-bold">
               {contests.filter((c) => c.my_submission_status === "in_progress").length}
+            </div>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-4">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>Average Score</span>
+              <BarChart3 className="h-4 w-4 text-purple-500" />
+            </div>
+            <div className="mt-2 text-2xl font-bold">
+              {(() => {
+                const done = contests.filter((c) =>
+                  ["submitted", "completed"].includes(c.my_submission_status || ""),
+                );
+                if (done.length === 0) return "—";
+                const avg = Math.round(
+                  done.reduce(
+                    (acc, c) =>
+                      acc +
+                      Math.min(
+                        100,
+                        ((c.my_submission_marks ?? 0) / (c.total_marks || 100)) * 100,
+                      ),
+                    0,
+                  ) / done.length,
+                );
+                return `${avg}%`;
+              })()}
             </div>
           </div>
         </div>
@@ -135,14 +161,29 @@ function StudentContestAnalyticsListPage() {
                 className="rounded-xl border border-border bg-card p-5 hover:border-[#f7931e]/60 cursor-pointer transition-colors flex items-center justify-between gap-4"
               >
                 <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-semibold truncate">{c.title}</h3>
                     <span className="rounded bg-muted px-2 py-0.5 text-[10px] font-medium capitalize">
                       {c.my_submission_status?.replace("_", " ")}
                     </span>
+                    {c.my_submission_is_passed != null && (
+                      <span
+                        className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${
+                          c.my_submission_is_passed
+                            ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700"
+                            : "border-amber-500/20 bg-amber-500/10 text-amber-700"
+                        }`}
+                      >
+                        {c.my_submission_is_passed ? "Passed" : "Not Passed"}
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground truncate">
                     {c.organizer} · Score: {c.my_submission_marks ?? 0}/{c.total_marks ?? 100}
+                    {c.my_submission_rank != null ? ` · Rank #${c.my_submission_rank}` : ""}
+                    {c.my_submission_correct_count != null
+                      ? ` · ${c.my_submission_correct_count}/${c.my_submission_total_questions ?? c.total_questions_count ?? 0} correct`
+                      : ""}
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-[#f7931e] shrink-0">

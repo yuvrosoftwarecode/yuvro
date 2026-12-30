@@ -928,7 +928,7 @@ export async function duplicateEvaluation(id: string): Promise<Evaluation | unde
 
 export async function fetchLabs(): Promise<LabItem[]> {
   try {
-    return await restApiAuthUtil.get<LabItem[]>("/skill_evaluation/lab-questions/");
+    return await restApiAuthUtil.get<LabItem[]>("/skill_evaluation/lab-questions/?categories=evaluation");
   } catch {
     return [];
   }
@@ -989,7 +989,7 @@ export async function fetchQuestions(
     }
 
     const [knowledgeRes, courseRes] = await Promise.all([
-      questionBankService.getKnowledgeQuestions().catch(() => []),
+      questionBankService.getKnowledgeQuestions(undefined, "evaluation").catch(() => []),
       ycodeApiAuthUtil.get<any>(`/course/questions/?${params.toString()}`).catch(() => null)
     ]);
 

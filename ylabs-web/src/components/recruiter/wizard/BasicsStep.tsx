@@ -1,6 +1,11 @@
 import React from "react";
 import { TYPES, OPT, QuestionCategory } from "./types";
 import { useWizard } from "./WizardContext";
+import {
+  QUESTION_AVAILABILITY_OPTIONS,
+  getQuestionAvailabilityKey,
+  normalizeQuestionCategories,
+} from "@/services/questionBankService";
 
 export function BasicsStep() {
   const { state, setType, setField } = useWizard();
@@ -176,6 +181,36 @@ export function BasicsStep() {
                 ))}
               </select>
             </div>
+          </div>
+
+          {/* Availability Category (Contest / Contest + Evaluation / Evaluation) */}
+          <div className="fg">
+            <label className="lab">Question Availability (Category)</label>
+            <div className="types" role="radiogroup" aria-label="Question availability">
+              {QUESTION_AVAILABILITY_OPTIONS.map((opt) => {
+                const currentKey = getQuestionAvailabilityKey(normalizeQuestionCategories(f.categories));
+                const isSelected = currentKey === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    className={`ty ${isSelected ? "on" : ""}`}
+                    onClick={() => setField("categories", [...opt.categories])}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="sub" style={{ marginTop: 6 }}>
+              {
+                QUESTION_AVAILABILITY_OPTIONS.find(
+                  (o) => o.key === getQuestionAvailabilityKey(normalizeQuestionCategories(f.categories)),
+                )?.description
+              }
+            </p>
           </div>
         </div>
       </div>

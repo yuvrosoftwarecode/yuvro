@@ -1,7 +1,12 @@
 from rest_framework import serializers
 from authentication.models import College, Department, get_user_college
 from clubs.models import StudentClub
-from skill_evaluation.models import KnowledgeQuestionBank, KnowledgeQuestionFormat
+from skill_evaluation.models import (
+    KnowledgeQuestionBank,
+    KnowledgeQuestionFormat,
+    LabQuestionBank,
+    SystemDesignQuestionBank,
+)
 from core.storage import build_public_url
 
 from .models import (
@@ -24,10 +29,14 @@ FORMAT_TO_CONTEST_TYPE = {
 CONTEST_TYPE_TO_FORMAT = {v: k for k, v in FORMAT_TO_CONTEST_TYPE.items()}
 
 
+LEGACY_KNOWLEDGE_KEYS = ("mcq_single", "mcq_multiple", "coding", "descriptive")
+
+
 def map_question_to_contest_item(q: KnowledgeQuestionBank) -> dict:
     """Normalize YLabs KnowledgeQuestionBank row to the contest question picker contract."""
     return {
         "id": str(q.id),
+        "category": "knowledge",
         "type": FORMAT_TO_CONTEST_TYPE.get(q.format, "mcq_single"),
         "title": q.title,
         "content": q.content or q.description or "",
@@ -36,6 +45,45 @@ def map_question_to_contest_item(q: KnowledgeQuestionBank) -> dict:
         "duration": q.duration_minutes or 0,
         "course": q.course or "",
         "topic": q.topic or "",
+        "domain": q.domain or "",
+        "categories": list(q.categories or []),
+    }
+
+
+def map_lab_question_to_contest_item(q: LabQuestionBank) -> dict:
+    """Normalize YLabs LabQuestionBank row to the contest question picker contract."""
+    return {
+        "id": str(q.id),
+        "category": "lab",
+        "type": "lab",
+        "title": q.title,
+        "content": q.description or "",
+        "difficulty": (q.difficulty or "medium").lower(),
+        "marks": q.marks or 0,
+        "duration": q.duration_minutes or 0,
+        "course": "",
+        "topic": q.scenario or "",
+        "domain": q.domain or "",
+        "lab_type": q.type or "",
+        "categories": list(q.categories or []),
+    }
+
+
+def map_system_design_question_to_contest_item(q: SystemDesignQuestionBank) -> dict:
+    """Normalize YLabs SystemDesignQuestionBank row to the contest question picker contract."""
+    return {
+        "id": str(q.id),
+        "category": "system_design",
+        "type": "system_design",
+        "title": q.title,
+        "content": q.description or "",
+        "difficulty": (q.difficulty or "medium").lower(),
+        "marks": q.marks or 0,
+        "duration": q.duration_minutes or 0,
+        "course": "",
+        "topic": q.scenario_type or "",
+        "domain": q.domain or "",
+        "categories": list(q.categories or []),
     }
 
 
@@ -87,6 +135,15 @@ class ContestSerializer(serializers.ModelSerializer):
     my_submission_status = serializers.SerializerMethodField()
     my_submission_id = serializers.SerializerMethodField()
     my_submission_marks = serializers.SerializerMethodField()
+    my_submission_is_passed = serializers.SerializerMethodField()
+    my_submission_time_spent = serializers.SerializerMethodField()
+    my_submission_answered_count = serializers.SerializerMethodField()
+    my_submission_correct_count = serializers.SerializerMethodField()
+    my_submission_total_questions = serializers.SerializerMethodField()
+    my_submission_rank = serializers.SerializerMethodField()
+    my_submission_violations = serializers.SerializerMethodField()
+    total_questions_count = serializers.SerializerMethodField()
+    questions_breakdown = serializers.SerializerMethodField()
     club = serializers.PrimaryKeyRelatedField(
         queryset=StudentClub.objects.all(), required=False, allow_null=True
     )
@@ -145,6 +202,15 @@ class ContestSerializer(serializers.ModelSerializer):
             "my_submission_status",
             "my_submission_id",
             "my_submission_marks",
+            "my_submission_is_passed",
+            "my_submission_time_spent",
+            "my_submission_answered_count",
+            "my_submission_correct_count",
+            "my_submission_total_questions",
+            "my_submission_rank",
+            "my_submission_violations",
+            "total_questions_count",
+            "questions_breakdown",
             "open_for_all_colleges",
             "allowed_colleges",
             "allowed_colleges_details",
@@ -181,6 +247,15 @@ class ContestSerializer(serializers.ModelSerializer):
             "my_submission_status",
             "my_submission_id",
             "my_submission_marks",
+            "my_submission_is_passed",
+            "my_submission_time_spent",
+            "my_submission_answered_count",
+            "my_submission_correct_count",
+            "my_submission_total_questions",
+            "my_submission_rank",
+            "my_submission_violations",
+            "total_questions_count",
+            "questions_breakdown",
             "allowed_colleges_details",
             "allowed_departments_details",
         ]
@@ -218,6 +293,162 @@ class ContestSerializer(serializers.ModelSerializer):
     def get_my_submission_marks(self, obj):
         sub = self._my_submission(obj)
         return sub.marks if sub else None
+
+    def get_my_submission_is_passed(self, obj):
+        sub = self._my_submission(obj)
+        if not sub or sub.status not in (
+            ContestSubmission.STATUS_SUBMITTED,
+            ContestSubmission.STATUS_COMPLETED,
+        ):
+            return None
+        return bool(sub.is_passed)
+
+    def get_my_submission_time_spent(self, obj):
+        sub = self._my_submission(obj)
+        if not sub:
+            return None
+        if sub.total_time_spent:
+            return round(float(sub.total_time_spent), 1)
+        if sub.started_at and sub.submitted_at:
+            return round(max(0.0, (sub.submitted_at - sub.started_at).total_seconds()), 1)
+        return None
+
+    def _my_question_activities(self, sub):
+        if not sub:
+            return []
+        cache = self.context.setdefault("_my_qa_cache", {})
+        key = str(sub.id)
+        if key not in cache:
+            cache[key] = list(
+                sub.question_activities.filter(is_final_answer=True)
+            )
+        return cache[key]
+
+    def get_my_submission_answered_count(self, obj):
+        sub = self._my_submission(obj)
+        if not sub:
+            return None
+        activities = self._my_question_activities(sub)
+        if activities:
+            count = 0
+            for qa in activities:
+                raw = (qa.answer_data or {}).get("raw") if isinstance(qa.answer_data, dict) else None
+                if raw is not None and raw != "" and raw != []:
+                    if isinstance(raw, dict):
+                        if (raw.get("code") or "").strip():
+                            count += 1
+                    else:
+                        count += 1
+            return count
+        answers = sub.answers or {}
+        if isinstance(answers, dict):
+            count = 0
+            for val in answers.values():
+                if val is None or val == "" or val == []:
+                    continue
+                if isinstance(val, dict):
+                    if (val.get("code") or "").strip():
+                        count += 1
+                else:
+                    count += 1
+            return count
+        return 0
+
+    def get_my_submission_correct_count(self, obj):
+        sub = self._my_submission(obj)
+        if not sub or sub.status not in (
+            ContestSubmission.STATUS_SUBMITTED,
+            ContestSubmission.STATUS_COMPLETED,
+        ):
+            return None
+        activities = self._my_question_activities(sub)
+        return sum(1 for qa in activities if qa.is_correct)
+
+    def get_my_submission_total_questions(self, obj):
+        sub = self._my_submission(obj)
+        if not sub:
+            return None
+        if sub.question_ids:
+            return len(sub.question_ids)
+        return self.get_total_questions_count(obj)
+
+    def get_my_submission_rank(self, obj):
+        sub = self._my_submission(obj)
+        if not sub or sub.status not in (
+            ContestSubmission.STATUS_SUBMITTED,
+            ContestSubmission.STATUS_COMPLETED,
+        ):
+            return None
+        all_subs = (
+            ContestSubmission.objects.filter(contest=obj)
+            .exclude(status=ContestSubmission.STATUS_CANCELLED)
+            .order_by("-marks", "submitted_at")
+            .values_list("id", flat=True)
+        )
+        for idx, sid in enumerate(all_subs, 1):
+            if sid == sub.id:
+                return idx
+        return None
+
+    def get_my_submission_violations(self, obj):
+        sub = self._my_submission(obj)
+        if not sub:
+            return None
+        non_violations = {
+            "snapshot",
+            "camera_enabled",
+            "camera_disabled",
+            "mic_enabled",
+            "mic_disabled",
+            "screen_share_started",
+            "fullscreen_entered",
+            "passport_photo_captured",
+            "initial_screenshot_captured",
+            "session_started",
+            "navigation",
+        }
+        return sum(
+            1
+            for ev in (sub.proctoring_events or [])
+            if isinstance(ev, dict) and ev.get("activity_type") not in non_violations
+        )
+
+    def get_questions_breakdown(self, obj):
+        cfg = obj.questions_config or {}
+        rcfg = obj.questions_random_config or {}
+        lab_count = (
+            (len(cfg.get("lab") or []) if isinstance(cfg.get("lab"), list) else 0)
+            + (int(rcfg.get("lab") or 0) if rcfg.get("lab") else 0)
+        )
+        sd_count = (
+            (
+                len(cfg.get("system_design") or [])
+                if isinstance(cfg.get("system_design"), list)
+                else 0
+            )
+            + (int(rcfg.get("system_design") or 0) if rcfg.get("system_design") else 0)
+        )
+        know_count = (
+            (
+                len(cfg.get("knowledge") or [])
+                if isinstance(cfg.get("knowledge"), list)
+                else 0
+            )
+            + (int(rcfg.get("knowledge") or 0) if rcfg.get("knowledge") else 0)
+        )
+        for legacy_key in LEGACY_KNOWLEDGE_KEYS:
+            if isinstance(cfg.get(legacy_key), list):
+                know_count += len(cfg.get(legacy_key) or [])
+            if rcfg.get(legacy_key):
+                know_count += int(rcfg.get(legacy_key) or 0)
+        return {
+            "lab": lab_count,
+            "knowledge": know_count,
+            "system_design": sd_count,
+        }
+
+    def get_total_questions_count(self, obj):
+        return sum(self.get_questions_breakdown(obj).values())
 
     def get_participants_count(self, obj):
         auth_count = obj.registrations.count()
@@ -272,6 +503,16 @@ class ContestSerializer(serializers.ModelSerializer):
             if not isinstance(items, list):
                 raise serializers.ValidationError(f"questions_config.{key} must be a list.")
             base[key] = [str(item) for item in items if item is not None]
+        # Fold any legacy knowledge sub-type keys into knowledge without duplicates
+        seen_knowledge = set(base["knowledge"])
+        for legacy_key in LEGACY_KNOWLEDGE_KEYS:
+            legacy_items = value.get(legacy_key)
+            if isinstance(legacy_items, list):
+                for item in legacy_items:
+                    sid = str(item)
+                    if item is not None and sid not in seen_knowledge:
+                        base["knowledge"].append(sid)
+                        seen_knowledge.add(sid)
         return base
 
     def validate_questions_random_config(self, value):
@@ -292,6 +533,16 @@ class ContestSerializer(serializers.ModelSerializer):
                     f"questions_random_config.{key} cannot be negative."
                 )
             base[key] = num
+        for legacy_key in LEGACY_KNOWLEDGE_KEYS:
+            if value.get(legacy_key):
+                try:
+                    num = int(value.get(legacy_key) or 0)
+                except (TypeError, ValueError):
+                    raise serializers.ValidationError(
+                        f"questions_random_config.{legacy_key} must be a non-negative integer."
+                    )
+                if num > 0:
+                    base["knowledge"] += num
         return base
 
     def validate(self, attrs):

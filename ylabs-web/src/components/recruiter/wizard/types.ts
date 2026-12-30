@@ -190,6 +190,7 @@ export interface WizardFormData {
   dur: number;
   scenario: string;
   role: string;
+  categories: ("contest" | "evaluation")[];
   repo: string;
   url: string;
   branch: string;

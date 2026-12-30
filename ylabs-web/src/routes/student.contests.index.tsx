@@ -180,15 +180,35 @@ function StudentContestsPage() {
     [normalizedContests],
   );
 
-  const stats = useMemo(
-    () => ({
+  const stats = useMemo(() => {
+    const submitted = normalizedContests.filter((c) =>
+      ["submitted", "completed"].includes(c.my_submission_status || ""),
+    );
+    const attempted = normalizedContests.filter(
+      (c) => c.my_submission_status != null,
+    );
+    const passed = submitted.filter((c) => c.my_submission_is_passed === true);
+    const avgScorePct =
+      submitted.length > 0
+        ? Math.round(
+            submitted.reduce((acc, c) => {
+              const total = c.total_marks || 100;
+              const marks = c.my_submission_marks ?? 0;
+              return acc + Math.min(100, (marks / total) * 100);
+            }, 0) / submitted.length,
+          )
+        : 0;
+    return {
       joined: normalizedContests.filter((c) => c.is_registered).length,
       upcoming: normalizedContests.filter((c) => c.status === "upcoming").length,
       live: normalizedContests.filter((c) => c.status === "ongoing").length,
       total: normalizedContests.length,
-    }),
-    [normalizedContests],
-  );
+      attempted: attempted.length,
+      completed: submitted.length,
+      passed: passed.length,
+      avgScorePct,
+    };
+  }, [normalizedContests]);
 
   const handleQuickRegister = async (contest: BackendContest, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -258,6 +278,19 @@ function StudentContestsPage() {
               <span className="font-semibold">{stats.total}</span>
               <span className="text-muted-foreground">Total</span>
             </div>
+            {stats.attempted > 0 && (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-xs">
+                <Medal className="h-3.5 w-3.5 text-emerald-600" />
+                <span className="font-semibold text-emerald-700">{stats.completed}</span>
+                <span className="text-emerald-700/80">Completed</span>
+                {stats.completed > 0 && (
+                  <>
+                    <span className="text-emerald-700/40">·</span>
+                    <span className="font-semibold text-emerald-700">{stats.avgScorePct}% avg</span>
+                  </>
+                )}
+              </div>
+            )}
             <Link
               to="/student/contest-analytics"
               className="inline-flex items-center gap-1.5 rounded-md bg-[#f7931e] hover:bg-[#e07d0d] px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition-colors"
@@ -558,6 +591,29 @@ function StudentContestsPage() {
                                   ? "Public"
                                   : "College Only"}
                               </span>
+                              {contest.total_questions_count ? (
+                                <span className="px-1.5 py-0.2 rounded border border-border bg-muted/40 text-[10px] text-foreground">
+                                  {contest.total_questions_count} Qs
+                                </span>
+                              ) : null}
+                              {isSubmitted ? (
+                                <span
+                                  className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold ${
+                                    contest.my_submission_is_passed
+                                      ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/20"
+                                      : "bg-amber-500/10 text-amber-700 border-amber-500/20"
+                                  }`}
+                                >
+                                  Score: {contest.my_submission_marks ?? 0}/{contest.total_marks ?? 100}
+                                  {contest.my_submission_rank != null
+                                    ? ` · #${contest.my_submission_rank}`
+                                    : ""}
+                                </span>
+                              ) : contest.my_submission_status === "in_progress" ? (
+                                <span className="px-1.5 py-0.2 rounded border border-blue-500/20 bg-blue-500/10 text-[10px] font-semibold text-blue-700">
+                                  In Progress
+                                </span>
+                              ) : null}
                             </div>
                           </div>
                         </div>
@@ -637,6 +693,24 @@ function StudentContestsPage() {
                   <span className="font-semibold text-foreground">{stats.joined}</span>
                 </div>
                 <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Attempted</span>
+                  <span className="font-semibold text-foreground">{stats.attempted}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Completed</span>
+                  <span className="font-semibold text-emerald-600">{stats.completed}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Passed</span>
+                  <span className="font-semibold text-emerald-600">{stats.passed}</span>
+                </div>
+                {stats.completed > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Average Score</span>
+                    <span className="font-semibold text-[#f7931e]">{stats.avgScorePct}%</span>
+                  </div>
+                )}
+                <div className="pt-2 border-t border-border/60 flex items-center justify-between">
                   <span className="text-muted-foreground">Live Now</span>
                   <span className="font-semibold text-emerald-600">{stats.live}</span>
                 </div>

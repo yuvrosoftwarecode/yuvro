@@ -11,6 +11,7 @@ from .models import (
     LabQuestionBank,
     KnowledgeQuestionBank,
     SystemDesignQuestionBank,
+    QuestionCategory,
     QuestionDomain,
     ExperienceLevel,
     Difficulty,
@@ -20,6 +21,30 @@ from .models import (
     FollowUpConfig,
     FollowUpCandidate
 )
+
+
+def validate_question_categories(value):
+    if value is None:
+        return [QuestionCategory.CONTEST, QuestionCategory.EVALUATION]
+    if isinstance(value, str):
+        value = [v.strip().lower() for v in value.split(",") if v.strip()]
+    if not isinstance(value, list):
+        raise serializers.ValidationError("Categories must be a list.")
+    valid = {choice[0] for choice in QuestionCategory.choices}
+    normalized = []
+    for item in value:
+        cat = str(item).strip().lower()
+        if cat not in valid:
+            raise serializers.ValidationError(
+                f"Invalid category '{item}'. Must be one of: {', '.join(sorted(valid))}."
+            )
+        if cat not in normalized:
+            normalized.append(cat)
+    if not normalized:
+        raise serializers.ValidationError(
+            "Select at least one category (contest or evaluation)."
+        )
+    return normalized
 import logging
 from lab.workspace_manager import provision_evaluation_lab_starter_repo
 
@@ -368,6 +393,9 @@ class LabQuestionBankSerializer(serializers.ModelSerializer):
     def get_is_yuvro(self, obj):
         return obj.company_id is None
 
+    def validate_categories(self, value):
+        return validate_question_categories(value)
+
     def to_internal_value(self, data):
         if isinstance(data, dict):
             data = data.copy()
@@ -690,6 +718,9 @@ class KnowledgeQuestionBankSerializer(serializers.ModelSerializer):
     def get_is_yuvro(self, obj):
         return obj.company_id is None
 
+    def validate_categories(self, value):
+        return validate_question_categories(value)
+
     def to_internal_value(self, data):
         if isinstance(data, dict):
             data = data.copy()
@@ -747,6 +778,9 @@ class SystemDesignQuestionBankSerializer(serializers.ModelSerializer):
 
     def get_is_yuvro(self, obj):
         return obj.company_id is None
+
+    def validate_categories(self, value):
+        return validate_question_categories(value)
 
 
 class UserSystemDesignEvaluationSubmissionSerializer(serializers.ModelSerializer):

@@ -1,6 +1,9 @@
+import logging
 import math
+import os
 import random
 import uuid
+import requests
 from django.db.models import Avg, Case, CharField, Count, F, Max, Min, Q, Value, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -17,7 +20,11 @@ from authentication.permissions import (
     IsAuthenticatedUser,
 )
 from core.storage import upload_image
-from skill_evaluation.models import KnowledgeQuestionBank
+from skill_evaluation.models import (
+    KnowledgeQuestionBank,
+    LabQuestionBank,
+    SystemDesignQuestionBank,
+)
 
 from .ai_insights_service import (
     generate_college_insights_sync,
@@ -39,7 +46,9 @@ from .serializers import (
     ContestRegistrationSerializer,
     ContestSerializer,
     ContestSubmissionSerializer,
+    map_lab_question_to_contest_item,
     map_question_to_contest_item,
+    map_system_design_question_to_contest_item,
     user_can_manage_contest,
 )
 
@@ -57,6 +66,94 @@ NON_VIOLATION_ACTIVITY_TYPES = {
     "session_started",
     "navigation",
 }
+
+logger = logging.getLogger(__name__)
+
+
+def _ycode_api_base() -> str:
+    return (
+        os.environ.get("YCODE_BACKEND_API_URL")
+        or os.environ.get("YCODE_API_URL")
+        or "http://ycode-backend:8000/api"
+    ).rstrip("/")
+
+
+def _ycode_headers(request) -> dict:
+    auth = request.headers.get("Authorization") if request else None
+    return {"Authorization": auth} if auth else {}
+
+
+def _fetch_ycode_questions(params: dict | None = None, auth_headers: dict | None = None) -> list:
+    try:
+        resp = requests.get(
+            f"{_ycode_api_base()}/course/questions/",
+            params=params or {"page_size": 100},
+            headers=auth_headers or {},
+            timeout=5,
+        )
+        if resp.status_code != 200:
+            return []
+        data = resp.json()
+        if isinstance(data, list):
+            return data
+        return data.get("results") or []
+    except Exception as exc:
+        logger.debug("Unable to fetch questions from ycode: %s", exc)
+        return []
+
+
+def _fetch_ycode_question(qid: str, auth_headers: dict | None = None) -> dict | None:
+    try:
+        resp = requests.get(
+            f"{_ycode_api_base()}/course/questions/{qid}/",
+            headers=auth_headers or {},
+            timeout=5,
+        )
+        if resp.status_code == 200:
+            return resp.json()
+    except Exception as exc:
+        logger.debug("Unable to fetch ycode question %s: %s", qid, exc)
+    return None
+
+
+def _map_ycode_question(q: dict, include_answers: bool = False) -> dict:
+    q_type = q.get("type") or "mcq_single"
+    raw_opts = q.get("mcq_options") or []
+    opts = []
+    for opt in raw_opts:
+        if isinstance(opt, dict):
+            if include_answers:
+                opts.append(dict(opt))
+            else:
+                opts.append({k: v for k, v in opt.items() if k != "is_correct"})
+    raw_tc = q.get("test_cases_basic") or q.get("test_cases") or []
+    test_cases = [
+        {
+            "input": tc.get("input", ""),
+            "expected_output": tc.get("expected_output", tc.get("output", "")),
+            "description": tc.get("description", ""),
+        }
+        for tc in raw_tc
+        if isinstance(tc, dict) and not tc.get("is_hidden")
+    ]
+    return {
+        "id": str(q.get("id")),
+        "category": "knowledge",
+        "source": "ycode",
+        "type": q_type,
+        "title": q.get("title") or "Untitled Question",
+        "content": q.get("content") or "",
+        "difficulty": str(q.get("difficulty") or "medium").lower(),
+        "marks": q.get("marks") or 0,
+        "duration": q.get("duration") or q.get("duration_minutes") or 0,
+        "course": q.get("course_name") or q.get("course") or "",
+        "topic": q.get("topic_name") or q.get("topic") or "",
+        "domain": "",
+        "categories": list(q.get("categories") or []),
+        "mcq_options": opts,
+        "test_cases": test_cases,
+        "hints": q.get("hints") or [],
+    }
 
 
 class LeaderboardPagination(PageNumberPagination):
@@ -549,51 +646,149 @@ class ContestViewSet(viewsets.ModelViewSet):
         if not question_ids:
             picked_ids = []
             cfg = contest.questions_config or {}
-            for key in ("mcq_single", "mcq_multiple", "coding", "descriptive"):
+            for key in (
+                "lab",
+                "knowledge",
+                "system_design",
+                "mcq_single",
+                "mcq_multiple",
+                "coding",
+                "descriptive",
+            ):
                 for qid in cfg.get(key, []) or []:
                     if str(qid) not in picked_ids:
                         picked_ids.append(str(qid))
 
+            auth_headers = _ycode_headers(request)
             rand_cfg = contest.questions_random_config or {}
             for key, count in rand_cfg.items():
-                if count and int(count) > 0:
+                if not count or int(count) <= 0:
+                    continue
+                cnt = int(count)
+                if key == "lab":
+                    qs = LabQuestionBank.objects.filter(categories__contains=["contest"])
+                elif key == "system_design":
+                    qs = SystemDesignQuestionBank.objects.filter(
+                        categories__contains=["contest"]
+                    )
+                elif key == "knowledge":
+                    qs = KnowledgeQuestionBank.objects.filter(
+                        categories__contains=["contest"]
+                    )
+                else:
                     fmt = CONTEST_TYPE_TO_FORMAT.get(key)
-                    qs = KnowledgeQuestionBank.objects.all()
+                    qs = KnowledgeQuestionBank.objects.filter(
+                        categories__contains=["contest"]
+                    )
                     if fmt:
                         qs = qs.filter(format=fmt)
-                    if picked_ids:
-                        qs = qs.exclude(id__in=picked_ids)
-                    extra = list(
-                        qs.order_by("?").values_list("id", flat=True)[: int(count)]
-                    )
-                    picked_ids.extend(str(qid) for qid in extra)
+                if picked_ids:
+                    qs = qs.exclude(id__in=picked_ids)
+                extra = [str(qid) for qid in qs.order_by("?").values_list("id", flat=True)[:cnt]]
+                picked_ids.extend(extra)
+
+                # Fill remaining knowledge questions from ycode if local bank is short
+                remaining = cnt - len(extra)
+                if remaining > 0 and key in ("knowledge", "mcq_single", "mcq_multiple", "coding", "descriptive"):
+                    yc_params = {"page_size": 100, "categories": "contest"}
+                    if key != "knowledge":
+                        yc_params["type"] = key
+                    yc_pool = _fetch_ycode_questions(yc_params, auth_headers)
+                    if len(yc_pool) < remaining:
+                        fallback_params = {"page_size": 100}
+                        if key != "knowledge":
+                            fallback_params["type"] = key
+                        yc_pool = _fetch_ycode_questions(fallback_params, auth_headers)
+                    candidates = [
+                        str(item["id"])
+                        for item in yc_pool
+                        if item.get("id") and str(item["id"]) not in picked_ids
+                    ]
+                    random.shuffle(candidates)
+                    picked_ids.extend(candidates[:remaining])
 
             random.shuffle(picked_ids)
             question_ids = picked_ids
             submission.question_ids = question_ids
             submission.save(update_fields=["question_ids", "updated_at"])
 
-        questions_qs = KnowledgeQuestionBank.objects.filter(id__in=question_ids)
-        q_map = {str(q.id): q for q in questions_qs}
+        auth_headers = _ycode_headers(request)
+        knowledge_map = {
+            str(q.id): q for q in KnowledgeQuestionBank.objects.filter(id__in=question_ids)
+        }
+        lab_map = {
+            str(q.id): q for q in LabQuestionBank.objects.filter(id__in=question_ids)
+        }
+        sd_map = {
+            str(q.id): q
+            for q in SystemDesignQuestionBank.objects.filter(id__in=question_ids)
+        }
         questions_payload = []
         for qid in question_ids:
-            q = q_map.get(str(qid))
-            if not q:
-                continue
-            item = map_question_to_contest_item(q)
-            opts = []
-            for opt in q.mcq_options or []:
-                if isinstance(opt, dict):
-                    clean_opt = {k: v for k, v in opt.items() if k != "is_correct"}
-                    opts.append(clean_opt)
-            item["mcq_options"] = opts
-            item["test_cases"] = [
-                tc
-                for tc in (q.test_cases or [])
-                if isinstance(tc, dict) and not tc.get("is_hidden")
-            ]
-            item["hints"] = q.hints or []
-            questions_payload.append(item)
+            sid = str(qid)
+            if sid in knowledge_map:
+                q = knowledge_map[sid]
+                item = map_question_to_contest_item(q)
+                opts = []
+                for opt in q.mcq_options or []:
+                    if isinstance(opt, dict):
+                        clean_opt = {k: v for k, v in opt.items() if k != "is_correct"}
+                        opts.append(clean_opt)
+                item["mcq_options"] = opts
+                item["test_cases"] = [
+                    tc
+                    for tc in (q.test_cases or [])
+                    if isinstance(tc, dict) and not tc.get("is_hidden")
+                ]
+                item["hints"] = q.hints or []
+                questions_payload.append(item)
+            elif sid in lab_map:
+                q = lab_map[sid]
+                item = map_lab_question_to_contest_item(q)
+                item["tag"] = q.type or q.domain or "Lab"
+                item["ticket_type"] = q.type or "BACKEND"
+                item["lab_type"] = q.type or "BACKEND"
+                item["backend_frameworks"] = list(q.backend_frameworks or []) if hasattr(q, "backend_frameworks") else []
+                item["programming_languages"] = list(q.programming_languages or []) if hasattr(q, "programming_languages") else []
+                item["databases"] = list(q.databases or []) if hasattr(q, "databases") else []
+                item["startup_command"] = q.startup_command or ""
+                item["test_command"] = q.test_command or ""
+                item["connection_url"] = q.connection_url or ""
+                item["git_repo_starter_url"] = q.git_repo_starter_url or ""
+                item["git_repo_starter_branch"] = q.git_repo_starter_branch or "main"
+                item["solution"] = q.solution or {}
+                item["solution_files"] = q.solution or {}
+                item["tasks"] = [
+                    {
+                        "id": str(t.id),
+                        "title": t.title,
+                        "description": t.description,
+                        "difficulty": t.difficulty,
+                        "marks": t.marks,
+                        "duration_minutes": t.duration_minutes,
+                        "scoring_rules": t.scoring_rules or {},
+                        "solution": t.solution or {},
+                        "expected_output": t.expected_output or {},
+                        "parent_task_id": str(t.parent_task_id) if t.parent_task_id else None,
+                        "order_index": t.order_index,
+                    }
+                    for t in q.tasks.all().order_by("order_index")
+                ]
+                questions_payload.append(item)
+            elif sid in sd_map:
+                q = sd_map[sid]
+                item = map_system_design_question_to_contest_item(q)
+                item["scenario_type"] = q.scenario_type or ""
+                item["system_slug"] = q.system_slug or ""
+                item["starter_design"] = q.starter_design or {}
+                item["solution_design"] = q.solution_design or {}
+                item["tasks"] = q.tasks or []
+                item["constraints"] = q.constraints or []
+                questions_payload.append(item)
+            else:
+                yc_q = _fetch_ycode_question(sid, auth_headers)
+                if yc_q:
+                    questions_payload.append(_map_ycode_question(yc_q, include_answers=False))
 
         violations = sum(
             1
@@ -620,6 +815,7 @@ class ContestViewSet(viewsets.ModelViewSet):
                 "remaining_seconds": remaining_seconds,
                 "questions": questions_payload,
                 "answers": submission.answers or {},
+                "explanations": submission.explanations or {},
                 "is_late_entry": is_late_entry,
                 "enable_proctoring": contest.enable_proctoring,
                 "tab_switch_threshold": contest.tab_switch_threshold,
@@ -647,9 +843,17 @@ class ContestViewSet(viewsets.ModelViewSet):
             )
 
         answers = request.data.get("answers")
+        explanations = request.data.get("explanations")
+        update_fields = []
         if isinstance(answers, dict):
             submission.answers = answers
-            submission.save(update_fields=["answers", "updated_at"])
+            update_fields.append("answers")
+        if isinstance(explanations, dict):
+            submission.explanations = explanations
+            update_fields.append("explanations")
+        if update_fields:
+            update_fields.append("updated_at")
+            submission.save(update_fields=update_fields)
 
         return Response({"saved": True})
 
@@ -777,6 +981,9 @@ class ContestViewSet(viewsets.ModelViewSet):
         answers = request.data.get("answers", {})
         if not isinstance(answers, dict):
             answers = {}
+        explanations = request.data.get("explanations", {})
+        if not isinstance(explanations, dict):
+            explanations = {}
         time_spent_map = request.data.get("time_spent") or {}
         if not isinstance(time_spent_map, dict):
             time_spent_map = {}
@@ -788,11 +995,112 @@ class ContestViewSet(viewsets.ModelViewSet):
             str(q.id): q for q in KnowledgeQuestionBank.objects.filter(id__in=q_ids)
         }
 
+        auth_headers = _ycode_headers(request)
         for qid in q_ids:
             q = questions.get(str(qid))
-            if not q:
-                continue
             submitted_val = answers.get(str(qid))
+            q_time = float(time_spent_map.get(str(qid)) or 0)
+            if not q:
+                # Check ycode question bank so ycode MCQs & coding questions auto-grade cleanly
+                yc_q = _fetch_ycode_question(str(qid), auth_headers)
+                if yc_q:
+                    yc_type = yc_q.get("type") or "mcq_single"
+                    yc_opts = yc_q.get("mcq_options") or []
+                    yc_marks = float(yc_q.get("marks") or 0)
+                    is_correct = False
+                    obtained = 0.0
+                    formatted_ans = submitted_val
+                    if yc_type in ("mcq_single", "mcq_multiple") and yc_opts:
+                        opt_texts = [str(o.get("text", "")) for o in yc_opts if isinstance(o, dict)]
+                        correct_texts = {
+                            str(o.get("text", ""))
+                            for o in yc_opts
+                            if isinstance(o, dict) and o.get("is_correct")
+                        }
+                        correct_indices = {
+                            i for i, o in enumerate(yc_opts) if isinstance(o, dict) and o.get("is_correct")
+                        }
+                        if yc_type == "mcq_single":
+                            if isinstance(submitted_val, int):
+                                is_correct = submitted_val in correct_indices
+                                if 0 <= submitted_val < len(opt_texts):
+                                    formatted_ans = opt_texts[submitted_val]
+                            elif submitted_val is not None:
+                                is_correct = str(submitted_val) in correct_texts
+                        elif isinstance(submitted_val, list):
+                            if submitted_val and all(isinstance(x, int) for x in submitted_val):
+                                is_correct = set(submitted_val) == correct_indices
+                                formatted_ans = [opt_texts[i] for i in submitted_val if 0 <= i < len(opt_texts)]
+                            else:
+                                is_correct = {str(x) for x in submitted_val} == correct_texts
+                        if is_correct:
+                            obtained = yc_marks
+                    elif yc_type == "coding" and isinstance(submitted_val, dict):
+                        passed = int(submitted_val.get("passed_count") or 0)
+                        total_tc = int(submitted_val.get("total_count") or 0)
+                        if total_tc > 0 and passed > 0:
+                            obtained = round(yc_marks * (passed / total_tc), 2)
+                            is_correct = passed == total_tc
+                        formatted_ans = submitted_val.get("code", submitted_val)
+                    total_marks += round(obtained)
+                    ContestQuestionActivity.objects.update_or_create(
+                        contest_submission=submission,
+                        question_ref=str(qid),
+                        user=request.user,
+                        defaults={
+                            "question": None,
+                            "is_final_answer": True,
+                            "answer_data": {
+                                "answer": formatted_ans,
+                                "raw": submitted_val,
+                                "explanation": explanations.get(str(qid), ""),
+                            },
+                            "marks_obtained": obtained,
+                            "is_correct": is_correct,
+                            "total_question_time": q_time,
+                            "answer_attempt_count": 1 if submitted_val not in (None, "", []) else 0,
+                        },
+                    )
+                    continue
+                existing_act = ContestQuestionActivity.objects.filter(
+                    contest_submission=submission,
+                    question_ref=str(qid),
+                    user=request.user,
+                ).first()
+                if existing_act and (existing_act.answer_data or {}).get("question_type") in ("lab", "system_design"):
+                    existing_marks = float(existing_act.marks_obtained or 0)
+                    total_marks += round(existing_marks)
+                    existing_act.is_final_answer = True
+                    existing_act.total_question_time = max(
+                        float(existing_act.total_question_time or 0), q_time
+                    )
+                    if explanations.get(str(qid)):
+                        data_copy = dict(existing_act.answer_data or {})
+                        data_copy["explanation"] = explanations.get(str(qid), "")
+                        existing_act.answer_data = data_copy
+                    existing_act.save(
+                        update_fields=["is_final_answer", "total_question_time", "answer_data", "updated_at"]
+                    )
+                    continue
+                ContestQuestionActivity.objects.update_or_create(
+                    contest_submission=submission,
+                    question_ref=str(qid),
+                    user=request.user,
+                    defaults={
+                        "question": None,
+                        "is_final_answer": True,
+                        "answer_data": {
+                            "answer": submitted_val,
+                            "raw": submitted_val,
+                            "explanation": explanations.get(str(qid), ""),
+                        },
+                        "marks_obtained": 0.0,
+                        "is_correct": False,
+                        "total_question_time": q_time,
+                        "answer_attempt_count": 1 if submitted_val not in (None, "", []) else 0,
+                    },
+                )
+                continue
             q_type = FORMAT_TO_CONTEST_TYPE.get(q.format, "mcq_single")
             is_correct = False
             obtained = 0.0
@@ -849,7 +1157,11 @@ class ContestViewSet(viewsets.ModelViewSet):
                 defaults={
                     "question_ref": str(q.id),
                     "is_final_answer": True,
-                    "answer_data": {"answer": formatted_student_ans, "raw": submitted_val},
+                    "answer_data": {
+                        "answer": formatted_student_ans,
+                        "raw": submitted_val,
+                        "explanation": explanations.get(str(qid), ""),
+                    },
                     "marks_obtained": obtained,
                     "is_correct": is_correct,
                     "total_question_time": q_time,
@@ -858,6 +1170,7 @@ class ContestViewSet(viewsets.ModelViewSet):
             )
 
         submission.answers = answers
+        submission.explanations = explanations
         submission.marks = total_marks
         submission.is_passed = total_marks >= (contest.passing_marks or 0)
         submission.status = ContestSubmission.STATUS_SUBMITTED
@@ -868,6 +1181,216 @@ class ContestViewSet(viewsets.ModelViewSet):
         submission.save()
 
         return Response(ContestSubmissionSerializer(submission).data)
+
+    @action(detail=True, methods=["post"], url_path="start-lab")
+    def start_lab(self, request, pk=None):
+        contest = self.get_object()
+        submission = ContestSubmission.objects.filter(
+            contest=contest, user=request.user
+        ).first()
+        if not submission:
+            return Response(
+                {"error": "Please start the contest before opening a lab workspace."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        lab_id = str(request.data.get("lab_id") or "").strip()
+        if not lab_id:
+            return Response({"error": "lab_id is required."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            uuid.UUID(lab_id)
+        except ValueError:
+            return Response({"error": "Invalid lab_id."}, status=status.HTTP_400_BAD_REQUEST)
+
+        lab = LabQuestionBank.objects.filter(id=lab_id).first()
+        if not lab:
+            return Response({"error": "Lab not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        from django.conf import settings
+        from lab.workspace_manager import (
+            get_repo_name_from_url,
+            provision_evaluation_lab_starter_repo,
+            provision_evaluation_user_repo,
+        )
+
+        starter_repo_path = None
+        if lab.git_repo_starter_url:
+            starter_repo_name = get_repo_name_from_url(lab.git_repo_starter_url)
+            starter_repo_path = os.path.join(
+                settings.WORKSPACES_ROOT,
+                "evaluation",
+                str(contest.id),
+                "labs",
+                str(lab.id),
+                starter_repo_name,
+            )
+            if not os.path.exists(starter_repo_path):
+                try:
+                    provision_evaluation_lab_starter_repo(
+                        contest.id,
+                        lab.id,
+                        lab.git_repo_starter_url,
+                        branch=lab.git_repo_starter_branch,
+                    )
+                except Exception as exc:
+                    logger.error(
+                        "Error provisioning contest starter repo for lab %s: %s",
+                        lab.id,
+                        exc,
+                    )
+
+        try:
+            provision_evaluation_user_repo(
+                contest.id, lab.id, request.user.id, starter_repo_path
+            )
+            return Response(
+                {"status": "success", "message": "Lab workspace provisioned successfully"}
+            )
+        except Exception as exc:
+            logger.error("Failed to provision contest lab workspace %s: %s", lab.id, exc)
+            return Response(
+                {"error": f"Failed to provision workspace: {exc}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @action(detail=True, methods=["post"], url_path="submit-lab")
+    def submit_lab(self, request, pk=None):
+        contest = self.get_object()
+        submission = get_object_or_404(
+            ContestSubmission, contest=contest, user=request.user
+        )
+        if submission.status in (
+            ContestSubmission.STATUS_SUBMITTED,
+            ContestSubmission.STATUS_COMPLETED,
+        ):
+            return Response(
+                {"error": "Contest already submitted."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        lab_id = str(request.data.get("lab_id") or "").strip()
+        if not lab_id:
+            return Response({"error": "lab_id is required."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            uuid.UUID(lab_id)
+        except ValueError:
+            return Response({"error": "Invalid lab_id."}, status=status.HTTP_400_BAD_REQUEST)
+
+        lab = LabQuestionBank.objects.filter(id=lab_id).first()
+        if not lab:
+            return Response({"error": "Lab not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        raw_score = request.data.get("score")
+        try:
+            score_pct = max(0.0, min(100.0, float(raw_score))) if raw_score is not None else 0.0
+        except (TypeError, ValueError):
+            score_pct = 0.0
+
+        max_marks = float(lab.marks or 10)
+        marks_obtained = round(max_marks * (score_pct / 100.0), 2)
+        seconds_solved = float(request.data.get("seconds_solved") or 0)
+        minutes_solved = float(
+            request.data.get("minutes_solved") or (round(seconds_solved / 60, 2) if seconds_solved else 0)
+        )
+        started_at = request.data.get("started_at")
+        submitted_at = request.data.get("submitted_at") or timezone.now().isoformat()
+
+        answer_payload = {
+            "question_type": "lab",
+            "status": request.data.get("status") or "done",
+            "score_percent": score_pct,
+            "marks_obtained": marks_obtained,
+            "max_marks": max_marks,
+            "seconds_solved": seconds_solved,
+            "minutes_solved": minutes_solved,
+            "started_at": started_at,
+            "submitted_at": submitted_at,
+        }
+
+        ContestQuestionActivity.objects.update_or_create(
+            contest_submission=submission,
+            question_ref=str(lab.id),
+            user=request.user,
+            defaults={
+                "question": None,
+                "is_final_answer": True,
+                "answer_data": answer_payload,
+                "marks_obtained": marks_obtained,
+                "is_correct": score_pct >= 60.0,
+                "total_question_time": seconds_solved,
+                "answer_attempt_count": 1,
+            },
+        )
+
+        answers = dict(submission.answers or {})
+        answers[str(lab.id)] = answer_payload
+        submission.answers = answers
+        submission.save(update_fields=["answers", "updated_at"])
+
+        return Response(
+            {
+                "status": "submitted",
+                "lab_id": str(lab.id),
+                "score": score_pct,
+                "marks_obtained": marks_obtained,
+                "max_marks": max_marks,
+            }
+        )
+
+    @action(detail=True, methods=["post"], url_path="submit-system-design")
+    def submit_system_design(self, request, pk=None):
+        contest = self.get_object()
+        submission = get_object_or_404(
+            ContestSubmission, contest=contest, user=request.user
+        )
+        if submission.status in (
+            ContestSubmission.STATUS_SUBMITTED,
+            ContestSubmission.STATUS_COMPLETED,
+        ):
+            return Response(
+                {"error": "Contest already submitted."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        question_id = str(request.data.get("question_id") or "").strip()
+        if not question_id:
+            return Response(
+                {"error": "question_id is required."}, status=status.HTTP_400_BAD_REQUEST
+            )
+
+        design = request.data.get("design") or {}
+        answer_payload = {
+            "question_type": "system_design",
+            "status": "submitted",
+            "design": design,
+            "submitted_at": timezone.now().isoformat(),
+        }
+
+        existing = ContestQuestionActivity.objects.filter(
+            contest_submission=submission,
+            question_ref=question_id,
+            user=request.user,
+        ).first()
+        ContestQuestionActivity.objects.update_or_create(
+            contest_submission=submission,
+            question_ref=question_id,
+            user=request.user,
+            defaults={
+                "question": None,
+                "is_final_answer": True,
+                "answer_data": answer_payload,
+                "marks_obtained": float(existing.marks_obtained or 0) if existing else 0.0,
+                "is_correct": bool(existing.is_correct) if existing else False,
+                "answer_attempt_count": 1,
+            },
+        )
+
+        answers = dict(submission.answers or {})
+        answers[question_id] = answer_payload
+        submission.answers = answers
+        submission.save(update_fields=["answers", "updated_at"])
+
+        return Response({"status": "submitted", "question_id": question_id})
 
     @action(detail=True, methods=["get"])
     def leaderboard(self, request, pk=None):
@@ -1241,41 +1764,121 @@ class ContestSubmissionViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class ContestQuestionViewSet(viewsets.ViewSet):
-    """Read-only adapter over YLabs KnowledgeQuestionBank for Contest Question Picker."""
+    """Read-only adapter over YLabs Question Banks (Lab, Knowledge, System Design) for Contest Question Picker."""
 
     permission_classes = [IsAuthenticatedUser]
 
     def list(self, request):
-        qs = KnowledgeQuestionBank.objects.all().order_by("-created_at")
-
-        q_type = request.query_params.get("type")
-        if q_type and q_type != "all":
-            fmt = CONTEST_TYPE_TO_FORMAT.get(q_type)
-            if fmt:
-                qs = qs.filter(format=fmt)
-
+        q_type = (request.query_params.get("type") or "all").strip().lower()
         search = (request.query_params.get("search") or "").strip()
-        if search:
-            qs = qs.filter(
-                Q(title__icontains=search)
-                | Q(topic__icontains=search)
-                | Q(course__icontains=search)
-            )
-
         course = (request.query_params.get("course") or "").strip()
-        if course and course != "all":
-            qs = qs.filter(course=course)
-
         difficulty = (request.query_params.get("difficulty") or "").strip()
-        if difficulty and difficulty != "all":
-            qs = qs.filter(difficulty__iexact=difficulty)
+        domain = (request.query_params.get("domain") or "").strip()
 
-        items = [map_question_to_contest_item(q) for q in qs[:100]]
+        items = []
+
+        # Engineering Lab questions
+        if q_type in ("all", "lab", "engineering_lab"):
+            lab_qs = LabQuestionBank.objects.filter(
+                categories__contains=["contest"]
+            ).order_by("-created_at")
+            if search:
+                lab_qs = lab_qs.filter(
+                    Q(title__icontains=search)
+                    | Q(description__icontains=search)
+                    | Q(domain__icontains=search)
+                    | Q(scenario__icontains=search)
+                )
+            if domain and domain != "all":
+                lab_qs = lab_qs.filter(domain__iexact=domain)
+            if difficulty and difficulty != "all":
+                lab_qs = lab_qs.filter(difficulty__iexact=difficulty)
+            items.extend(map_lab_question_to_contest_item(q) for q in lab_qs[:100])
+
+        # Knowledge Assessment questions (also supports legacy format types + ycode)
+        if q_type in (
+            "all",
+            "knowledge",
+            "knowledge_assessment",
+            "mcq_single",
+            "mcq_multiple",
+            "coding",
+            "descriptive",
+        ):
+            seen_ids = set()
+            k_qs = KnowledgeQuestionBank.objects.filter(
+                categories__contains=["contest"]
+            ).order_by("-created_at")
+            if q_type in CONTEST_TYPE_TO_FORMAT:
+                k_qs = k_qs.filter(format=CONTEST_TYPE_TO_FORMAT[q_type])
+            if search:
+                k_qs = k_qs.filter(
+                    Q(title__icontains=search)
+                    | Q(content__icontains=search)
+                    | Q(topic__icontains=search)
+                    | Q(course__icontains=search)
+                )
+            if course and course != "all":
+                k_qs = k_qs.filter(course=course)
+            if domain and domain != "all":
+                k_qs = k_qs.filter(domain__iexact=domain)
+            if difficulty and difficulty != "all":
+                k_qs = k_qs.filter(difficulty__iexact=difficulty)
+            for q in k_qs[:100]:
+                mapped = map_question_to_contest_item(q)
+                seen_ids.add(mapped["id"])
+                items.append(mapped)
+
+            # Merge Knowledge Assessment questions from ycode
+            yc_params: dict = {"page_size": 100}
+            if q_type in CONTEST_TYPE_TO_FORMAT:
+                yc_params["type"] = q_type
+            if search:
+                yc_params["search"] = search
+            if course and course != "all":
+                yc_params["course"] = course
+            if difficulty and difficulty != "all":
+                yc_params["difficulty"] = difficulty.lower()
+            for yc_q in _fetch_ycode_questions(yc_params, _ycode_headers(request)):
+                mapped = _map_ycode_question(yc_q, include_answers=False)
+                if mapped["id"] not in seen_ids:
+                    seen_ids.add(mapped["id"])
+                    items.append(mapped)
+
+        # System Design questions
+        if q_type in ("all", "system_design"):
+            sd_qs = SystemDesignQuestionBank.objects.filter(
+                categories__contains=["contest"]
+            ).order_by("-created_at")
+            if search:
+                sd_qs = sd_qs.filter(
+                    Q(title__icontains=search)
+                    | Q(description__icontains=search)
+                    | Q(domain__icontains=search)
+                    | Q(scenario_type__icontains=search)
+                )
+            if domain and domain != "all":
+                sd_qs = sd_qs.filter(domain__iexact=domain)
+            if difficulty and difficulty != "all":
+                sd_qs = sd_qs.filter(difficulty__iexact=difficulty)
+            items.extend(map_system_design_question_to_contest_item(q) for q in sd_qs[:100])
+
         return Response({"results": items, "count": len(items)})
 
     def retrieve(self, request, pk=None):
-        q = get_object_or_404(KnowledgeQuestionBank, id=pk)
-        return Response(map_question_to_contest_item(q))
+        lab_q = LabQuestionBank.objects.filter(id=pk).first()
+        if lab_q:
+            return Response(map_lab_question_to_contest_item(lab_q))
+        sd_q = SystemDesignQuestionBank.objects.filter(id=pk).first()
+        if sd_q:
+            return Response(map_system_design_question_to_contest_item(sd_q))
+        k_q = KnowledgeQuestionBank.objects.filter(id=pk).first()
+        if k_q:
+            return Response(map_question_to_contest_item(k_q))
+        yc_q = _fetch_ycode_question(str(pk), _ycode_headers(request))
+        if yc_q:
+            return Response(_map_ycode_question(yc_q, include_answers=False))
+        return Response({"detail": "Question not found."}, status=status.HTTP_404_NOT_FOUND)
 
 
 class ContestCourseViewSet(viewsets.ViewSet):
