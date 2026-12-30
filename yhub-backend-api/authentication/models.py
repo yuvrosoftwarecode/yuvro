@@ -19,6 +19,9 @@ YLABS_ROLE_CHOICES = [
     ("student", "Student"),
     ("admin", "Administrator"),
     ("recruiter", "Recruiter"),
+    ("college_admin", "College Admin"),
+    ("college_club_head", "College Club Head"),
+    ("college_club_member", "College Club Member"),
 ]
 
 MARKETPLACE_ROLE_CHOICES = [
@@ -107,6 +110,15 @@ class User(AbstractUser):
 
     def is_guest(self):
         return any(role == "guest" for role in self.roles.values())
+
+    def is_college_admin(self):
+        return any(role == "college_admin" for role in self.roles.values())
+
+    def is_college_club_head(self):
+        return any(role == "college_club_head" for role in self.roles.values())
+
+    def is_college_club_member(self):
+        return any(role == "college_club_member" for role in self.roles.values())
 
     def clean(self):
         super().clean()

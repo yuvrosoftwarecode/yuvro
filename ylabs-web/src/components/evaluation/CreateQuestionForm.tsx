@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from "react";
 import { Plus, X, Trash2, Save, AlertCircle, CheckCircle, Loader2 } from "lucide-react";
-import { questionBankService } from "@/services/questionBankService";
+import {
+  questionBankService,
+  QUESTION_AVAILABILITY_OPTIONS,
+  getQuestionAvailabilityKey,
+  normalizeQuestionCategories,
+  type QuestionCategoryValue,
+} from "@/services/questionBankService";
 import { fetchTopics, checkDuplicateQuestion, PROGRAMMING_LANGUAGES } from "@/lib/recruiter";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -30,6 +36,9 @@ export function CreateQuestionForm({
   );
   const [marks, setMarks] = useState(initialData?.marks || 1);
   const [duration, setDuration] = useState(initialData?.duration_minutes || initialData?.duration || 5);
+  const [categories, setCategories] = useState<QuestionCategoryValue[]>(
+    normalizeQuestionCategories(initialData?.categories)
+  );
 
   const [options, setOptions] = useState<{ text: string; is_correct: boolean }[]>(
     initialData?.mcq_options && initialData.mcq_options.length > 0
@@ -178,6 +187,7 @@ export function CreateQuestionForm({
         difficulty: difficulty.toUpperCase(),
         marks,
         duration_minutes: duration,
+        categories,
       };
 
       if (type === "mcq_single" || type === "mcq_multiple") {
@@ -442,6 +452,39 @@ export function CreateQuestionForm({
                 className="w-full rounded-md border border-neutral-200 dark:border-white/10 bg-neutral-50 dark:bg-black/30 p-2 text-[13px] outline-none focus:border-violet-400/60"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[11px] uppercase tracking-widest text-neutral-500">
+              Availability Category <span className="text-red-400">*</span>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {QUESTION_AVAILABILITY_OPTIONS.map((opt) => {
+                const active = getQuestionAvailabilityKey(categories) === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setCategories([...opt.categories])}
+                    className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? "border-amber-400 bg-amber-100 text-amber-800 dark:border-amber-500/50 dark:bg-amber-500/20 dark:text-amber-200"
+                        : "border-neutral-200 bg-neutral-50 text-neutral-600 hover:border-amber-300 dark:border-white/10 dark:bg-black/30 dark:text-neutral-300"
+                    }`}
+                  >
+                    {active && <CheckCircle className="h-3 w-3" />}
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[11px] text-neutral-500">
+              {
+                QUESTION_AVAILABILITY_OPTIONS.find(
+                  (o) => o.key === getQuestionAvailabilityKey(categories)
+                )?.description
+              }
+            </p>
           </div>
 
           {(type === "mcq_single" || type === "mcq_multiple") && (

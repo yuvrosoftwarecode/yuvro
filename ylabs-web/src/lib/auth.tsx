@@ -9,6 +9,9 @@ export interface User {
   first_name?: string;
   last_name?: string;
   role?: string;
+  college_id?: string | null;
+  college_name?: string | null;
+  college_email_regex?: string | null;
   roles?: {
     ycode?: string;
     ylabs?: string;

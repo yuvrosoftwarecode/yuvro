@@ -87,6 +87,12 @@ export interface EvaluationSystemDesignSectionProps {
   isSubmitted?: boolean;
   onFinishSection: () => void;
   nextSectionTitle?: string;
+  storageKeyPrefix?: string;
+  onSubmitDesign?: (payload: {
+    section_id: string;
+    question_id: string;
+    design: any;
+  }) => Promise<void>;
 }
 
 
@@ -145,10 +151,12 @@ export function EvaluationSystemDesignSection({
   isSubmitted = false,
   onFinishSection,
   nextSectionTitle,
+  storageKeyPrefix = "eval",
+  onSubmitDesign,
 }: EvaluationSystemDesignSectionProps) {
   const challenge = section.challenge || (section.questions && section.questions.length > 0 && typeof section.questions[0] === "object" ? section.questions[0] : null);
   const challengeId = challenge?.id || section.id;
-  const storageKey = `eval_${evaluationId}_system_design_${section.id}`;
+  const storageKey = `${storageKeyPrefix}_${evaluationId}_system_design_${section.id}`;
 
   const [tab, setTab] = useState<SystemDesignTab>("hld");
   const [leftCollapsed, setLeftCollapsed] = useState(false);
@@ -304,7 +312,13 @@ export function EvaluationSystemDesignSection({
     const payload = { nodes, edges, seq, schema, apis, notes };
 
     try {
-      if (evaluationId && !isRecruiterPreview) {
+      if (onSubmitDesign && !isRecruiterPreview) {
+        await onSubmitDesign({
+          section_id: section.id,
+          question_id: challengeId,
+          design: payload,
+        });
+      } else if (evaluationId && !isRecruiterPreview) {
         await restApiAuthUtil.post(`/skill_evaluation/evaluations/${evaluationId}/submit_system_design/`, {
           section_id: section.id,
           question_id: challengeId,

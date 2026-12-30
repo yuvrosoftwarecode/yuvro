@@ -160,6 +160,10 @@ export function QuestionBuilder({
         domain: "BACKEND",
         marks: Number(state.f.marks) || 30,
         duration_minutes: Number(state.f.dur) || 45,
+        categories:
+          Array.isArray(state.f.categories) && state.f.categories.length > 0
+            ? state.f.categories
+            : ["contest", "evaluation"],
         system_slug: state.f.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
         scenario_type: "Distributed System",
         tasks: state.t.tasks.map((t, idx) => ({
@@ -184,6 +188,10 @@ export function QuestionBuilder({
         difficulty: (state.f.difficulty || "Easy").toUpperCase(),
         marks: Number(state.f.marks) || 10,
         duration_minutes: Number(state.f.dur) || 20,
+        categories:
+          Array.isArray(state.f.categories) && state.f.categories.length > 0
+            ? state.f.categories
+            : ["contest", "evaluation"],
         type: "MULTIPLE_CHOICE",
         topic: "General",
         options: [],

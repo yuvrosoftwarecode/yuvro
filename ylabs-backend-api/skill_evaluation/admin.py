@@ -62,7 +62,7 @@ class VitarkaAIInterviewQuestionBankAdmin(admin.ModelAdmin):
 
 @admin.register(KnowledgeQuestionBank)
 class KnowledgeQuestionBankAdmin(admin.ModelAdmin):
-    list_display = ("id", "title", "format", "difficulty", "domain", "experience", "duration_minutes", "marks", "created_at")
+    list_display = ("id", "title", "format", "difficulty", "domain", "experience", "categories", "duration_minutes", "marks", "created_at")
     list_filter = ("format", "domain", "experience", "difficulty")
     search_fields = ("title", "description", "content")
     ordering = ("-created_at",)
@@ -75,7 +75,7 @@ class KnowledgeQuestionBankAdmin(admin.ModelAdmin):
 
 @admin.register(SystemDesignQuestionBank)
 class SystemDesignQuestionBankAdmin(admin.ModelAdmin):
-    list_display = ("id", "title", "system_slug", "difficulty", "domain", "experience", "duration_minutes", "marks", "created_at")
+    list_display = ("id", "title", "system_slug", "difficulty", "domain", "experience", "categories", "duration_minutes", "marks", "created_at")
     list_filter = ("system_slug", "domain", "experience", "difficulty")
     search_fields = ("title", "description", "system_slug")
     ordering = ("-created_at",)

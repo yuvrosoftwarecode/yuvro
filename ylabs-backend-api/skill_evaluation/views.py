@@ -1968,33 +1968,53 @@ def get_user_company(user):
     return None
 
 
-def filter_question_queryset(qs, user, source=None):
+def filter_question_queryset(qs, user, source=None, categories=None):
     from django.db.models import Q
     source = (source or "").strip().lower()
 
     if user and (user.is_superuser or user.is_staff):
         if source == "yuvro":
-            return qs.filter(company__isnull=True)
+            qs = qs.filter(company__isnull=True)
         elif source == "recruiter":
             company = get_user_company(user)
             if company:
-                return qs.filter(company=company)
-            return qs.filter(company__isnull=False)
-        return qs
-
-    company = get_user_company(user)
-
-    if source == "yuvro":
-        return qs.filter(company__isnull=True)
-    elif source == "recruiter":
-        if not company:
-            return qs.none()
-        return qs.filter(company=company)
+                qs = qs.filter(company=company)
+            else:
+                qs = qs.filter(company__isnull=False)
     else:
-        # Default / all allowed: Yuvro questions + user's company questions
-        if company:
-            return qs.filter(Q(company__isnull=True) | Q(company=company))
-        return qs.filter(company__isnull=True)
+        company = get_user_company(user)
+        if source == "yuvro":
+            qs = qs.filter(company__isnull=True)
+        elif source == "recruiter":
+            if not company:
+                return qs.none()
+            qs = qs.filter(company=company)
+        else:
+            # Default / all allowed: Yuvro questions + user's company questions
+            if company:
+                qs = qs.filter(Q(company__isnull=True) | Q(company=company))
+            else:
+                qs = qs.filter(company__isnull=True)
+
+    cat = (categories or "").strip().lower()
+    if cat and cat != "all":
+        if cat == "contest_only":
+            qs = qs.filter(categories__contains=["contest"]).exclude(categories__contains=["evaluation"])
+        elif cat == "evaluation_only":
+            qs = qs.filter(categories__contains=["evaluation"]).exclude(categories__contains=["contest"])
+        elif cat in ("both", "contest_evaluation", "contest+evaluation"):
+            qs = qs.filter(categories__contains=["contest", "evaluation"])
+        elif cat in ("contest", "evaluation"):
+            qs = qs.filter(categories__contains=[cat])
+        else:
+            parts = [p.strip() for p in cat.split(",") if p.strip() in ("contest", "evaluation")]
+            if parts:
+                q_obj = Q()
+                for part in parts:
+                    q_obj |= Q(categories__contains=[part])
+                qs = qs.filter(q_obj)
+
+    return qs
 
 
 class LabQuestionBankViewSet(viewsets.ModelViewSet):
@@ -2003,7 +2023,8 @@ class LabQuestionBankViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         source = self.request.query_params.get('source')
-        return filter_question_queryset(LabQuestionBank.objects.all(), self.request.user, source)
+        categories = self.request.query_params.get('categories') or self.request.query_params.get('category')
+        return filter_question_queryset(LabQuestionBank.objects.all(), self.request.user, source, categories)
 
     def perform_create(self, serializer):
         self._validate_github_app_access(serializer.validated_data)
@@ -2254,7 +2275,8 @@ class KnowledgeQuestionBankViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         source = self.request.query_params.get('source')
-        return filter_question_queryset(KnowledgeQuestionBank.objects.all().order_by('-created_at'), self.request.user, source)
+        categories = self.request.query_params.get('categories') or self.request.query_params.get('category')
+        return filter_question_queryset(KnowledgeQuestionBank.objects.all().order_by('-created_at'), self.request.user, source, categories)
 
     def perform_create(self, serializer):
         user = self.request.user
@@ -2287,7 +2309,8 @@ class SystemDesignQuestionBankViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         source = self.request.query_params.get('source')
-        return filter_question_queryset(SystemDesignQuestionBank.objects.all().order_by('-created_at'), self.request.user, source)
+        categories = self.request.query_params.get('categories') or self.request.query_params.get('category')
+        return filter_question_queryset(SystemDesignQuestionBank.objects.all().order_by('-created_at'), self.request.user, source, categories)
 
     def perform_create(self, serializer):
         user = self.request.user

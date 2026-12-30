@@ -12,7 +12,9 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from authentication.permissions import IsAdminUser
+from authentication.models import CollegeMember, get_user_college
+from authentication.permissions import IsAdminOrCollegeAdmin, IsAdminUser, IsCollegeUser
+from authentication.services import provision_or_assign_college_user, sync_role_in_yhub
 
 from .models import ClubInvitationStatus, StudentClub, StudentClubInvitation, StudentClubMember
 from .serializers import (
@@ -33,20 +35,78 @@ User = get_user_model()
 
 
 class StudentClubViewSet(viewsets.ModelViewSet):
-    """Admin CRUD and membership/invitation management for Student Clubs."""
+    """Admin and College Admin CRUD and membership/invitation management for Clubs."""
 
     serializer_class = StudentClubSerializer
     permission_classes = [IsAuthenticated, IsAdminUser]
 
+    def get_permissions(self):
+        if self.action in ["list", "retrieve"]:
+            return [IsAuthenticated(), IsCollegeUser()] if (
+                getattr(self.request.user, "is_authenticated", False)
+                and self.request.user.is_college_user()
+            ) else [IsAuthenticated(), IsAdminUser()]
+        if self.action == "members" and self.request.method == "GET":
+            if getattr(self.request.user, "is_authenticated", False) and self.request.user.is_college_user():
+                return [IsAuthenticated(), IsCollegeUser()]
+            return [IsAuthenticated(), IsAdminUser()]
+        if self.action in [
+            "create",
+            "update",
+            "partial_update",
+            "destroy",
+            "summary",
+            "members",
+            "remove_member",
+            "assign_college_member",
+            "assign_club_head",
+            "assign_club_members",
+        ]:
+            return [IsAuthenticated(), IsAdminOrCollegeAdmin()]
+        return [IsAuthenticated(), IsAdminUser()]
+
     def get_queryset(self):
         qs = StudentClub.objects.annotate(
             member_count=Count("members", distinct=True),
+            head_count=Count(
+                "members",
+                filter=Q(members__role=StudentClubMember.ROLE_CLUB_HEAD),
+                distinct=True,
+            ),
+            club_member_count=Count(
+                "members",
+                filter=Q(
+                    members__role__in=[
+                        StudentClubMember.ROLE_CLUB_MEMBER,
+                        StudentClubMember.ROLE_MEMBER,
+                    ]
+                ),
+                distinct=True,
+            ),
             pending_invitations_count=Count(
                 "invitations",
                 filter=Q(invitations__status=ClubInvitationStatus.PENDING),
                 distinct=True,
             ),
-        ).select_related("created_by")
+        ).select_related("created_by", "college")
+
+        user = self.request.user
+        if user.is_authenticated and not (user.is_admin() or user.is_staff or user.is_superuser):
+            college = get_user_college(user)
+            if college:
+                qs = qs.filter(college=college)
+            else:
+                qs = qs.none()
+
+        college_id = (self.request.query_params.get("college_id") or "").strip()
+        if college_id:
+            qs = qs.filter(college_id=college_id)
+
+        scope = (self.request.query_params.get("scope") or "").strip().lower()
+        if scope == "global":
+            qs = qs.filter(college__isnull=True)
+        elif scope == "college":
+            qs = qs.filter(college__isnull=False)
 
         search = (self.request.query_params.get("search") or "").strip()
         if search:
@@ -54,18 +114,30 @@ class StudentClubViewSet(viewsets.ModelViewSet):
         return qs.order_by("-created_at")
 
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        user = self.request.user
+        if user.is_college_admin() and not user.is_admin():
+            college = get_user_college(user)
+            if not college:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"college": "No college is associated with your college admin account."})
+            serializer.save(created_by=user, college=college)
+            return
+        serializer.save(created_by=user)
 
     @action(detail=False, methods=["get"])
     def summary(self, request):
+        clubs_qs = self.get_queryset()
+        members_qs = StudentClubMember.objects.filter(club__in=clubs_qs)
+        invitations_qs = StudentClubInvitation.objects.filter(
+            club__in=clubs_qs,
+            status=ClubInvitationStatus.PENDING,
+        )
         return Response(
             {
-                "total_clubs": StudentClub.objects.count(),
-                "active_clubs": StudentClub.objects.filter(is_active=True).count(),
-                "total_members": StudentClubMember.objects.count(),
-                "pending_invitations": StudentClubInvitation.objects.filter(
-                    status=ClubInvitationStatus.PENDING
-                ).count(),
+                "total_clubs": clubs_qs.count(),
+                "active_clubs": clubs_qs.filter(is_active=True).count(),
+                "total_members": members_qs.count(),
+                "pending_invitations": invitations_qs.count(),
             }
         )
 
@@ -188,8 +260,270 @@ class StudentClubViewSet(viewsets.ModelViewSet):
     def remove_member(self, request, pk=None, member_id=None):
         club = self.get_object()
         member = get_object_or_404(StudentClubMember, id=member_id, club=club)
+        user = member.user
         member.delete()
+
+        if club.college_id:
+            is_cadmin = CollegeMember.objects.filter(
+                user=user,
+                college=club.college,
+                role=CollegeMember.ROLE_COLLEGE_ADMIN,
+                is_active=True,
+            ).exists()
+            if not is_cadmin:
+                remaining_roles = set(
+                    StudentClubMember.objects.filter(
+                        user=user, club__college=club.college
+                    ).values_list("role", flat=True)
+                )
+                if StudentClubMember.ROLE_CLUB_HEAD in remaining_roles:
+                    next_role = CollegeMember.ROLE_CLUB_HEAD
+                elif remaining_roles:
+                    next_role = CollegeMember.ROLE_CLUB_MEMBER
+                else:
+                    next_role = "student"
+
+                if next_role == "student":
+                    CollegeMember.objects.filter(
+                        user=user, college=club.college
+                    ).delete()
+                else:
+                    CollegeMember.objects.filter(
+                        user=user, college=club.college
+                    ).update(role=next_role)
+
+                if user.role != next_role and user.role in (
+                    CollegeMember.ROLE_CLUB_HEAD,
+                    CollegeMember.ROLE_CLUB_MEMBER,
+                ):
+                    user.role = next_role
+                    user.save(update_fields=["role"])
+                    try:
+                        sync_role_in_yhub(
+                            email=user.email, user_id=str(user.id), role=next_role
+                        )
+                    except Exception:
+                        pass
+
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def _assign_single_college_user(
+        self,
+        request,
+        club,
+        *,
+        role: str,
+        email: str,
+        first_name: str = "",
+        last_name: str = "",
+        password: str | None = None,
+    ):
+        normalized_email = (email or "").strip().lower()
+        if not normalized_email:
+            raise ValueError("Email is required.")
+
+        existing_user = User.objects.filter(email__iexact=normalized_email).first()
+        if existing_user:
+            existing_membership = StudentClubMember.objects.filter(
+                club=club, user=existing_user
+            ).first()
+            if existing_membership:
+                if existing_membership.role == role:
+                    label = (
+                        "Club Head"
+                        if role == CollegeMember.ROLE_CLUB_HEAD
+                        else "Club Member"
+                    )
+                    raise ValueError(
+                        f"'{normalized_email}' is already assigned as {label} in {club.name}."
+                    )
+                if (
+                    existing_membership.role == StudentClubMember.ROLE_CLUB_HEAD
+                    and role == CollegeMember.ROLE_CLUB_MEMBER
+                ):
+                    raise ValueError(
+                        f"'{normalized_email}' is already Club Head of {club.name}. Remove their Club Head role first before assigning as Club Member."
+                    )
+
+        user, _, created = provision_or_assign_college_user(
+            college=club.college,
+            email=normalized_email,
+            role=role,
+            first_name=first_name,
+            last_name=last_name,
+            password=password,
+            created_by=request.user,
+        )
+        member, _ = StudentClubMember.objects.update_or_create(
+            club=club,
+            user=user,
+            defaults={
+                "role": role,
+                "added_by": request.user,
+            },
+        )
+        return member, created
+
+    @action(detail=True, methods=["post"], url_path="assign-club-head")
+    def assign_club_head(self, request, pk=None):
+        club = self.get_object()
+        if not club.college:
+            return Response(
+                {"error": "This action is only valid for college clubs."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email = (request.data.get("email") or "").strip()
+        first_name = (request.data.get("first_name") or "").strip()
+        last_name = (request.data.get("last_name") or "").strip()
+        password = (request.data.get("password") or "").strip() or None
+
+        try:
+            member, created = self._assign_single_college_user(
+                request,
+                club,
+                role=CollegeMember.ROLE_CLUB_HEAD,
+                email=email,
+                first_name=first_name,
+                last_name=last_name,
+                password=password,
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+        return Response(
+            {
+                "created_user": created,
+                "member": StudentClubMemberSerializer(member).data,
+            },
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=["post"], url_path="assign-club-members")
+    def assign_club_members(self, request, pk=None):
+        club = self.get_object()
+        if not club.college:
+            return Response(
+                {"error": "This action is only valid for college clubs."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        items = request.data.get("members")
+        if not isinstance(items, list) or len(items) == 0:
+            emails = request.data.get("emails")
+            if isinstance(emails, list) and emails:
+                items = [{"email": em} for em in emails]
+            elif request.data.get("email"):
+                items = [
+                    {
+                        "email": request.data.get("email"),
+                        "first_name": request.data.get("first_name", ""),
+                        "last_name": request.data.get("last_name", ""),
+                        "password": request.data.get("password") or None,
+                    }
+                ]
+            else:
+                return Response(
+                    {"error": "Provide at least one member email to assign."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        added_members = []
+        errors = []
+        seen_emails = set()
+
+        for entry in items:
+            if isinstance(entry, str):
+                entry = {"email": entry}
+            if not isinstance(entry, dict):
+                continue
+            raw_email = (entry.get("email") or "").strip().lower()
+            if not raw_email:
+                continue
+            if raw_email in seen_emails:
+                errors.append({"email": raw_email, "error": "Duplicate email in request."})
+                continue
+            seen_emails.add(raw_email)
+            try:
+                member, _ = self._assign_single_college_user(
+                    request,
+                    club,
+                    role=CollegeMember.ROLE_CLUB_MEMBER,
+                    email=raw_email,
+                    first_name=(entry.get("first_name") or "").strip(),
+                    last_name=(entry.get("last_name") or "").strip(),
+                    password=(entry.get("password") or "").strip() or None,
+                )
+                added_members.append(member)
+            except Exception as exc:
+                errors.append({"email": raw_email, "error": str(exc)})
+
+        if not added_members and errors:
+            return Response(
+                {
+                    "error": errors[0]["error"],
+                    "errors": errors,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "added_count": len(added_members),
+                "members": StudentClubMemberSerializer(added_members, many=True).data,
+                "errors": errors,
+            },
+            status=status.HTTP_201_CREATED if added_members else status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=["post"], url_path="assign-college-member")
+    def assign_college_member(self, request, pk=None):
+        club = self.get_object()
+        if not club.college:
+            return Response(
+                {"error": "This action is only valid for college clubs."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        role = (request.data.get("role") or StudentClubMember.ROLE_CLUB_MEMBER).strip()
+        if role not in (
+            CollegeMember.ROLE_CLUB_HEAD,
+            CollegeMember.ROLE_CLUB_MEMBER,
+        ):
+            return Response(
+                {"error": "Role must be college_club_head or college_club_member."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email = (request.data.get("email") or "").strip()
+        first_name = (request.data.get("first_name") or "").strip()
+        last_name = (request.data.get("last_name") or "").strip()
+        password = (request.data.get("password") or "").strip() or None
+
+        try:
+            member, created = self._assign_single_college_user(
+                request,
+                club,
+                role=role,
+                email=email,
+                first_name=first_name,
+                last_name=last_name,
+                password=password,
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+        return Response(
+            {
+                "created_user": created,
+                "member": StudentClubMemberSerializer(member).data,
+            },
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
 
     @action(detail=True, methods=["get", "post"], url_path="invitations")
     def invitations(self, request, pk=None):

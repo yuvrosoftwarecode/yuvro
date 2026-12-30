@@ -345,7 +345,7 @@ export async function fetchRealLabs(forceRefresh = false): Promise<LabLibraryIte
 
   fetchLabsPromise = (async () => {
     try {
-      const data = await restApiAuthUtil.get<any[]>("/skill_evaluation/lab-questions/");
+      const data = await restApiAuthUtil.get<any[]>("/skill_evaluation/lab-questions/?categories=evaluation");
       const rawList = Array.isArray(data) ? data : (data as any)?.results || [];
       const normalized = rawList.map((item: any, idx: number) =>
         normalizeBackendLab(item, idx),

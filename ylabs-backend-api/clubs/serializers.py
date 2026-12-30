@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
+from authentication.models import College, get_user_college
 from .models import StudentClub, StudentClubInvitation, StudentClubMember
 
 User = get_user_model()
@@ -31,18 +32,28 @@ def _format_user_summary(user) -> dict:
 
 class StudentClubSerializer(serializers.ModelSerializer):
     member_count = serializers.IntegerField(read_only=True, default=0)
+    head_count = serializers.IntegerField(read_only=True, default=0)
+    club_member_count = serializers.IntegerField(read_only=True, default=0)
     pending_invitations_count = serializers.IntegerField(read_only=True, default=0)
     created_by_name = serializers.SerializerMethodField()
+    college = serializers.PrimaryKeyRelatedField(
+        queryset=College.objects.all(), required=False, allow_null=True
+    )
+    college_name = serializers.CharField(source="college.name", read_only=True, default=None)
 
     class Meta:
         model = StudentClub
         fields = [
             "id",
+            "college",
+            "college_name",
             "name",
             "slug",
             "description",
             "is_active",
             "member_count",
+            "head_count",
+            "club_member_count",
             "pending_invitations_count",
             "created_by",
             "created_by_name",
@@ -50,6 +61,7 @@ class StudentClubSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "slug", "created_by", "created_at", "updated_at"]
+        validators = []
 
     def get_created_by_name(self, obj):
         u = obj.created_by
@@ -61,12 +73,34 @@ class StudentClubSerializer(serializers.ModelSerializer):
         cleaned = (value or "").strip()
         if not cleaned:
             raise serializers.ValidationError("Club name is required.")
-        qs = StudentClub.objects.filter(name__iexact=cleaned)
+        return cleaned
+
+    def validate(self, attrs):
+        name = attrs.get("name", getattr(self.instance, "name", ""))
+        college = attrs.get("college", getattr(self.instance, "college", None))
+        request = self.context.get("request")
+        if (
+            request
+            and getattr(request, "user", None)
+            and request.user.is_authenticated
+            and request.user.is_college_admin()
+            and not request.user.is_admin()
+        ):
+            college = get_user_college(request.user)
+            attrs["college"] = college
+
+        qs = StudentClub.objects.filter(name__iexact=name)
+        if college is not None:
+            qs = qs.filter(college=college)
+        else:
+            qs = qs.filter(college__isnull=True)
         if self.instance is not None:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
-            raise serializers.ValidationError("A student club with this name already exists.")
-        return cleaned
+            raise serializers.ValidationError(
+                {"name": "A club with this name already exists."}
+            )
+        return attrs
 
     def validate_description(self, value):
         return (value or "").strip()
@@ -78,7 +112,7 @@ class StudentClubMemberSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = StudentClubMember
-        fields = ["id", "club", "user", "added_by_email", "joined_at"]
+        fields = ["id", "club", "role", "user", "added_by_email", "joined_at"]
 
     def get_user(self, obj):
         return _format_user_summary(obj.user)

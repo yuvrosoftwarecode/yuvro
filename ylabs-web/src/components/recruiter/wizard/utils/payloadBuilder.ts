@@ -141,6 +141,10 @@ export function buildLabQuestionPayload(
     scenario,
     marks: Number(state.f.marks) || 10,
     duration_minutes: Number(state.f.dur) || 30,
+    categories:
+      Array.isArray(state.f.categories) && state.f.categories.length > 0
+        ? state.f.categories
+        : ["contest", "evaluation"],
     git_repo_starter_url: state.f.url,
     git_repo_starter_branch: state.f.branch || "main",
     startup_command: state.sc.startup,

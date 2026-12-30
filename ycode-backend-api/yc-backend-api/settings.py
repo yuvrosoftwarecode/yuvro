@@ -209,6 +209,7 @@ CORS_ALLOW_HEADERS = [
     "user-agent",
     "x-csrftoken",
     "x-requested-with",
+    "x-session-id",
     # OpenTelemetry headers
     "traceparent",
     "tracestate",

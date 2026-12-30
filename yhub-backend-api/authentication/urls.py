@@ -53,6 +53,7 @@ urlpatterns = [
     path("linkedin/generate-gif/", views.LinkedInGenerateGifView.as_view(), name="linkedin_generate_gif"),
     path("internal/github-token/<uuid:user_id>/", views.internal_github_token_view, name="internal_github_token"),
     path("internal/delete-user/", views.internal_delete_user, name="internal_delete_user"),
+    path("internal/sync-role/", views.internal_sync_user_role, name="internal_sync_user_role"),
     path("profile/upload-image/", views.upload_profile_image, name="upload_profile_image"),
     path("profile/remove-image/", views.remove_profile_image, name="remove_profile_image"),
     path("sessions/", views.sessions_view, name="sessions"),

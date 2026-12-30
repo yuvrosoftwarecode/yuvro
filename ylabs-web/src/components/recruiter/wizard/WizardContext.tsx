@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import { labTaskAIService } from "@/services/labTaskAIService";
-import { questionBankService } from "@/services/questionBankService";
+import { questionBankService, normalizeQuestionCategories } from "@/services/questionBankService";
 import { buildLabQuestionPayload } from "./utils/payloadBuilder";
 import {
   WizardState,
@@ -38,6 +38,7 @@ export const getDefaultWizardState = (): WizardState => ({
     dur: 30,
     scenario: OPT.scenario[0],
     role: "Backend",
+    categories: ["contest", "evaluation"],
     repo: "",
     url: "",
     branch: "main",
@@ -247,6 +248,7 @@ export function WizardProvider({
       base.f.desc = initialData.description || base.f.desc;
       base.f.marks = initialData.marks || base.f.marks;
       base.f.dur = initialData.duration_minutes || base.f.dur;
+      base.f.categories = normalizeQuestionCategories(initialData.categories);
       base.f.url = initialData.git_repo_starter_url || base.f.url;
       base.f.branch = initialData.git_repo_starter_branch || base.f.branch;
       base.f.github_repo_id = initialData.github_repo_id;

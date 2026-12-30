@@ -150,23 +150,57 @@ const ProctoringGate: React.FC<ProctoringGateProps> = ({ onReady, onCancel }) =>
     // --- Step 5: Screen Share Check & Screenshot ---
     const requestScreenShare = async () => {
         setScreenCheck({ status: 'checking' });
+        setScreenshotBlob(null);
         if (screenStream) {
             screenStream.getTracks().forEach(t => t.stop());
             setScreenStream(null);
         }
         if (screenVideoRef.current) screenVideoRef.current.srcObject = null;
-        
+
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+            const msg = 'Screen sharing is not supported in this browser or requires HTTPS / localhost.';
+            setScreenCheck({ status: 'failed', message: msg });
+            toast.error(msg);
+            return;
+        }
+
         try {
-            const stream = await navigator.mediaDevices.getDisplayMedia({ 
-                video: { displaySurface: 'monitor' },
-                surfaceSwitching: "exclude",
-                preferCurrentTab: false
-            } as any);
+            let stream: MediaStream;
+            try {
+                stream = await navigator.mediaDevices.getDisplayMedia({
+                    video: { displaySurface: 'monitor' },
+                    audio: false,
+                    surfaceSwitching: 'exclude',
+                    preferCurrentTab: false,
+                } as any);
+            } catch (constraintErr: any) {
+                if (
+                    constraintErr?.name === 'TypeError' ||
+                    constraintErr?.name === 'OverconstrainedError' ||
+                    constraintErr?.name === 'NotSupportedError'
+                ) {
+                    stream = await navigator.mediaDevices.getDisplayMedia({
+                        video: true,
+                        audio: false,
+                    });
+                } else {
+                    throw constraintErr;
+                }
+            }
 
             const videoTrack = stream.getVideoTracks()[0];
-            const settings = videoTrack.getSettings() as any;
-            
-            if (settings.displaySurface !== 'monitor') {
+            if (!videoTrack) {
+                stream.getTracks().forEach(t => t.stop());
+                const msg = 'No screen video track was returned. Please try again.';
+                setScreenCheck({ status: 'failed', message: msg });
+                toast.error(msg);
+                return;
+            }
+
+            const settings = (videoTrack.getSettings?.() || {}) as any;
+
+            // Only enforce when the browser explicitly reports a non-monitor surface (window / browser tab)
+            if (settings.displaySurface && settings.displaySurface !== 'monitor') {
                 stream.getTracks().forEach(t => t.stop());
                 setScreenCheck({
                     status: 'failed',
@@ -180,39 +214,78 @@ const ProctoringGate: React.FC<ProctoringGateProps> = ({ onReady, onCancel }) =>
             }
 
             setScreenStream(stream);
-            if (screenVideoRef.current) {
-                screenVideoRef.current.srcObject = stream;
-                screenVideoRef.current.play().catch(() => {});
-            }
             setScreenCheck({ status: 'passed', message: 'Screen share active' });
 
-            // Automatically take screenshot
-            setTimeout(() => {
-                if (!screenVideoRef.current || !canvasRef.current || !stream) return;
+            const captureFromVideo = () => {
                 const video = screenVideoRef.current;
                 const canvas = canvasRef.current;
-                
+                if (!video || !canvas || video.videoWidth === 0 || video.videoHeight === 0) {
+                    return false;
+                }
                 canvas.width = video.videoWidth;
                 canvas.height = video.videoHeight;
                 const ctx = canvas.getContext('2d');
-                if (ctx) {
-                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                    canvas.toBlob((blob) => {
-                        if (blob) setScreenshotBlob(blob);
-                    }, 'image/jpeg', 0.9);
-                }
-            }, 600); 
+                if (!ctx) return false;
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                canvas.toBlob((blob) => {
+                    if (blob) {
+                        setScreenshotBlob(blob);
+                    }
+                }, 'image/jpeg', 0.9);
+                return true;
+            };
+
+            const video = screenVideoRef.current;
+            if (video) {
+                video.srcObject = stream;
+                video.play().catch(() => {});
+
+                let captured = false;
+                const tryCapture = (retriesLeft: number) => {
+                    if (captured || videoTrack.readyState !== 'live') return;
+                    if (captureFromVideo()) {
+                        captured = true;
+                        return;
+                    }
+                    if (retriesLeft > 0) {
+                        setTimeout(() => tryCapture(retriesLeft - 1), 300);
+                    } else {
+                        setScreenCheck({
+                            status: 'failed',
+                            message: 'Could not capture a screenshot from your screen share. Please try again.',
+                        });
+                    }
+                };
+
+                video.onloadedmetadata = () => {
+                    video.play().catch(() => {});
+                    setTimeout(() => tryCapture(10), 250);
+                };
+                setTimeout(() => tryCapture(10), 400);
+            } else {
+                setScreenCheck({
+                    status: 'failed',
+                    message: 'Screen preview element unavailable. Please refresh and try again.',
+                });
+            }
 
             videoTrack.onended = () => {
                 setScreenStream(null);
+                if (screenVideoRef.current) screenVideoRef.current.srcObject = null;
                 setScreenCheck({ status: 'idle' });
                 setScreenshotBlob(null);
             };
         } catch (err: any) {
-            setScreenCheck({
-                status: 'failed',
-                message: 'Screen share denied or cancelled.',
-            });
+            console.error('Screen share error:', err);
+            const name = err?.name || '';
+            const message =
+                name === 'NotAllowedError'
+                    ? 'Screen share permission was denied or cancelled. Click Share Screen and choose "Entire Screen".'
+                    : name === 'NotFoundError'
+                        ? 'No screen available to share.'
+                        : err?.message || 'Screen share failed. Please try again.';
+            setScreenCheck({ status: 'failed', message });
+            toast.error(message);
         }
     };
 
@@ -258,8 +331,8 @@ const ProctoringGate: React.FC<ProctoringGateProps> = ({ onReady, onCancel }) =>
     };
 
     return (
-        <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur overflow-hidden flex items-center justify-center p-4">
-            <div className="w-full max-w-5xl p-4 md:p-6 relative max-h-full flex flex-col">
+        <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur overflow-y-auto overflow-x-hidden flex items-start justify-center p-4 sm:py-8">
+            <div className="w-full max-w-5xl p-4 md:p-6 relative my-auto flex flex-col">
                 
                 {/* Passport Photo floating top right */}
                 {photoBlob && (
@@ -278,14 +351,14 @@ const ProctoringGate: React.FC<ProctoringGateProps> = ({ onReady, onCancel }) =>
                 </div>
 
                 {/* Cinematic Sliding Container */}
-                <div className="w-full min-h-0 flex-1 overflow-hidden relative">
+                <div className="w-full overflow-x-hidden relative">
                     <div 
-                        className="h-full flex w-[150%] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                        className="flex w-[150%] items-start transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
                         style={{ transform: currentStep === 7 ? 'translateX(-33.333333%)' : 'translateX(0)' }}
                     >
                         
                         {/* COLUMN 1: The Steps (1/3 of sliding container = 1/2 of screen) */}
-                        <div className="w-1/3 flex-shrink-0 pr-3 pl-1 overflow-y-auto custom-scrollbar">
+                        <div className="w-1/3 flex-shrink-0 pr-3 pl-1">
                             <div className="space-y-3 relative pb-2">
                         {/* Line connecting steps */}
                         <div className="absolute left-[15px] top-6 bottom-6 w-[2px] bg-slate-800 z-0" />
@@ -389,10 +462,24 @@ const ProctoringGate: React.FC<ProctoringGateProps> = ({ onReady, onCancel }) =>
                                     <StatusIcon status={(screenCheck.status === 'passed' && screenshotBlob) ? 'passed' : screenCheck.status} />
                                 </div>
                                 <p className="text-[11px] text-amber-400/80 mb-2 font-medium leading-tight">Select "Entire Screen".</p>
-                                {screenCheck.status !== 'passed' || !screenshotBlob ? (
-                                    <Button onClick={requestScreenShare} disabled={currentStep !== 5} className="w-fit bg-violet-600/20 hover:bg-violet-600/30 text-violet-300 h-7 text-[12px] rounded-full px-4 border border-violet-500/30 mt-0.5 shadow-sm transition-all" size="sm">
-                                        Share Screen
+                                {screenCheck.status === 'passed' && !screenshotBlob ? (
+                                    <Button disabled className="w-fit bg-slate-800 text-slate-300 h-7 text-[12px] rounded-full px-4 border border-slate-700 mt-0.5 shadow-sm" size="sm">
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> Verifying screen...
                                     </Button>
+                                ) : screenCheck.status !== 'passed' || !screenshotBlob ? (
+                                    <>
+                                        <Button onClick={requestScreenShare} disabled={currentStep !== 5 || screenCheck.status === 'checking'} className="w-fit bg-violet-600/20 hover:bg-violet-600/30 text-violet-300 h-7 text-[12px] rounded-full px-4 border border-violet-500/30 mt-0.5 shadow-sm transition-all" size="sm">
+                                            {screenCheck.status === 'checking' ? (
+                                                <><Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> Waiting for selection...</>
+                                            ) : 'Share Screen'}
+                                        </Button>
+                                        {screenCheck.status === 'failed' && screenCheck.message && (
+                                            <p className="text-red-400 text-[11px] mt-1.5 font-medium flex items-start gap-1 leading-tight">
+                                                <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" />
+                                                <span>{screenCheck.message}</span>
+                                            </p>
+                                        )}
+                                    </>
                                 ) : <p className="text-emerald-400 text-[12px] font-medium flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" /> Shared & Verified</p>}
                             </div>
                         </div>
@@ -418,15 +505,15 @@ const ProctoringGate: React.FC<ProctoringGateProps> = ({ onReady, onCancel }) =>
                         </div>
 
                         {/* COLUMN 2: Previews (1/3 of sliding container = 1/2 of screen) */}
-                        <div className="w-1/3 flex-shrink-0 px-3 overflow-y-auto custom-scrollbar">
+                        <div className="w-1/3 flex-shrink-0 px-3">
                             <div className="space-y-4 pt-2">
                                 <div className="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden aspect-video relative flex items-center justify-center shadow-inner">
-                            <video ref={videoRef} muted className={`w-full h-full object-cover ${!cameraStream ? 'opacity-0' : 'opacity-100'}`} />
+                            <video ref={videoRef} autoPlay playsInline muted className={`w-full h-full object-cover ${!cameraStream ? 'opacity-0' : 'opacity-100'}`} />
                             {!cameraStream && <Camera className="absolute h-6 w-6 text-slate-700" />}
                         </div>
 
                         <div className="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden aspect-video relative flex items-center justify-center shadow-inner">
-                            <video ref={screenVideoRef} muted className={`w-full h-full object-cover ${!screenStream ? 'opacity-0' : 'opacity-100'}`} />
+                            <video ref={screenVideoRef} autoPlay playsInline muted className={`w-full h-full object-cover ${!screenStream ? 'opacity-0' : 'opacity-100'}`} />
                             {!screenStream && <Monitor className="absolute h-6 w-6 text-slate-700" />}
                             
                             {/* Overlay the screenshot inside the monitor preview */}
@@ -441,7 +528,7 @@ const ProctoringGate: React.FC<ProctoringGateProps> = ({ onReady, onCancel }) =>
                         </div>
 
                         {/* COLUMN 3: Instructions (1/3 of sliding container = 1/2 of screen) */}
-                        <div className={`w-1/3 flex-shrink-0 pl-3 pr-1 overflow-y-auto custom-scrollbar transition-opacity duration-700 ${currentStep === 7 ? 'opacity-100' : 'opacity-0'}`}>
+                        <div className={`w-1/3 flex-shrink-0 pl-3 pr-1 transition-opacity duration-700 ${currentStep === 7 ? 'opacity-100' : 'opacity-0'}`}>
                             <div className="space-y-4 pt-2">
                                 <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 shadow-inner">
                                     <h2 className="text-rose-400 font-bold text-sm uppercase tracking-wider mb-3 flex items-center gap-2"><AlertCircle className="w-4 h-4" /> 1. Auto Submitting Rules</h2>
@@ -535,7 +622,13 @@ const ProctoringGate: React.FC<ProctoringGateProps> = ({ onReady, onCancel }) =>
                             You selected a window or a tab. Please click <strong>Share Screen</strong> again and select the <span className="text-amber-400 font-bold">Entire Screen</span> tab in the browser dialog.
                         </p>
                         <div className="flex justify-center">
-                            <Button onClick={() => setShowScreenWarning(false)} className="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold transition-colors">
+                            <Button
+                                onClick={() => {
+                                    setShowScreenWarning(false);
+                                    requestScreenShare();
+                                }}
+                                className="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold transition-colors"
+                            >
                                 Try Again
                             </Button>
                         </div>

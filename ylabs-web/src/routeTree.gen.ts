@@ -29,6 +29,8 @@ import { Route as MockInterviewsRouteImport } from './routes/mock-interviews'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as EvaluationRouteImport } from './routes/evaluation'
 import { Route as DashboardRouteImport } from './routes/dashboard'
+import { Route as CollegeLoginRouteImport } from './routes/college-login'
+import { Route as CollegeRouteImport } from './routes/college'
 import { Route as BookDemoRouteImport } from './routes/book-demo'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AdminRouteImport } from './routes/admin'
@@ -47,6 +49,8 @@ import { Route as StudentProfileRouteImport } from './routes/student.profile'
 import { Route as StudentLeaderboardRouteImport } from './routes/student.leaderboard'
 import { Route as StudentForumRouteImport } from './routes/student.forum'
 import { Route as StudentDashboardRouteImport } from './routes/student.dashboard'
+import { Route as StudentContestsRouteImport } from './routes/student.contests'
+import { Route as StudentContestAnalyticsRouteImport } from './routes/student.contest-analytics'
 import { Route as StudentCertificatesRouteImport } from './routes/student.certificates'
 import { Route as StudentAnalyticsRouteImport } from './routes/student.analytics'
 import { Route as RecruiterVitarkaAiRouteImport } from './routes/recruiter.vitarka-ai'
@@ -65,6 +69,7 @@ import { Route as EvaluationProctoringRouteImport } from './routes/evaluation.pr
 import { Route as EvaluationOtpRouteImport } from './routes/evaluation.otp'
 import { Route as EvaluationInstructionsRouteImport } from './routes/evaluation.instructions'
 import { Route as EvaluationCompleteRouteImport } from './routes/evaluation.complete'
+import { Route as CollegeDashboardRouteImport } from './routes/college.dashboard'
 import { Route as AdminWeeklyTasksRouteImport } from './routes/admin.weekly-tasks'
 import { Route as AdminVitarkaIdeRouteImport } from './routes/admin.vitarka-ide'
 import { Route as AdminResearchRouteImport } from './routes/admin.research'
@@ -73,13 +78,19 @@ import { Route as AdminRecruitersRouteImport } from './routes/admin.recruiters'
 import { Route as AdminQuestionsRouteImport } from './routes/admin.questions'
 import { Route as AdminMockInterviewsRouteImport } from './routes/admin.mock-interviews'
 import { Route as AdminLabsRouteImport } from './routes/admin.labs'
+import { Route as AdminContestsRouteImport } from './routes/admin.contests'
+import { Route as StudentContestsIndexRouteImport } from './routes/student.contests.index'
 import { Route as StudentClubsIndexRouteImport } from './routes/student.clubs.index'
 import { Route as RecruiterQuestionsIndexRouteImport } from './routes/recruiter.questions.index'
 import { Route as RecruiterEvaluationsIndexRouteImport } from './routes/recruiter.evaluations.index'
+import { Route as CollegeContestsIndexRouteImport } from './routes/college.contests.index'
+import { Route as CollegeClubsIndexRouteImport } from './routes/college.clubs.index'
 import { Route as AdminWeeklyTasksIndexRouteImport } from './routes/admin.weekly-tasks.index'
 import { Route as AdminUsersIndexRouteImport } from './routes/admin.users.index'
 import { Route as AdminMockInterviewsIndexRouteImport } from './routes/admin.mock-interviews.index'
 import { Route as AdminLabsIndexRouteImport } from './routes/admin.labs.index'
+import { Route as AdminContestsIndexRouteImport } from './routes/admin.contests.index'
+import { Route as AdminCollegesIndexRouteImport } from './routes/admin.colleges.index'
 import { Route as AdminClubsIndexRouteImport } from './routes/admin.clubs.index'
 import { Route as StudentProfileConnectionsRouteImport } from './routes/student.profile.connections'
 import { Route as StudentLabSlugRouteImport } from './routes/student.lab.$slug'
@@ -88,28 +99,43 @@ import { Route as SharedReportTokenRouteImport } from './routes/shared.report.$t
 import { Route as ResetPasswordUidb64TokenRouteImport } from './routes/reset-password.$uidb64.$token'
 import { Route as RecruiterQuestionsNewRouteImport } from './routes/recruiter.questions.new'
 import { Route as RecruiterEvaluationsIdRouteImport } from './routes/recruiter.evaluations.$id'
+import { Route as CollegeContestsNewRouteImport } from './routes/college.contests.new'
 import { Route as AdminWeeklyTasksNewRouteImport } from './routes/admin.weekly-tasks.new'
 import { Route as AdminUsersIdRouteImport } from './routes/admin.users.$id'
 import { Route as AdminMockInterviewsNewRouteImport } from './routes/admin.mock-interviews.new'
 import { Route as AdminLabsNewRouteImport } from './routes/admin.labs.new'
+import { Route as AdminContestsNewRouteImport } from './routes/admin.contests.new'
+import { Route as AdminCollegesCollegeIdRouteImport } from './routes/admin.colleges.$collegeId'
 import { Route as AdminClubsIdRouteImport } from './routes/admin.clubs.$id'
+import { Route as StudentContestsContestIdIndexRouteImport } from './routes/student.contests.$contestId.index'
+import { Route as CollegeContestsIdIndexRouteImport } from './routes/college.contests.$id.index'
+import { Route as AdminContestsIdIndexRouteImport } from './routes/admin.contests.$id.index'
 import { Route as StudentLabSlugReportRouteImport } from './routes/student.lab.$slug.report'
+import { Route as StudentContestsContestIdAttemptRouteImport } from './routes/student.contests.$contestId.attempt'
+import { Route as StudentContestsContestIdAnalyticsRouteImport } from './routes/student.contests.$contestId.analytics'
 import { Route as StudentCollaborationSprintIdRouteImport } from './routes/student.collaboration.sprint.$id'
 import { Route as RecruiterQuestionsIdEditRouteImport } from './routes/recruiter.questions.$id.edit'
 import { Route as RecruiterEvaluationsIdWorkspaceRouteImport } from './routes/recruiter.evaluations.$id.workspace'
 import { Route as PublicMilestoneSlugUserIdRouteImport } from './routes/public.milestone.$slug.$userId'
+import { Route as CollegeContestsIdEditRouteImport } from './routes/college.contests.$id.edit'
 import { Route as AdminWeeklyTasksIdEditRouteImport } from './routes/admin.weekly-tasks.$id.edit'
 import { Route as AdminStudentReportUserIdLabIdRouteImport } from './routes/admin.student-report.$userId.$labId'
 import { Route as AdminMockInterviewsIdEditRouteImport } from './routes/admin.mock-interviews.$id.edit'
 import { Route as AdminLabsIdSprintsRouteImport } from './routes/admin.labs.$id.sprints'
 import { Route as AdminLabsIdEditRouteImport } from './routes/admin.labs.$id.edit'
 import { Route as AdminLabsIdAnalyticsRouteImport } from './routes/admin.labs.$id.analytics'
+import { Route as AdminContestsSubmissionsSubmissionIdRouteImport } from './routes/admin.contests.submissions.$submissionId'
+import { Route as AdminContestsIdReportRouteImport } from './routes/admin.contests.$id.report'
+import { Route as AdminContestsIdEditRouteImport } from './routes/admin.contests.$id.edit'
+import { Route as AdminContestsIdAnalyticsRouteImport } from './routes/admin.contests.$id.analytics'
 import { Route as StudentLabSlugTicketTicketIdRouteImport } from './routes/student.lab.$slug.ticket.$ticketId'
 import { Route as StudentLabSlugSprintsSprintIdRouteImport } from './routes/student.lab.$slug.sprints.$sprintId'
 import { Route as StudentLabSlugSprintSprintIdRouteImport } from './routes/student.lab.$slug.sprint.$sprintId'
 import { Route as StudentCollaborationSprintIdWorkspaceRouteImport } from './routes/student.collaboration.sprint.$id.workspace'
 import { Route as RecruiterEvaluationsIdCandidatesCandidateIdRouteImport } from './routes/recruiter.evaluations.$id.candidates.$candidateId'
 import { Route as AdminLabsIdSprintsSprintIdRouteImport } from './routes/admin.labs.$id.sprints.$sprintId'
+import { Route as AdminContestsIdStudentAnalyticsUserIdRouteImport } from './routes/admin.contests.$id.student-analytics.$userId'
+import { Route as AdminContestsIdCollegeAnalyticsCollegeIdRouteImport } from './routes/admin.contests.$id.college-analytics.$collegeId'
 import { Route as StudentLabSlugTicketTicketIdReviewRouteImport } from './routes/student.lab.$slug.ticket.$ticketId.review'
 import { Route as StudentCollaborationSprintIdTicketTicketIdRouteImport } from './routes/student.collaboration.sprint.$id.ticket.$ticketId'
 import { Route as StudentCollaborationSprintIdReportTeamRouteImport } from './routes/student.collaboration.sprint.$id.report.team'
@@ -217,6 +243,16 @@ const DashboardRoute = DashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CollegeLoginRoute = CollegeLoginRouteImport.update({
+  id: '/college-login',
+  path: '/college-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CollegeRoute = CollegeRouteImport.update({
+  id: '/college',
+  path: '/college',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BookDemoRoute = BookDemoRouteImport.update({
   id: '/book-demo',
   path: '/book-demo',
@@ -305,6 +341,16 @@ const StudentForumRoute = StudentForumRouteImport.update({
 const StudentDashboardRoute = StudentDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => StudentRoute,
+} as any)
+const StudentContestsRoute = StudentContestsRouteImport.update({
+  id: '/contests',
+  path: '/contests',
+  getParentRoute: () => StudentRoute,
+} as any)
+const StudentContestAnalyticsRoute = StudentContestAnalyticsRouteImport.update({
+  id: '/contest-analytics',
+  path: '/contest-analytics',
   getParentRoute: () => StudentRoute,
 } as any)
 const StudentCertificatesRoute = StudentCertificatesRouteImport.update({
@@ -397,6 +443,11 @@ const EvaluationCompleteRoute = EvaluationCompleteRouteImport.update({
   path: '/complete',
   getParentRoute: () => EvaluationRoute,
 } as any)
+const CollegeDashboardRoute = CollegeDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => CollegeRoute,
+} as any)
 const AdminWeeklyTasksRoute = AdminWeeklyTasksRouteImport.update({
   id: '/weekly-tasks',
   path: '/weekly-tasks',
@@ -437,6 +488,16 @@ const AdminLabsRoute = AdminLabsRouteImport.update({
   path: '/labs',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminContestsRoute = AdminContestsRouteImport.update({
+  id: '/contests',
+  path: '/contests',
+  getParentRoute: () => AdminRoute,
+} as any)
+const StudentContestsIndexRoute = StudentContestsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => StudentContestsRoute,
+} as any)
 const StudentClubsIndexRoute = StudentClubsIndexRouteImport.update({
   id: '/clubs/',
   path: '/clubs/',
@@ -453,6 +514,16 @@ const RecruiterEvaluationsIndexRoute =
     path: '/evaluations/',
     getParentRoute: () => RecruiterRoute,
   } as any)
+const CollegeContestsIndexRoute = CollegeContestsIndexRouteImport.update({
+  id: '/contests/',
+  path: '/contests/',
+  getParentRoute: () => CollegeRoute,
+} as any)
+const CollegeClubsIndexRoute = CollegeClubsIndexRouteImport.update({
+  id: '/clubs/',
+  path: '/clubs/',
+  getParentRoute: () => CollegeRoute,
+} as any)
 const AdminWeeklyTasksIndexRoute = AdminWeeklyTasksIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -473,6 +544,16 @@ const AdminLabsIndexRoute = AdminLabsIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AdminLabsRoute,
+} as any)
+const AdminContestsIndexRoute = AdminContestsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminContestsRoute,
+} as any)
+const AdminCollegesIndexRoute = AdminCollegesIndexRouteImport.update({
+  id: '/colleges/',
+  path: '/colleges/',
+  getParentRoute: () => AdminRoute,
 } as any)
 const AdminClubsIndexRoute = AdminClubsIndexRouteImport.update({
   id: '/clubs/',
@@ -516,6 +597,11 @@ const RecruiterEvaluationsIdRoute = RecruiterEvaluationsIdRouteImport.update({
   path: '/evaluations/$id',
   getParentRoute: () => RecruiterRoute,
 } as any)
+const CollegeContestsNewRoute = CollegeContestsNewRouteImport.update({
+  id: '/contests/new',
+  path: '/contests/new',
+  getParentRoute: () => CollegeRoute,
+} as any)
 const AdminWeeklyTasksNewRoute = AdminWeeklyTasksNewRouteImport.update({
   id: '/new',
   path: '/new',
@@ -536,16 +622,54 @@ const AdminLabsNewRoute = AdminLabsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AdminLabsRoute,
 } as any)
+const AdminContestsNewRoute = AdminContestsNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => AdminContestsRoute,
+} as any)
+const AdminCollegesCollegeIdRoute = AdminCollegesCollegeIdRouteImport.update({
+  id: '/colleges/$collegeId',
+  path: '/colleges/$collegeId',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminClubsIdRoute = AdminClubsIdRouteImport.update({
   id: '/clubs/$id',
   path: '/clubs/$id',
   getParentRoute: () => AdminRoute,
+} as any)
+const StudentContestsContestIdIndexRoute =
+  StudentContestsContestIdIndexRouteImport.update({
+    id: '/$contestId/',
+    path: '/$contestId/',
+    getParentRoute: () => StudentContestsRoute,
+  } as any)
+const CollegeContestsIdIndexRoute = CollegeContestsIdIndexRouteImport.update({
+  id: '/contests/$id/',
+  path: '/contests/$id/',
+  getParentRoute: () => CollegeRoute,
+} as any)
+const AdminContestsIdIndexRoute = AdminContestsIdIndexRouteImport.update({
+  id: '/$id/',
+  path: '/$id/',
+  getParentRoute: () => AdminContestsRoute,
 } as any)
 const StudentLabSlugReportRoute = StudentLabSlugReportRouteImport.update({
   id: '/report',
   path: '/report',
   getParentRoute: () => StudentLabSlugRoute,
 } as any)
+const StudentContestsContestIdAttemptRoute =
+  StudentContestsContestIdAttemptRouteImport.update({
+    id: '/$contestId/attempt',
+    path: '/$contestId/attempt',
+    getParentRoute: () => StudentContestsRoute,
+  } as any)
+const StudentContestsContestIdAnalyticsRoute =
+  StudentContestsContestIdAnalyticsRouteImport.update({
+    id: '/$contestId/analytics',
+    path: '/$contestId/analytics',
+    getParentRoute: () => StudentContestsRoute,
+  } as any)
 const StudentCollaborationSprintIdRoute =
   StudentCollaborationSprintIdRouteImport.update({
     id: '/collaboration/sprint/$id',
@@ -570,6 +694,11 @@ const PublicMilestoneSlugUserIdRoute =
     path: '/public/milestone/$slug/$userId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const CollegeContestsIdEditRoute = CollegeContestsIdEditRouteImport.update({
+  id: '/contests/$id/edit',
+  path: '/contests/$id/edit',
+  getParentRoute: () => CollegeRoute,
+} as any)
 const AdminWeeklyTasksIdEditRoute = AdminWeeklyTasksIdEditRouteImport.update({
   id: '/$id/edit',
   path: '/$id/edit',
@@ -602,6 +731,28 @@ const AdminLabsIdAnalyticsRoute = AdminLabsIdAnalyticsRouteImport.update({
   path: '/$id/analytics',
   getParentRoute: () => AdminLabsRoute,
 } as any)
+const AdminContestsSubmissionsSubmissionIdRoute =
+  AdminContestsSubmissionsSubmissionIdRouteImport.update({
+    id: '/submissions/$submissionId',
+    path: '/submissions/$submissionId',
+    getParentRoute: () => AdminContestsRoute,
+  } as any)
+const AdminContestsIdReportRoute = AdminContestsIdReportRouteImport.update({
+  id: '/$id/report',
+  path: '/$id/report',
+  getParentRoute: () => AdminContestsRoute,
+} as any)
+const AdminContestsIdEditRoute = AdminContestsIdEditRouteImport.update({
+  id: '/$id/edit',
+  path: '/$id/edit',
+  getParentRoute: () => AdminContestsRoute,
+} as any)
+const AdminContestsIdAnalyticsRoute =
+  AdminContestsIdAnalyticsRouteImport.update({
+    id: '/$id/analytics',
+    path: '/$id/analytics',
+    getParentRoute: () => AdminContestsRoute,
+  } as any)
 const StudentLabSlugTicketTicketIdRoute =
   StudentLabSlugTicketTicketIdRouteImport.update({
     id: '/ticket/$ticketId',
@@ -637,6 +788,18 @@ const AdminLabsIdSprintsSprintIdRoute =
     id: '/$sprintId',
     path: '/$sprintId',
     getParentRoute: () => AdminLabsIdSprintsRoute,
+  } as any)
+const AdminContestsIdStudentAnalyticsUserIdRoute =
+  AdminContestsIdStudentAnalyticsUserIdRouteImport.update({
+    id: '/$id/student-analytics/$userId',
+    path: '/$id/student-analytics/$userId',
+    getParentRoute: () => AdminContestsRoute,
+  } as any)
+const AdminContestsIdCollegeAnalyticsCollegeIdRoute =
+  AdminContestsIdCollegeAnalyticsCollegeIdRouteImport.update({
+    id: '/$id/college-analytics/$collegeId',
+    path: '/$id/college-analytics/$collegeId',
+    getParentRoute: () => AdminContestsRoute,
   } as any)
 const StudentLabSlugTicketTicketIdReviewRoute =
   StudentLabSlugTicketTicketIdReviewRouteImport.update({
@@ -681,6 +844,8 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRouteWithChildren
   '/auth': typeof AuthRoute
   '/book-demo': typeof BookDemoRoute
+  '/college': typeof CollegeRouteWithChildren
+  '/college-login': typeof CollegeLoginRoute
   '/dashboard': typeof DashboardRoute
   '/evaluation': typeof EvaluationRouteWithChildren
   '/forgot-password': typeof ForgotPasswordRoute
@@ -701,6 +866,7 @@ export interface FileRoutesByFullPath {
   '/weekly-task': typeof WeeklyTaskRoute
   '/yuvrolabs': typeof YuvrolabsRoute
   '/yuvrolabs-pricing': typeof YuvrolabsPricingRoute
+  '/admin/contests': typeof AdminContestsRouteWithChildren
   '/admin/labs': typeof AdminLabsRouteWithChildren
   '/admin/mock-interviews': typeof AdminMockInterviewsRouteWithChildren
   '/admin/questions': typeof AdminQuestionsRoute
@@ -709,6 +875,7 @@ export interface FileRoutesByFullPath {
   '/admin/research': typeof AdminResearchRoute
   '/admin/vitarka-ide': typeof AdminVitarkaIdeRoute
   '/admin/weekly-tasks': typeof AdminWeeklyTasksRouteWithChildren
+  '/college/dashboard': typeof CollegeDashboardRoute
   '/evaluation/complete': typeof EvaluationCompleteRoute
   '/evaluation/instructions': typeof EvaluationInstructionsRoute
   '/evaluation/otp': typeof EvaluationOtpRoute
@@ -727,6 +894,8 @@ export interface FileRoutesByFullPath {
   '/recruiter/vitarka-ai': typeof RecruiterVitarkaAiRoute
   '/student/analytics': typeof StudentAnalyticsRoute
   '/student/certificates': typeof StudentCertificatesRoute
+  '/student/contest-analytics': typeof StudentContestAnalyticsRoute
+  '/student/contests': typeof StudentContestsRouteWithChildren
   '/student/dashboard': typeof StudentDashboardRoute
   '/student/forum': typeof StudentForumRoute
   '/student/leaderboard': typeof StudentLeaderboardRoute
@@ -741,10 +910,13 @@ export interface FileRoutesByFullPath {
   '/evaluation/': typeof EvaluationIndexRoute
   '/recruiter/': typeof RecruiterIndexRoute
   '/admin/clubs/$id': typeof AdminClubsIdRoute
+  '/admin/colleges/$collegeId': typeof AdminCollegesCollegeIdRoute
+  '/admin/contests/new': typeof AdminContestsNewRoute
   '/admin/labs/new': typeof AdminLabsNewRoute
   '/admin/mock-interviews/new': typeof AdminMockInterviewsNewRoute
   '/admin/users/$id': typeof AdminUsersIdRouteWithChildren
   '/admin/weekly-tasks/new': typeof AdminWeeklyTasksNewRoute
+  '/college/contests/new': typeof CollegeContestsNewRoute
   '/recruiter/evaluations/$id': typeof RecruiterEvaluationsIdRouteWithChildren
   '/recruiter/questions/new': typeof RecruiterQuestionsNewRoute
   '/reset-password/$uidb64/$token': typeof ResetPasswordUidb64TokenRoute
@@ -753,24 +925,41 @@ export interface FileRoutesByFullPath {
   '/student/lab/$slug': typeof StudentLabSlugRouteWithChildren
   '/student/profile/connections': typeof StudentProfileConnectionsRoute
   '/admin/clubs/': typeof AdminClubsIndexRoute
+  '/admin/colleges/': typeof AdminCollegesIndexRoute
+  '/admin/contests/': typeof AdminContestsIndexRoute
   '/admin/labs/': typeof AdminLabsIndexRoute
   '/admin/mock-interviews/': typeof AdminMockInterviewsIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
   '/admin/weekly-tasks/': typeof AdminWeeklyTasksIndexRoute
+  '/college/clubs/': typeof CollegeClubsIndexRoute
+  '/college/contests/': typeof CollegeContestsIndexRoute
   '/recruiter/evaluations/': typeof RecruiterEvaluationsIndexRoute
   '/recruiter/questions/': typeof RecruiterQuestionsIndexRoute
   '/student/clubs/': typeof StudentClubsIndexRoute
+  '/student/contests/': typeof StudentContestsIndexRoute
+  '/admin/contests/$id/analytics': typeof AdminContestsIdAnalyticsRoute
+  '/admin/contests/$id/edit': typeof AdminContestsIdEditRoute
+  '/admin/contests/$id/report': typeof AdminContestsIdReportRoute
+  '/admin/contests/submissions/$submissionId': typeof AdminContestsSubmissionsSubmissionIdRoute
   '/admin/labs/$id/analytics': typeof AdminLabsIdAnalyticsRoute
   '/admin/labs/$id/edit': typeof AdminLabsIdEditRoute
   '/admin/labs/$id/sprints': typeof AdminLabsIdSprintsRouteWithChildren
   '/admin/mock-interviews/$id/edit': typeof AdminMockInterviewsIdEditRoute
   '/admin/student-report/$userId/$labId': typeof AdminStudentReportUserIdLabIdRouteWithChildren
   '/admin/weekly-tasks/$id/edit': typeof AdminWeeklyTasksIdEditRoute
+  '/college/contests/$id/edit': typeof CollegeContestsIdEditRoute
   '/public/milestone/$slug/$userId': typeof PublicMilestoneSlugUserIdRoute
   '/recruiter/evaluations/$id/workspace': typeof RecruiterEvaluationsIdWorkspaceRoute
   '/recruiter/questions/$id/edit': typeof RecruiterQuestionsIdEditRoute
   '/student/collaboration/sprint/$id': typeof StudentCollaborationSprintIdRouteWithChildren
+  '/student/contests/$contestId/analytics': typeof StudentContestsContestIdAnalyticsRoute
+  '/student/contests/$contestId/attempt': typeof StudentContestsContestIdAttemptRoute
   '/student/lab/$slug/report': typeof StudentLabSlugReportRoute
+  '/admin/contests/$id/': typeof AdminContestsIdIndexRoute
+  '/college/contests/$id/': typeof CollegeContestsIdIndexRoute
+  '/student/contests/$contestId/': typeof StudentContestsContestIdIndexRoute
+  '/admin/contests/$id/college-analytics/$collegeId': typeof AdminContestsIdCollegeAnalyticsCollegeIdRoute
+  '/admin/contests/$id/student-analytics/$userId': typeof AdminContestsIdStudentAnalyticsUserIdRoute
   '/admin/labs/$id/sprints/$sprintId': typeof AdminLabsIdSprintsSprintIdRoute
   '/recruiter/evaluations/$id/candidates/$candidateId': typeof RecruiterEvaluationsIdCandidatesCandidateIdRoute
   '/student/collaboration/sprint/$id/workspace': typeof StudentCollaborationSprintIdWorkspaceRoute
@@ -789,6 +978,8 @@ export interface FileRoutesByTo {
   '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
   '/book-demo': typeof BookDemoRoute
+  '/college': typeof CollegeRouteWithChildren
+  '/college-login': typeof CollegeLoginRoute
   '/dashboard': typeof DashboardRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/mock-interviews': typeof MockInterviewsRoute
@@ -812,6 +1003,7 @@ export interface FileRoutesByTo {
   '/admin/referrals': typeof AdminReferralsRoute
   '/admin/research': typeof AdminResearchRoute
   '/admin/vitarka-ide': typeof AdminVitarkaIdeRoute
+  '/college/dashboard': typeof CollegeDashboardRoute
   '/evaluation/complete': typeof EvaluationCompleteRoute
   '/evaluation/instructions': typeof EvaluationInstructionsRoute
   '/evaluation/otp': typeof EvaluationOtpRoute
@@ -829,6 +1021,7 @@ export interface FileRoutesByTo {
   '/recruiter/vitarka-ai': typeof RecruiterVitarkaAiRoute
   '/student/analytics': typeof StudentAnalyticsRoute
   '/student/certificates': typeof StudentCertificatesRoute
+  '/student/contest-analytics': typeof StudentContestAnalyticsRoute
   '/student/dashboard': typeof StudentDashboardRoute
   '/student/forum': typeof StudentForumRoute
   '/student/leaderboard': typeof StudentLeaderboardRoute
@@ -843,10 +1036,13 @@ export interface FileRoutesByTo {
   '/evaluation': typeof EvaluationIndexRoute
   '/recruiter': typeof RecruiterIndexRoute
   '/admin/clubs/$id': typeof AdminClubsIdRoute
+  '/admin/colleges/$collegeId': typeof AdminCollegesCollegeIdRoute
+  '/admin/contests/new': typeof AdminContestsNewRoute
   '/admin/labs/new': typeof AdminLabsNewRoute
   '/admin/mock-interviews/new': typeof AdminMockInterviewsNewRoute
   '/admin/users/$id': typeof AdminUsersIdRouteWithChildren
   '/admin/weekly-tasks/new': typeof AdminWeeklyTasksNewRoute
+  '/college/contests/new': typeof CollegeContestsNewRoute
   '/recruiter/evaluations/$id': typeof RecruiterEvaluationsIdRouteWithChildren
   '/recruiter/questions/new': typeof RecruiterQuestionsNewRoute
   '/reset-password/$uidb64/$token': typeof ResetPasswordUidb64TokenRoute
@@ -855,24 +1051,41 @@ export interface FileRoutesByTo {
   '/student/lab/$slug': typeof StudentLabSlugRouteWithChildren
   '/student/profile/connections': typeof StudentProfileConnectionsRoute
   '/admin/clubs': typeof AdminClubsIndexRoute
+  '/admin/colleges': typeof AdminCollegesIndexRoute
+  '/admin/contests': typeof AdminContestsIndexRoute
   '/admin/labs': typeof AdminLabsIndexRoute
   '/admin/mock-interviews': typeof AdminMockInterviewsIndexRoute
   '/admin/users': typeof AdminUsersIndexRoute
   '/admin/weekly-tasks': typeof AdminWeeklyTasksIndexRoute
+  '/college/clubs': typeof CollegeClubsIndexRoute
+  '/college/contests': typeof CollegeContestsIndexRoute
   '/recruiter/evaluations': typeof RecruiterEvaluationsIndexRoute
   '/recruiter/questions': typeof RecruiterQuestionsIndexRoute
   '/student/clubs': typeof StudentClubsIndexRoute
+  '/student/contests': typeof StudentContestsIndexRoute
+  '/admin/contests/$id/analytics': typeof AdminContestsIdAnalyticsRoute
+  '/admin/contests/$id/edit': typeof AdminContestsIdEditRoute
+  '/admin/contests/$id/report': typeof AdminContestsIdReportRoute
+  '/admin/contests/submissions/$submissionId': typeof AdminContestsSubmissionsSubmissionIdRoute
   '/admin/labs/$id/analytics': typeof AdminLabsIdAnalyticsRoute
   '/admin/labs/$id/edit': typeof AdminLabsIdEditRoute
   '/admin/labs/$id/sprints': typeof AdminLabsIdSprintsRouteWithChildren
   '/admin/mock-interviews/$id/edit': typeof AdminMockInterviewsIdEditRoute
   '/admin/student-report/$userId/$labId': typeof AdminStudentReportUserIdLabIdRouteWithChildren
   '/admin/weekly-tasks/$id/edit': typeof AdminWeeklyTasksIdEditRoute
+  '/college/contests/$id/edit': typeof CollegeContestsIdEditRoute
   '/public/milestone/$slug/$userId': typeof PublicMilestoneSlugUserIdRoute
   '/recruiter/evaluations/$id/workspace': typeof RecruiterEvaluationsIdWorkspaceRoute
   '/recruiter/questions/$id/edit': typeof RecruiterQuestionsIdEditRoute
   '/student/collaboration/sprint/$id': typeof StudentCollaborationSprintIdRouteWithChildren
+  '/student/contests/$contestId/analytics': typeof StudentContestsContestIdAnalyticsRoute
+  '/student/contests/$contestId/attempt': typeof StudentContestsContestIdAttemptRoute
   '/student/lab/$slug/report': typeof StudentLabSlugReportRoute
+  '/admin/contests/$id': typeof AdminContestsIdIndexRoute
+  '/college/contests/$id': typeof CollegeContestsIdIndexRoute
+  '/student/contests/$contestId': typeof StudentContestsContestIdIndexRoute
+  '/admin/contests/$id/college-analytics/$collegeId': typeof AdminContestsIdCollegeAnalyticsCollegeIdRoute
+  '/admin/contests/$id/student-analytics/$userId': typeof AdminContestsIdStudentAnalyticsUserIdRoute
   '/admin/labs/$id/sprints/$sprintId': typeof AdminLabsIdSprintsSprintIdRoute
   '/recruiter/evaluations/$id/candidates/$candidateId': typeof RecruiterEvaluationsIdCandidatesCandidateIdRoute
   '/student/collaboration/sprint/$id/workspace': typeof StudentCollaborationSprintIdWorkspaceRoute
@@ -893,6 +1106,8 @@ export interface FileRoutesById {
   '/admin': typeof AdminRouteWithChildren
   '/auth': typeof AuthRoute
   '/book-demo': typeof BookDemoRoute
+  '/college': typeof CollegeRouteWithChildren
+  '/college-login': typeof CollegeLoginRoute
   '/dashboard': typeof DashboardRoute
   '/evaluation': typeof EvaluationRouteWithChildren
   '/forgot-password': typeof ForgotPasswordRoute
@@ -913,6 +1128,7 @@ export interface FileRoutesById {
   '/weekly-task': typeof WeeklyTaskRoute
   '/yuvrolabs': typeof YuvrolabsRoute
   '/yuvrolabs-pricing': typeof YuvrolabsPricingRoute
+  '/admin/contests': typeof AdminContestsRouteWithChildren
   '/admin/labs': typeof AdminLabsRouteWithChildren
   '/admin/mock-interviews': typeof AdminMockInterviewsRouteWithChildren
   '/admin/questions': typeof AdminQuestionsRoute
@@ -921,6 +1137,7 @@ export interface FileRoutesById {
   '/admin/research': typeof AdminResearchRoute
   '/admin/vitarka-ide': typeof AdminVitarkaIdeRoute
   '/admin/weekly-tasks': typeof AdminWeeklyTasksRouteWithChildren
+  '/college/dashboard': typeof CollegeDashboardRoute
   '/evaluation/complete': typeof EvaluationCompleteRoute
   '/evaluation/instructions': typeof EvaluationInstructionsRoute
   '/evaluation/otp': typeof EvaluationOtpRoute
@@ -939,6 +1156,8 @@ export interface FileRoutesById {
   '/recruiter/vitarka-ai': typeof RecruiterVitarkaAiRoute
   '/student/analytics': typeof StudentAnalyticsRoute
   '/student/certificates': typeof StudentCertificatesRoute
+  '/student/contest-analytics': typeof StudentContestAnalyticsRoute
+  '/student/contests': typeof StudentContestsRouteWithChildren
   '/student/dashboard': typeof StudentDashboardRoute
   '/student/forum': typeof StudentForumRoute
   '/student/leaderboard': typeof StudentLeaderboardRoute
@@ -953,10 +1172,13 @@ export interface FileRoutesById {
   '/evaluation/': typeof EvaluationIndexRoute
   '/recruiter/': typeof RecruiterIndexRoute
   '/admin/clubs/$id': typeof AdminClubsIdRoute
+  '/admin/colleges/$collegeId': typeof AdminCollegesCollegeIdRoute
+  '/admin/contests/new': typeof AdminContestsNewRoute
   '/admin/labs/new': typeof AdminLabsNewRoute
   '/admin/mock-interviews/new': typeof AdminMockInterviewsNewRoute
   '/admin/users/$id': typeof AdminUsersIdRouteWithChildren
   '/admin/weekly-tasks/new': typeof AdminWeeklyTasksNewRoute
+  '/college/contests/new': typeof CollegeContestsNewRoute
   '/recruiter/evaluations/$id': typeof RecruiterEvaluationsIdRouteWithChildren
   '/recruiter/questions/new': typeof RecruiterQuestionsNewRoute
   '/reset-password/$uidb64/$token': typeof ResetPasswordUidb64TokenRoute
@@ -965,24 +1187,41 @@ export interface FileRoutesById {
   '/student/lab/$slug': typeof StudentLabSlugRouteWithChildren
   '/student/profile/connections': typeof StudentProfileConnectionsRoute
   '/admin/clubs/': typeof AdminClubsIndexRoute
+  '/admin/colleges/': typeof AdminCollegesIndexRoute
+  '/admin/contests/': typeof AdminContestsIndexRoute
   '/admin/labs/': typeof AdminLabsIndexRoute
   '/admin/mock-interviews/': typeof AdminMockInterviewsIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
   '/admin/weekly-tasks/': typeof AdminWeeklyTasksIndexRoute
+  '/college/clubs/': typeof CollegeClubsIndexRoute
+  '/college/contests/': typeof CollegeContestsIndexRoute
   '/recruiter/evaluations/': typeof RecruiterEvaluationsIndexRoute
   '/recruiter/questions/': typeof RecruiterQuestionsIndexRoute
   '/student/clubs/': typeof StudentClubsIndexRoute
+  '/student/contests/': typeof StudentContestsIndexRoute
+  '/admin/contests/$id/analytics': typeof AdminContestsIdAnalyticsRoute
+  '/admin/contests/$id/edit': typeof AdminContestsIdEditRoute
+  '/admin/contests/$id/report': typeof AdminContestsIdReportRoute
+  '/admin/contests/submissions/$submissionId': typeof AdminContestsSubmissionsSubmissionIdRoute
   '/admin/labs/$id/analytics': typeof AdminLabsIdAnalyticsRoute
   '/admin/labs/$id/edit': typeof AdminLabsIdEditRoute
   '/admin/labs/$id/sprints': typeof AdminLabsIdSprintsRouteWithChildren
   '/admin/mock-interviews/$id/edit': typeof AdminMockInterviewsIdEditRoute
   '/admin/student-report/$userId/$labId': typeof AdminStudentReportUserIdLabIdRouteWithChildren
   '/admin/weekly-tasks/$id/edit': typeof AdminWeeklyTasksIdEditRoute
+  '/college/contests/$id/edit': typeof CollegeContestsIdEditRoute
   '/public/milestone/$slug/$userId': typeof PublicMilestoneSlugUserIdRoute
   '/recruiter/evaluations/$id/workspace': typeof RecruiterEvaluationsIdWorkspaceRoute
   '/recruiter/questions/$id/edit': typeof RecruiterQuestionsIdEditRoute
   '/student/collaboration/sprint/$id': typeof StudentCollaborationSprintIdRouteWithChildren
+  '/student/contests/$contestId/analytics': typeof StudentContestsContestIdAnalyticsRoute
+  '/student/contests/$contestId/attempt': typeof StudentContestsContestIdAttemptRoute
   '/student/lab/$slug/report': typeof StudentLabSlugReportRoute
+  '/admin/contests/$id/': typeof AdminContestsIdIndexRoute
+  '/college/contests/$id/': typeof CollegeContestsIdIndexRoute
+  '/student/contests/$contestId/': typeof StudentContestsContestIdIndexRoute
+  '/admin/contests/$id/college-analytics/$collegeId': typeof AdminContestsIdCollegeAnalyticsCollegeIdRoute
+  '/admin/contests/$id/student-analytics/$userId': typeof AdminContestsIdStudentAnalyticsUserIdRoute
   '/admin/labs/$id/sprints/$sprintId': typeof AdminLabsIdSprintsSprintIdRoute
   '/recruiter/evaluations/$id/candidates/$candidateId': typeof RecruiterEvaluationsIdCandidatesCandidateIdRoute
   '/student/collaboration/sprint/$id/workspace': typeof StudentCollaborationSprintIdWorkspaceRoute
@@ -1004,6 +1243,8 @@ export interface FileRouteTypes {
     | '/admin'
     | '/auth'
     | '/book-demo'
+    | '/college'
+    | '/college-login'
     | '/dashboard'
     | '/evaluation'
     | '/forgot-password'
@@ -1024,6 +1265,7 @@ export interface FileRouteTypes {
     | '/weekly-task'
     | '/yuvrolabs'
     | '/yuvrolabs-pricing'
+    | '/admin/contests'
     | '/admin/labs'
     | '/admin/mock-interviews'
     | '/admin/questions'
@@ -1032,6 +1274,7 @@ export interface FileRouteTypes {
     | '/admin/research'
     | '/admin/vitarka-ide'
     | '/admin/weekly-tasks'
+    | '/college/dashboard'
     | '/evaluation/complete'
     | '/evaluation/instructions'
     | '/evaluation/otp'
@@ -1050,6 +1293,8 @@ export interface FileRouteTypes {
     | '/recruiter/vitarka-ai'
     | '/student/analytics'
     | '/student/certificates'
+    | '/student/contest-analytics'
+    | '/student/contests'
     | '/student/dashboard'
     | '/student/forum'
     | '/student/leaderboard'
@@ -1064,10 +1309,13 @@ export interface FileRouteTypes {
     | '/evaluation/'
     | '/recruiter/'
     | '/admin/clubs/$id'
+    | '/admin/colleges/$collegeId'
+    | '/admin/contests/new'
     | '/admin/labs/new'
     | '/admin/mock-interviews/new'
     | '/admin/users/$id'
     | '/admin/weekly-tasks/new'
+    | '/college/contests/new'
     | '/recruiter/evaluations/$id'
     | '/recruiter/questions/new'
     | '/reset-password/$uidb64/$token'
@@ -1076,24 +1324,41 @@ export interface FileRouteTypes {
     | '/student/lab/$slug'
     | '/student/profile/connections'
     | '/admin/clubs/'
+    | '/admin/colleges/'
+    | '/admin/contests/'
     | '/admin/labs/'
     | '/admin/mock-interviews/'
     | '/admin/users/'
     | '/admin/weekly-tasks/'
+    | '/college/clubs/'
+    | '/college/contests/'
     | '/recruiter/evaluations/'
     | '/recruiter/questions/'
     | '/student/clubs/'
+    | '/student/contests/'
+    | '/admin/contests/$id/analytics'
+    | '/admin/contests/$id/edit'
+    | '/admin/contests/$id/report'
+    | '/admin/contests/submissions/$submissionId'
     | '/admin/labs/$id/analytics'
     | '/admin/labs/$id/edit'
     | '/admin/labs/$id/sprints'
     | '/admin/mock-interviews/$id/edit'
     | '/admin/student-report/$userId/$labId'
     | '/admin/weekly-tasks/$id/edit'
+    | '/college/contests/$id/edit'
     | '/public/milestone/$slug/$userId'
     | '/recruiter/evaluations/$id/workspace'
     | '/recruiter/questions/$id/edit'
     | '/student/collaboration/sprint/$id'
+    | '/student/contests/$contestId/analytics'
+    | '/student/contests/$contestId/attempt'
     | '/student/lab/$slug/report'
+    | '/admin/contests/$id/'
+    | '/college/contests/$id/'
+    | '/student/contests/$contestId/'
+    | '/admin/contests/$id/college-analytics/$collegeId'
+    | '/admin/contests/$id/student-analytics/$userId'
     | '/admin/labs/$id/sprints/$sprintId'
     | '/recruiter/evaluations/$id/candidates/$candidateId'
     | '/student/collaboration/sprint/$id/workspace'
@@ -1112,6 +1377,8 @@ export interface FileRouteTypes {
     | '/$username'
     | '/auth'
     | '/book-demo'
+    | '/college'
+    | '/college-login'
     | '/dashboard'
     | '/forgot-password'
     | '/mock-interviews'
@@ -1135,6 +1402,7 @@ export interface FileRouteTypes {
     | '/admin/referrals'
     | '/admin/research'
     | '/admin/vitarka-ide'
+    | '/college/dashboard'
     | '/evaluation/complete'
     | '/evaluation/instructions'
     | '/evaluation/otp'
@@ -1152,6 +1420,7 @@ export interface FileRouteTypes {
     | '/recruiter/vitarka-ai'
     | '/student/analytics'
     | '/student/certificates'
+    | '/student/contest-analytics'
     | '/student/dashboard'
     | '/student/forum'
     | '/student/leaderboard'
@@ -1166,10 +1435,13 @@ export interface FileRouteTypes {
     | '/evaluation'
     | '/recruiter'
     | '/admin/clubs/$id'
+    | '/admin/colleges/$collegeId'
+    | '/admin/contests/new'
     | '/admin/labs/new'
     | '/admin/mock-interviews/new'
     | '/admin/users/$id'
     | '/admin/weekly-tasks/new'
+    | '/college/contests/new'
     | '/recruiter/evaluations/$id'
     | '/recruiter/questions/new'
     | '/reset-password/$uidb64/$token'
@@ -1178,24 +1450,41 @@ export interface FileRouteTypes {
     | '/student/lab/$slug'
     | '/student/profile/connections'
     | '/admin/clubs'
+    | '/admin/colleges'
+    | '/admin/contests'
     | '/admin/labs'
     | '/admin/mock-interviews'
     | '/admin/users'
     | '/admin/weekly-tasks'
+    | '/college/clubs'
+    | '/college/contests'
     | '/recruiter/evaluations'
     | '/recruiter/questions'
     | '/student/clubs'
+    | '/student/contests'
+    | '/admin/contests/$id/analytics'
+    | '/admin/contests/$id/edit'
+    | '/admin/contests/$id/report'
+    | '/admin/contests/submissions/$submissionId'
     | '/admin/labs/$id/analytics'
     | '/admin/labs/$id/edit'
     | '/admin/labs/$id/sprints'
     | '/admin/mock-interviews/$id/edit'
     | '/admin/student-report/$userId/$labId'
     | '/admin/weekly-tasks/$id/edit'
+    | '/college/contests/$id/edit'
     | '/public/milestone/$slug/$userId'
     | '/recruiter/evaluations/$id/workspace'
     | '/recruiter/questions/$id/edit'
     | '/student/collaboration/sprint/$id'
+    | '/student/contests/$contestId/analytics'
+    | '/student/contests/$contestId/attempt'
     | '/student/lab/$slug/report'
+    | '/admin/contests/$id'
+    | '/college/contests/$id'
+    | '/student/contests/$contestId'
+    | '/admin/contests/$id/college-analytics/$collegeId'
+    | '/admin/contests/$id/student-analytics/$userId'
     | '/admin/labs/$id/sprints/$sprintId'
     | '/recruiter/evaluations/$id/candidates/$candidateId'
     | '/student/collaboration/sprint/$id/workspace'
@@ -1215,6 +1504,8 @@ export interface FileRouteTypes {
     | '/admin'
     | '/auth'
     | '/book-demo'
+    | '/college'
+    | '/college-login'
     | '/dashboard'
     | '/evaluation'
     | '/forgot-password'
@@ -1235,6 +1526,7 @@ export interface FileRouteTypes {
     | '/weekly-task'
     | '/yuvrolabs'
     | '/yuvrolabs-pricing'
+    | '/admin/contests'
     | '/admin/labs'
     | '/admin/mock-interviews'
     | '/admin/questions'
@@ -1243,6 +1535,7 @@ export interface FileRouteTypes {
     | '/admin/research'
     | '/admin/vitarka-ide'
     | '/admin/weekly-tasks'
+    | '/college/dashboard'
     | '/evaluation/complete'
     | '/evaluation/instructions'
     | '/evaluation/otp'
@@ -1261,6 +1554,8 @@ export interface FileRouteTypes {
     | '/recruiter/vitarka-ai'
     | '/student/analytics'
     | '/student/certificates'
+    | '/student/contest-analytics'
+    | '/student/contests'
     | '/student/dashboard'
     | '/student/forum'
     | '/student/leaderboard'
@@ -1275,10 +1570,13 @@ export interface FileRouteTypes {
     | '/evaluation/'
     | '/recruiter/'
     | '/admin/clubs/$id'
+    | '/admin/colleges/$collegeId'
+    | '/admin/contests/new'
     | '/admin/labs/new'
     | '/admin/mock-interviews/new'
     | '/admin/users/$id'
     | '/admin/weekly-tasks/new'
+    | '/college/contests/new'
     | '/recruiter/evaluations/$id'
     | '/recruiter/questions/new'
     | '/reset-password/$uidb64/$token'
@@ -1287,24 +1585,41 @@ export interface FileRouteTypes {
     | '/student/lab/$slug'
     | '/student/profile/connections'
     | '/admin/clubs/'
+    | '/admin/colleges/'
+    | '/admin/contests/'
     | '/admin/labs/'
     | '/admin/mock-interviews/'
     | '/admin/users/'
     | '/admin/weekly-tasks/'
+    | '/college/clubs/'
+    | '/college/contests/'
     | '/recruiter/evaluations/'
     | '/recruiter/questions/'
     | '/student/clubs/'
+    | '/student/contests/'
+    | '/admin/contests/$id/analytics'
+    | '/admin/contests/$id/edit'
+    | '/admin/contests/$id/report'
+    | '/admin/contests/submissions/$submissionId'
     | '/admin/labs/$id/analytics'
     | '/admin/labs/$id/edit'
     | '/admin/labs/$id/sprints'
     | '/admin/mock-interviews/$id/edit'
     | '/admin/student-report/$userId/$labId'
     | '/admin/weekly-tasks/$id/edit'
+    | '/college/contests/$id/edit'
     | '/public/milestone/$slug/$userId'
     | '/recruiter/evaluations/$id/workspace'
     | '/recruiter/questions/$id/edit'
     | '/student/collaboration/sprint/$id'
+    | '/student/contests/$contestId/analytics'
+    | '/student/contests/$contestId/attempt'
     | '/student/lab/$slug/report'
+    | '/admin/contests/$id/'
+    | '/college/contests/$id/'
+    | '/student/contests/$contestId/'
+    | '/admin/contests/$id/college-analytics/$collegeId'
+    | '/admin/contests/$id/student-analytics/$userId'
     | '/admin/labs/$id/sprints/$sprintId'
     | '/recruiter/evaluations/$id/candidates/$candidateId'
     | '/student/collaboration/sprint/$id/workspace'
@@ -1325,6 +1640,8 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRouteWithChildren
   AuthRoute: typeof AuthRoute
   BookDemoRoute: typeof BookDemoRoute
+  CollegeRoute: typeof CollegeRouteWithChildren
+  CollegeLoginRoute: typeof CollegeLoginRoute
   DashboardRoute: typeof DashboardRoute
   EvaluationRoute: typeof EvaluationRouteWithChildren
   ForgotPasswordRoute: typeof ForgotPasswordRoute
@@ -1497,6 +1814,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/college-login': {
+      id: '/college-login'
+      path: '/college-login'
+      fullPath: '/college-login'
+      preLoaderRoute: typeof CollegeLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/college': {
+      id: '/college'
+      path: '/college'
+      fullPath: '/college'
+      preLoaderRoute: typeof CollegeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/book-demo': {
       id: '/book-demo'
       path: '/book-demo'
@@ -1621,6 +1952,20 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/student/dashboard'
       preLoaderRoute: typeof StudentDashboardRouteImport
+      parentRoute: typeof StudentRoute
+    }
+    '/student/contests': {
+      id: '/student/contests'
+      path: '/contests'
+      fullPath: '/student/contests'
+      preLoaderRoute: typeof StudentContestsRouteImport
+      parentRoute: typeof StudentRoute
+    }
+    '/student/contest-analytics': {
+      id: '/student/contest-analytics'
+      path: '/contest-analytics'
+      fullPath: '/student/contest-analytics'
+      preLoaderRoute: typeof StudentContestAnalyticsRouteImport
       parentRoute: typeof StudentRoute
     }
     '/student/certificates': {
@@ -1749,6 +2094,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EvaluationCompleteRouteImport
       parentRoute: typeof EvaluationRoute
     }
+    '/college/dashboard': {
+      id: '/college/dashboard'
+      path: '/dashboard'
+      fullPath: '/college/dashboard'
+      preLoaderRoute: typeof CollegeDashboardRouteImport
+      parentRoute: typeof CollegeRoute
+    }
     '/admin/weekly-tasks': {
       id: '/admin/weekly-tasks'
       path: '/weekly-tasks'
@@ -1805,6 +2157,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminLabsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/contests': {
+      id: '/admin/contests'
+      path: '/contests'
+      fullPath: '/admin/contests'
+      preLoaderRoute: typeof AdminContestsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/student/contests/': {
+      id: '/student/contests/'
+      path: '/'
+      fullPath: '/student/contests/'
+      preLoaderRoute: typeof StudentContestsIndexRouteImport
+      parentRoute: typeof StudentContestsRoute
+    }
     '/student/clubs/': {
       id: '/student/clubs/'
       path: '/clubs'
@@ -1825,6 +2191,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/recruiter/evaluations/'
       preLoaderRoute: typeof RecruiterEvaluationsIndexRouteImport
       parentRoute: typeof RecruiterRoute
+    }
+    '/college/contests/': {
+      id: '/college/contests/'
+      path: '/contests'
+      fullPath: '/college/contests/'
+      preLoaderRoute: typeof CollegeContestsIndexRouteImport
+      parentRoute: typeof CollegeRoute
+    }
+    '/college/clubs/': {
+      id: '/college/clubs/'
+      path: '/clubs'
+      fullPath: '/college/clubs/'
+      preLoaderRoute: typeof CollegeClubsIndexRouteImport
+      parentRoute: typeof CollegeRoute
     }
     '/admin/weekly-tasks/': {
       id: '/admin/weekly-tasks/'
@@ -1853,6 +2233,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/labs/'
       preLoaderRoute: typeof AdminLabsIndexRouteImport
       parentRoute: typeof AdminLabsRoute
+    }
+    '/admin/contests/': {
+      id: '/admin/contests/'
+      path: '/'
+      fullPath: '/admin/contests/'
+      preLoaderRoute: typeof AdminContestsIndexRouteImport
+      parentRoute: typeof AdminContestsRoute
+    }
+    '/admin/colleges/': {
+      id: '/admin/colleges/'
+      path: '/colleges'
+      fullPath: '/admin/colleges/'
+      preLoaderRoute: typeof AdminCollegesIndexRouteImport
+      parentRoute: typeof AdminRoute
     }
     '/admin/clubs/': {
       id: '/admin/clubs/'
@@ -1910,6 +2304,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RecruiterEvaluationsIdRouteImport
       parentRoute: typeof RecruiterRoute
     }
+    '/college/contests/new': {
+      id: '/college/contests/new'
+      path: '/contests/new'
+      fullPath: '/college/contests/new'
+      preLoaderRoute: typeof CollegeContestsNewRouteImport
+      parentRoute: typeof CollegeRoute
+    }
     '/admin/weekly-tasks/new': {
       id: '/admin/weekly-tasks/new'
       path: '/new'
@@ -1938,6 +2339,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminLabsNewRouteImport
       parentRoute: typeof AdminLabsRoute
     }
+    '/admin/contests/new': {
+      id: '/admin/contests/new'
+      path: '/new'
+      fullPath: '/admin/contests/new'
+      preLoaderRoute: typeof AdminContestsNewRouteImport
+      parentRoute: typeof AdminContestsRoute
+    }
+    '/admin/colleges/$collegeId': {
+      id: '/admin/colleges/$collegeId'
+      path: '/colleges/$collegeId'
+      fullPath: '/admin/colleges/$collegeId'
+      preLoaderRoute: typeof AdminCollegesCollegeIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/clubs/$id': {
       id: '/admin/clubs/$id'
       path: '/clubs/$id'
@@ -1945,12 +2360,47 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminClubsIdRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/student/contests/$contestId/': {
+      id: '/student/contests/$contestId/'
+      path: '/$contestId'
+      fullPath: '/student/contests/$contestId/'
+      preLoaderRoute: typeof StudentContestsContestIdIndexRouteImport
+      parentRoute: typeof StudentContestsRoute
+    }
+    '/college/contests/$id/': {
+      id: '/college/contests/$id/'
+      path: '/contests/$id'
+      fullPath: '/college/contests/$id/'
+      preLoaderRoute: typeof CollegeContestsIdIndexRouteImport
+      parentRoute: typeof CollegeRoute
+    }
+    '/admin/contests/$id/': {
+      id: '/admin/contests/$id/'
+      path: '/$id'
+      fullPath: '/admin/contests/$id/'
+      preLoaderRoute: typeof AdminContestsIdIndexRouteImport
+      parentRoute: typeof AdminContestsRoute
+    }
     '/student/lab/$slug/report': {
       id: '/student/lab/$slug/report'
       path: '/report'
       fullPath: '/student/lab/$slug/report'
       preLoaderRoute: typeof StudentLabSlugReportRouteImport
       parentRoute: typeof StudentLabSlugRoute
+    }
+    '/student/contests/$contestId/attempt': {
+      id: '/student/contests/$contestId/attempt'
+      path: '/$contestId/attempt'
+      fullPath: '/student/contests/$contestId/attempt'
+      preLoaderRoute: typeof StudentContestsContestIdAttemptRouteImport
+      parentRoute: typeof StudentContestsRoute
+    }
+    '/student/contests/$contestId/analytics': {
+      id: '/student/contests/$contestId/analytics'
+      path: '/$contestId/analytics'
+      fullPath: '/student/contests/$contestId/analytics'
+      preLoaderRoute: typeof StudentContestsContestIdAnalyticsRouteImport
+      parentRoute: typeof StudentContestsRoute
     }
     '/student/collaboration/sprint/$id': {
       id: '/student/collaboration/sprint/$id'
@@ -1979,6 +2429,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/public/milestone/$slug/$userId'
       preLoaderRoute: typeof PublicMilestoneSlugUserIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/college/contests/$id/edit': {
+      id: '/college/contests/$id/edit'
+      path: '/contests/$id/edit'
+      fullPath: '/college/contests/$id/edit'
+      preLoaderRoute: typeof CollegeContestsIdEditRouteImport
+      parentRoute: typeof CollegeRoute
     }
     '/admin/weekly-tasks/$id/edit': {
       id: '/admin/weekly-tasks/$id/edit'
@@ -2022,6 +2479,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminLabsIdAnalyticsRouteImport
       parentRoute: typeof AdminLabsRoute
     }
+    '/admin/contests/submissions/$submissionId': {
+      id: '/admin/contests/submissions/$submissionId'
+      path: '/submissions/$submissionId'
+      fullPath: '/admin/contests/submissions/$submissionId'
+      preLoaderRoute: typeof AdminContestsSubmissionsSubmissionIdRouteImport
+      parentRoute: typeof AdminContestsRoute
+    }
+    '/admin/contests/$id/report': {
+      id: '/admin/contests/$id/report'
+      path: '/$id/report'
+      fullPath: '/admin/contests/$id/report'
+      preLoaderRoute: typeof AdminContestsIdReportRouteImport
+      parentRoute: typeof AdminContestsRoute
+    }
+    '/admin/contests/$id/edit': {
+      id: '/admin/contests/$id/edit'
+      path: '/$id/edit'
+      fullPath: '/admin/contests/$id/edit'
+      preLoaderRoute: typeof AdminContestsIdEditRouteImport
+      parentRoute: typeof AdminContestsRoute
+    }
+    '/admin/contests/$id/analytics': {
+      id: '/admin/contests/$id/analytics'
+      path: '/$id/analytics'
+      fullPath: '/admin/contests/$id/analytics'
+      preLoaderRoute: typeof AdminContestsIdAnalyticsRouteImport
+      parentRoute: typeof AdminContestsRoute
+    }
     '/student/lab/$slug/ticket/$ticketId': {
       id: '/student/lab/$slug/ticket/$ticketId'
       path: '/ticket/$ticketId'
@@ -2063,6 +2548,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/labs/$id/sprints/$sprintId'
       preLoaderRoute: typeof AdminLabsIdSprintsSprintIdRouteImport
       parentRoute: typeof AdminLabsIdSprintsRoute
+    }
+    '/admin/contests/$id/student-analytics/$userId': {
+      id: '/admin/contests/$id/student-analytics/$userId'
+      path: '/$id/student-analytics/$userId'
+      fullPath: '/admin/contests/$id/student-analytics/$userId'
+      preLoaderRoute: typeof AdminContestsIdStudentAnalyticsUserIdRouteImport
+      parentRoute: typeof AdminContestsRoute
+    }
+    '/admin/contests/$id/college-analytics/$collegeId': {
+      id: '/admin/contests/$id/college-analytics/$collegeId'
+      path: '/$id/college-analytics/$collegeId'
+      fullPath: '/admin/contests/$id/college-analytics/$collegeId'
+      preLoaderRoute: typeof AdminContestsIdCollegeAnalyticsCollegeIdRouteImport
+      parentRoute: typeof AdminContestsRoute
     }
     '/student/lab/$slug/ticket/$ticketId/review': {
       id: '/student/lab/$slug/ticket/$ticketId/review'
@@ -2108,6 +2607,37 @@ declare module '@tanstack/react-router' {
     }
   }
 }
+
+interface AdminContestsRouteChildren {
+  AdminContestsNewRoute: typeof AdminContestsNewRoute
+  AdminContestsIndexRoute: typeof AdminContestsIndexRoute
+  AdminContestsIdAnalyticsRoute: typeof AdminContestsIdAnalyticsRoute
+  AdminContestsIdEditRoute: typeof AdminContestsIdEditRoute
+  AdminContestsIdReportRoute: typeof AdminContestsIdReportRoute
+  AdminContestsSubmissionsSubmissionIdRoute: typeof AdminContestsSubmissionsSubmissionIdRoute
+  AdminContestsIdIndexRoute: typeof AdminContestsIdIndexRoute
+  AdminContestsIdCollegeAnalyticsCollegeIdRoute: typeof AdminContestsIdCollegeAnalyticsCollegeIdRoute
+  AdminContestsIdStudentAnalyticsUserIdRoute: typeof AdminContestsIdStudentAnalyticsUserIdRoute
+}
+
+const AdminContestsRouteChildren: AdminContestsRouteChildren = {
+  AdminContestsNewRoute: AdminContestsNewRoute,
+  AdminContestsIndexRoute: AdminContestsIndexRoute,
+  AdminContestsIdAnalyticsRoute: AdminContestsIdAnalyticsRoute,
+  AdminContestsIdEditRoute: AdminContestsIdEditRoute,
+  AdminContestsIdReportRoute: AdminContestsIdReportRoute,
+  AdminContestsSubmissionsSubmissionIdRoute:
+    AdminContestsSubmissionsSubmissionIdRoute,
+  AdminContestsIdIndexRoute: AdminContestsIdIndexRoute,
+  AdminContestsIdCollegeAnalyticsCollegeIdRoute:
+    AdminContestsIdCollegeAnalyticsCollegeIdRoute,
+  AdminContestsIdStudentAnalyticsUserIdRoute:
+    AdminContestsIdStudentAnalyticsUserIdRoute,
+}
+
+const AdminContestsRouteWithChildren = AdminContestsRoute._addFileChildren(
+  AdminContestsRouteChildren,
+)
 
 interface AdminLabsIdSprintsRouteChildren {
   AdminLabsIdSprintsSprintIdRoute: typeof AdminLabsIdSprintsSprintIdRoute
@@ -2198,6 +2728,7 @@ const AdminStudentReportUserIdLabIdRouteWithChildren =
   )
 
 interface AdminRouteChildren {
+  AdminContestsRoute: typeof AdminContestsRouteWithChildren
   AdminLabsRoute: typeof AdminLabsRouteWithChildren
   AdminMockInterviewsRoute: typeof AdminMockInterviewsRouteWithChildren
   AdminQuestionsRoute: typeof AdminQuestionsRoute
@@ -2208,13 +2739,16 @@ interface AdminRouteChildren {
   AdminWeeklyTasksRoute: typeof AdminWeeklyTasksRouteWithChildren
   AdminIndexRoute: typeof AdminIndexRoute
   AdminClubsIdRoute: typeof AdminClubsIdRoute
+  AdminCollegesCollegeIdRoute: typeof AdminCollegesCollegeIdRoute
   AdminUsersIdRoute: typeof AdminUsersIdRouteWithChildren
   AdminClubsIndexRoute: typeof AdminClubsIndexRoute
+  AdminCollegesIndexRoute: typeof AdminCollegesIndexRoute
   AdminUsersIndexRoute: typeof AdminUsersIndexRoute
   AdminStudentReportUserIdLabIdRoute: typeof AdminStudentReportUserIdLabIdRouteWithChildren
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
+  AdminContestsRoute: AdminContestsRouteWithChildren,
   AdminLabsRoute: AdminLabsRouteWithChildren,
   AdminMockInterviewsRoute: AdminMockInterviewsRouteWithChildren,
   AdminQuestionsRoute: AdminQuestionsRoute,
@@ -2225,14 +2759,37 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminWeeklyTasksRoute: AdminWeeklyTasksRouteWithChildren,
   AdminIndexRoute: AdminIndexRoute,
   AdminClubsIdRoute: AdminClubsIdRoute,
+  AdminCollegesCollegeIdRoute: AdminCollegesCollegeIdRoute,
   AdminUsersIdRoute: AdminUsersIdRouteWithChildren,
   AdminClubsIndexRoute: AdminClubsIndexRoute,
+  AdminCollegesIndexRoute: AdminCollegesIndexRoute,
   AdminUsersIndexRoute: AdminUsersIndexRoute,
   AdminStudentReportUserIdLabIdRoute:
     AdminStudentReportUserIdLabIdRouteWithChildren,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
+
+interface CollegeRouteChildren {
+  CollegeDashboardRoute: typeof CollegeDashboardRoute
+  CollegeContestsNewRoute: typeof CollegeContestsNewRoute
+  CollegeClubsIndexRoute: typeof CollegeClubsIndexRoute
+  CollegeContestsIndexRoute: typeof CollegeContestsIndexRoute
+  CollegeContestsIdEditRoute: typeof CollegeContestsIdEditRoute
+  CollegeContestsIdIndexRoute: typeof CollegeContestsIdIndexRoute
+}
+
+const CollegeRouteChildren: CollegeRouteChildren = {
+  CollegeDashboardRoute: CollegeDashboardRoute,
+  CollegeContestsNewRoute: CollegeContestsNewRoute,
+  CollegeClubsIndexRoute: CollegeClubsIndexRoute,
+  CollegeContestsIndexRoute: CollegeContestsIndexRoute,
+  CollegeContestsIdEditRoute: CollegeContestsIdEditRoute,
+  CollegeContestsIdIndexRoute: CollegeContestsIdIndexRoute,
+}
+
+const CollegeRouteWithChildren =
+  CollegeRoute._addFileChildren(CollegeRouteChildren)
 
 interface EvaluationRouteChildren {
   EvaluationCompleteRoute: typeof EvaluationCompleteRoute
@@ -2318,6 +2875,25 @@ const RecruiterRouteWithChildren = RecruiterRoute._addFileChildren(
   RecruiterRouteChildren,
 )
 
+interface StudentContestsRouteChildren {
+  StudentContestsIndexRoute: typeof StudentContestsIndexRoute
+  StudentContestsContestIdAnalyticsRoute: typeof StudentContestsContestIdAnalyticsRoute
+  StudentContestsContestIdAttemptRoute: typeof StudentContestsContestIdAttemptRoute
+  StudentContestsContestIdIndexRoute: typeof StudentContestsContestIdIndexRoute
+}
+
+const StudentContestsRouteChildren: StudentContestsRouteChildren = {
+  StudentContestsIndexRoute: StudentContestsIndexRoute,
+  StudentContestsContestIdAnalyticsRoute:
+    StudentContestsContestIdAnalyticsRoute,
+  StudentContestsContestIdAttemptRoute: StudentContestsContestIdAttemptRoute,
+  StudentContestsContestIdIndexRoute: StudentContestsContestIdIndexRoute,
+}
+
+const StudentContestsRouteWithChildren = StudentContestsRoute._addFileChildren(
+  StudentContestsRouteChildren,
+)
+
 interface StudentProfileRouteChildren {
   StudentProfileConnectionsRoute: typeof StudentProfileConnectionsRoute
 }
@@ -2391,6 +2967,8 @@ const StudentCollaborationSprintIdRouteWithChildren =
 interface StudentRouteChildren {
   StudentAnalyticsRoute: typeof StudentAnalyticsRoute
   StudentCertificatesRoute: typeof StudentCertificatesRoute
+  StudentContestAnalyticsRoute: typeof StudentContestAnalyticsRoute
+  StudentContestsRoute: typeof StudentContestsRouteWithChildren
   StudentDashboardRoute: typeof StudentDashboardRoute
   StudentForumRoute: typeof StudentForumRoute
   StudentLeaderboardRoute: typeof StudentLeaderboardRoute
@@ -2409,6 +2987,8 @@ interface StudentRouteChildren {
 const StudentRouteChildren: StudentRouteChildren = {
   StudentAnalyticsRoute: StudentAnalyticsRoute,
   StudentCertificatesRoute: StudentCertificatesRoute,
+  StudentContestAnalyticsRoute: StudentContestAnalyticsRoute,
+  StudentContestsRoute: StudentContestsRouteWithChildren,
   StudentDashboardRoute: StudentDashboardRoute,
   StudentForumRoute: StudentForumRoute,
   StudentLeaderboardRoute: StudentLeaderboardRoute,
@@ -2434,6 +3014,8 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRouteWithChildren,
   AuthRoute: AuthRoute,
   BookDemoRoute: BookDemoRoute,
+  CollegeRoute: CollegeRouteWithChildren,
+  CollegeLoginRoute: CollegeLoginRoute,
   DashboardRoute: DashboardRoute,
   EvaluationRoute: EvaluationRouteWithChildren,
   ForgotPasswordRoute: ForgotPasswordRoute,

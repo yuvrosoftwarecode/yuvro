@@ -3636,7 +3636,7 @@ function SystemDesignDrawer({
     (async () => {
       try {
         setLoading(true);
-        const data = await questionBankService.getSystemDesignQuestions();
+        const data = await questionBankService.getSystemDesignQuestions(undefined, "evaluation");
         if (mounted && Array.isArray(data) && data.length > 0) {
           const normalized: SystemDesignChallengeItem[] = data.map((item: any) => ({
             id: String(item.id),

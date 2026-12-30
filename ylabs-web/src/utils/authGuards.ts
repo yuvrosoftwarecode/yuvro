@@ -1,5 +1,29 @@
 import { redirect } from "@tanstack/react-router";
 
+export const COLLEGE_ROLES = [
+  "college_admin",
+  "college_club_head",
+  "college_club_member",
+] as const;
+
+export function getUserRole(user: any): string {
+  const role = user?.roles?.ylabs || user?.roles?.ycode || user?.role || "";
+  return String(role).toLowerCase();
+}
+
+export function isCollegeRole(role?: string | null): boolean {
+  const r = String(role || "").toLowerCase();
+  return COLLEGE_ROLES.includes(r as (typeof COLLEGE_ROLES)[number]);
+}
+
+export function getDefaultDashboardForRole(role?: string | null): string {
+  const r = String(role || "").toLowerCase();
+  if (r === "admin") return "/admin";
+  if (r === "recruiter") return "/recruiter/dashboard";
+  if (isCollegeRole(r)) return "/college/dashboard";
+  return "/student/dashboard";
+}
+
 export function requireStudentAuth(currentUrl?: string) {
   if (typeof window !== "undefined") {
     const searchParams: any = { tab: "signin" };
@@ -37,8 +61,8 @@ export function requireStudentAuth(currentUrl?: string) {
           if (!isAllowedForAdmin) {
             throw redirect({ to: "/admin" });
           }
-        } else if (r === "recruiter") {
-          throw redirect({ to: "/recruiter/dashboard" });
+        } else if (r === "recruiter" || isCollegeRole(r)) {
+          throw redirect({ to: getDefaultDashboardForRole(r) });
         }
       }
     } else {
@@ -71,7 +95,7 @@ export function requireAdminAuth(currentUrl?: string) {
         const role = user.roles?.ylabs || user.roles?.ycode || user.role;
         const r = role?.toLowerCase();
         if (r !== "admin") {
-          throw redirect({ to: r === "recruiter" ? "/recruiter/dashboard" : "/student/dashboard" });
+          throw redirect({ to: getDefaultDashboardForRole(r) });
         }
       }
     } else {
@@ -104,11 +128,43 @@ export function requireRecruiterAuth(currentUrl?: string) {
         const role = user.roles?.ylabs || user.roles?.ycode || user.role;
         const r = role?.toLowerCase();
         if (r !== "recruiter") {
-          throw redirect({ to: r === "admin" ? "/admin" : "/student/dashboard" });
+          throw redirect({ to: getDefaultDashboardForRole(r) });
         }
       }
     } else {
       throw redirect({ to: "/recruiter-login", search: searchParams });
+    }
+  }
+}
+
+export function requireCollegeAuth(currentUrl?: string) {
+  if (typeof window !== "undefined") {
+    const searchParams: any = {};
+    if (currentUrl && currentUrl !== "/" && !currentUrl.includes("/college-login")) {
+      searchParams.redirect = currentUrl;
+    }
+
+    const token = localStorage.getItem("access");
+    if (!token) {
+      throw redirect({ to: "/college-login", search: searchParams });
+    }
+    const userStr = localStorage.getItem("user");
+    if (userStr) {
+      let user;
+      try {
+        user = JSON.parse(userStr);
+      } catch (e) {
+        throw redirect({ to: "/college-login", search: searchParams });
+      }
+
+      if (user) {
+        const r = getUserRole(user);
+        if (!isCollegeRole(r)) {
+          throw redirect({ to: getDefaultDashboardForRole(r) });
+        }
+      }
+    } else {
+      throw redirect({ to: "/college-login", search: searchParams });
     }
   }
 }

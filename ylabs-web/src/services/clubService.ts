@@ -2,11 +2,15 @@ import { restApiAuthUtil } from "@/utils/RestApiAuthUtil";
 
 export interface StudentClub {
   id: string;
+  college?: string | null;
+  college_name?: string | null;
   name: string;
   slug: string;
   description: string;
   is_active: boolean;
   member_count: number;
+  head_count?: number;
+  club_member_count?: number;
   pending_invitations_count: number;
   created_by: string | null;
   created_by_name: string | null;
@@ -35,6 +39,7 @@ export interface ClubUserSummary {
 export interface ClubMember {
   id: string;
   club: string;
+  role?: string;
   user: ClubUserSummary;
   added_by_email: string | null;
   joined_at: string;

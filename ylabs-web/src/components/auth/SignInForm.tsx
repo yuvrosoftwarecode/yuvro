@@ -6,6 +6,7 @@ import { PasswordField } from "./PasswordField";
 import { showToast } from "./toastService";
 import type { AuthTab } from "./types";
 import { analytics, GA4_EVENTS } from "@/services/analytics";
+import { getDefaultDashboardForRole, getUserRole } from "@/utils/authGuards";
 
 interface SignInFormProps {
   redirectUrl?: string;
@@ -45,15 +46,9 @@ export function SignInForm({ redirectUrl, onNavigateTab }: SignInFormProps) {
     try {
       const res = await authService.loginWithGoogle(tokenResponse.access_token);
       login(res.user, res.access);
-      const role = res.user.roles?.ylabs || res.user.roles?.ycode || res.user.role;
-      const r = role?.toLowerCase();
+      const r = getUserRole(res.user);
       analytics.trackEvent(GA4_EVENTS.LOGIN, { method: "google", role: r });
-      const defaultDest =
-        r === "admin"
-          ? "/admin"
-          : r === "recruiter"
-            ? "/recruiter/dashboard"
-            : "/student/dashboard";
+      const defaultDest = getDefaultDashboardForRole(r);
 
       const isSafeRedirect =
         redirectUrl && redirectUrl !== "/" && !redirectUrl.startsWith("/auth");
@@ -101,15 +96,9 @@ export function SignInForm({ redirectUrl, onNavigateTab }: SignInFormProps) {
       }
       login(res.user, res.access);
 
-      const role = res.user.roles?.ylabs || res.user.roles?.ycode || res.user.role;
-      const r = role?.toLowerCase();
+      const r = getUserRole(res.user);
       analytics.trackEvent(GA4_EVENTS.LOGIN, { method: "email", role: r });
-      const defaultDest =
-        r === "admin"
-          ? "/admin"
-          : r === "recruiter"
-            ? "/recruiter/dashboard"
-            : "/student/dashboard";
+      const defaultDest = getDefaultDashboardForRole(r);
 
       const isSafeRedirect =
         redirectUrl && redirectUrl !== "/" && !redirectUrl.startsWith("/auth");

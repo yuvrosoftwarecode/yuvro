@@ -2,7 +2,12 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect, useMemo, memo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { questionBankService } from "@/services/questionBankService";
+import {
+  questionBankService,
+  getQuestionAvailabilityLabel,
+  getQuestionAvailabilityBadgeClass,
+  matchesQuestionAvailabilityFilter,
+} from "@/services/questionBankService";
 import { fetchCourses, fetchQuestions, fetchQuestionDetails } from "@/lib/recruiter";
 import { ycodeApiAuthUtil } from "@/utils/RestApiAuthUtil";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -576,8 +581,17 @@ const QuestionCardItem = memo(function QuestionCardItem({
       tabIndex={0}
       aria-label={`Open ${q.title}`}
     >
-      <div className="text-sm leading-5 text-muted-foreground">
-        {categoryLabels[q.questionCategory]} · {sentence(q.difficulty || "Easy")}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm leading-5 text-muted-foreground">
+        <span>
+          {categoryLabels[q.questionCategory]} · {sentence(q.difficulty || "Easy")}
+        </span>
+        <span
+          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${getQuestionAvailabilityBadgeClass(
+            q.categories,
+          )}`}
+        >
+          {getQuestionAvailabilityLabel(q.categories)}
+        </span>
       </div>
       <h3 className="mt-2 break-words text-base font-medium leading-6 text-foreground">{q.title}</h3>
       {q.description && <p className="mt-1 break-words text-[15px] leading-[22px] text-secondary-foreground">{q.description}</p>}
@@ -676,6 +690,7 @@ function RecruiterQuestionBankPage() {
   const [selectedScenario, setSelectedScenario] = useState("ALL");
   const [selectedFormat, setSelectedFormat] = useState("ALL");
   const [selectedCourse, setSelectedCourse] = useState("ALL");
+  const [selectedAvailability, setSelectedAvailability] = useState("ALL");
 
   // Client-side pagination state
   const [currentPage, setCurrentPage] = useState(1);
@@ -690,7 +705,7 @@ function RecruiterQuestionBankPage() {
   // Reset pagination to page 1 whenever filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, selectedDomain, selectedDifficulty, selectedScenario, selectedFormat, selectedCourse, activeTab]);
+  }, [debouncedSearch, selectedDomain, selectedDifficulty, selectedScenario, selectedFormat, selectedCourse, selectedAvailability, activeTab]);
 
   // Preview State
   const [previewQuestion, setPreviewQuestion] = useState<any | null>(null);
@@ -829,6 +844,7 @@ function RecruiterQuestionBankPage() {
     setSelectedScenario("ALL");
     setSelectedFormat("ALL");
     setSelectedCourse("ALL");
+    setSelectedAvailability("ALL");
   };
 
   // Filter questions
@@ -910,13 +926,19 @@ function RecruiterQuestionBankPage() {
         (courses.find((c) => c.id === selectedCourse)?.name &&
           q.domain === courses.find((c) => c.id === selectedCourse)?.name);
 
+      const matchesAvailability = matchesQuestionAvailabilityFilter(
+        q.categories,
+        selectedAvailability,
+      );
+
       return (
         matchesSearch &&
         matchesDifficulty &&
         matchesDomain &&
         matchesScenario &&
         matchesFormat &&
-        matchesCourse
+        matchesCourse &&
+        matchesAvailability
       );
     });
   }, [
@@ -927,6 +949,7 @@ function RecruiterQuestionBankPage() {
     selectedScenario,
     selectedFormat,
     selectedCourse,
+    selectedAvailability,
     courses,
     activeTab,
   ]);
@@ -1016,6 +1039,12 @@ function RecruiterQuestionBankPage() {
         <select aria-label="Course" value={selectedCourse} onChange={event => setSelectedCourse(event.target.value)} className="qb-filter h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm text-foreground">
           <option value="ALL">All courses</option>
           {courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
+        </select>
+        <select aria-label="Availability" value={selectedAvailability} onChange={event => setSelectedAvailability(event.target.value)} className="qb-filter h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm text-foreground">
+          <option value="ALL">All availability</option>
+          <option value="contest_only">Contest only</option>
+          <option value="contest_evaluation">Contest + Evaluation</option>
+          <option value="evaluation_only">Evaluation only</option>
         </select>
       </div>
 
